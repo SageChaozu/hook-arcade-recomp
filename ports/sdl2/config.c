@@ -1,0 +1,98 @@
+/* config.c - hook.ini: settings and key bindings */
+#include "app.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const char *btn_names[BTN_COUNT] = { "up", "down", "left", "right", "attack", "jump", "start", "coin" };
+
+void settings_defaults(Settings *s)
+{
+	memset(s, 0, sizeof(*s));
+	s->scale = 3;
+	s->integer_scale = 1;
+	s->vsync = 1;
+	s->volume = 80;
+	s->dsw = 0xffbf;          /* MAME's defaults for hook: 2 lives, normal, any button to start, demo sounds on */
+	s->four_players = 0;
+	s->rewind_seconds = 10;
+	s->audio_latency_ms = 60;
+	s->recompiled = 1;
+	SDL_Scancode p1[BTN_COUNT] = { SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT,
+		SDL_SCANCODE_Z, SDL_SCANCODE_X, SDL_SCANCODE_1, SDL_SCANCODE_5 };
+	SDL_Scancode p2[BTN_COUNT] = { SDL_SCANCODE_I, SDL_SCANCODE_K, SDL_SCANCODE_J, SDL_SCANCODE_L,
+		SDL_SCANCODE_U, SDL_SCANCODE_O, SDL_SCANCODE_2, SDL_SCANCODE_6 };
+	SDL_Scancode p3[BTN_COUNT] = { SDL_SCANCODE_KP_8, SDL_SCANCODE_KP_5, SDL_SCANCODE_KP_4, SDL_SCANCODE_KP_6,
+		SDL_SCANCODE_KP_7, SDL_SCANCODE_KP_9, SDL_SCANCODE_3, SDL_SCANCODE_7 };
+	SDL_Scancode p4[BTN_COUNT] = { SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN,
+		SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_4, SDL_SCANCODE_8 };
+	memcpy(s->keys[0], p1, sizeof(p1));
+	memcpy(s->keys[1], p2, sizeof(p2));
+	memcpy(s->keys[2], p3, sizeof(p3));
+	memcpy(s->keys[3], p4, sizeof(p4));
+}
+
+static void trim(char *t)
+{
+	size_t n = strlen(t);
+	while (n && (t[n - 1] == '\n' || t[n - 1] == '\r' || t[n - 1] == ' ')) t[--n] = 0;
+}
+
+void settings_load(Settings *s, const char *path)
+{
+	FILE *f = fopen(path, "r");
+	if (!f) return;
+	char line[1200];
+	while (fgets(line, sizeof(line), f)) {
+		trim(line);
+		if (!line[0] || line[0] == '#' || line[0] == ';' || line[0] == '[') continue;
+		char *eq = strchr(line, '=');
+		if (!eq) continue;
+		*eq = 0;
+		char *k = line, *v = eq + 1;
+		trim(k);
+		while (*v == ' ') v++;
+		int iv = (int)strtol(v, NULL, 0);
+		if (!strcmp(k, "scale")) s->scale = iv < 1 ? 1 : (iv > 8 ? 8 : iv);
+		else if (!strcmp(k, "fullscreen")) s->fullscreen = iv;
+		else if (!strcmp(k, "integer_scale")) s->integer_scale = iv;
+		else if (!strcmp(k, "smooth")) s->smooth = iv;
+		else if (!strcmp(k, "scanlines")) s->scanlines = iv < 0 ? 0 : (iv > 100 ? 100 : iv);
+		else if (!strcmp(k, "vsync")) s->vsync = iv;
+		else if (!strcmp(k, "volume")) s->volume = iv < 0 ? 0 : (iv > 100 ? 100 : iv);
+		else if (!strcmp(k, "show_fps")) s->show_fps = iv;
+		else if (!strcmp(k, "dsw")) s->dsw = iv & 0xffff;
+		else if (!strcmp(k, "four_players")) s->four_players = iv;
+		else if (!strcmp(k, "autofire")) s->autofire = iv;
+		else if (!strcmp(k, "rewind_seconds")) s->rewind_seconds = iv < 0 ? 0 : (iv > 60 ? 60 : iv);
+		else if (!strcmp(k, "audio_latency_ms")) s->audio_latency_ms = iv < 20 ? 20 : (iv > 250 ? 250 : iv);
+		else if (!strcmp(k, "recompiled")) s->recompiled = iv;
+		else if (!strcmp(k, "rom")) snprintf(s->rom_path, sizeof(s->rom_path), "%s", v);
+		else if (!strncmp(k, "p", 1) && k[1] >= '1' && k[1] <= '4' && k[2] == '_') {
+			for (int b = 0; b < BTN_COUNT; b++)
+				if (!strcmp(k + 3, btn_names[b])) {
+					SDL_Scancode sc = SDL_GetScancodeFromName(v);
+					s->keys[k[1] - '1'][b] = sc;
+				}
+		}
+	}
+	fclose(f);
+}
+
+void settings_save(const Settings *s, const char *path)
+{
+	FILE *f = fopen(path, "w");
+	if (!f) return;
+	fprintf(f, "# Hook recompiled - settings (written on exit)\n[video]\n");
+	fprintf(f, "scale = %d\nfullscreen = %d\ninteger_scale = %d\nsmooth = %d\nscanlines = %d\nvsync = %d\nshow_fps = %d\n",
+		s->scale, s->fullscreen, s->integer_scale, s->smooth, s->scanlines, s->vsync, s->show_fps);
+	fprintf(f, "[audio]\nvolume = %d\naudio_latency_ms = %d\n", s->volume, s->audio_latency_ms);
+	fprintf(f, "[game]\n# the DIP switches as the board's port 0x04 reads them (MAME's defaults: 0xffbf)\n");
+	fprintf(f, "dsw = 0x%04x\nfour_players = %d\nautofire = %d\nrewind_seconds = %d\nrecompiled = %d\n",
+		s->dsw, s->four_players, s->autofire, s->rewind_seconds, s->recompiled);
+	fprintf(f, "rom = %s\n[keys]\n", s->rom_path);
+	for (int p = 0; p < 4; p++)
+		for (int b = 0; b < BTN_COUNT; b++)
+			fprintf(f, "p%d_%s = %s\n", p + 1, btn_names[b], s->keys[p][b] ? SDL_GetScancodeName(s->keys[p][b]) : "");
+	fclose(f);
+}

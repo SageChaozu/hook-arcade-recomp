@@ -1,0 +1,115 @@
+/* app.h - the SDL2 port of Hook: shared state of the frontend modules */
+#ifndef HOOK_APP_H
+#define HOOK_APP_H
+
+#include <SDL.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include "m92/m92.h"
+#include "m92/m92_sound.h"
+#include "rom/romset.h"
+
+#define HOOK_VERSION "0.1.0"
+
+/* logical buttons of one player */
+enum { BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN_ATTACK, BTN_JUMP, BTN_START, BTN_COIN, BTN_COUNT };
+
+typedef struct Settings {
+	int scale;              /* window scale (1-6) */
+	int fullscreen;         /* 0 window, 1 desktop fullscreen */
+	int integer_scale;
+	int smooth;             /* bilinear filtering */
+	int scanlines;          /* 0 off, 1-100 strength */
+	int vsync;
+	int volume;             /* 0-100 */
+	int show_fps;
+	int dsw;                /* the DIP switches (port 0x04) */
+	int four_players;       /* cabinet: 4 players (SW2:2 off) */
+	int autofire;           /* the attack button repeats while held */
+	int rewind_seconds;
+	int audio_latency_ms;
+	int recompiled;         /* 0: interpreter only (for comparison) */
+	SDL_Scancode keys[4][BTN_COUNT];
+	char rom_path[1024];
+} Settings;
+
+typedef struct App {
+	Settings cfg;
+	RomSet roms;
+	M92 *m;
+	M92Sound *snd;
+	SDL_Window *win;
+	SDL_Renderer *ren;
+	SDL_Texture *tex;
+	SDL_AudioDeviceID audio;
+	int audio_rate;
+	bool running, paused, step_frame, fast_forward, rewinding, menu_open;
+	int state_slot;
+	char base_dir[1024];     /* where the program's files live (writable) */
+	char message[128];
+	uint32_t message_until;
+	double fps;
+	uint64_t frames_run;
+	SDL_GameController *pads[4];
+} App;
+
+/* main.c */
+void app_reset(App *a);   /* the board, high scores, rewind and recording */
+
+/* config.c */
+void settings_defaults(Settings *s);
+void settings_load(Settings *s, const char *path);
+void settings_save(const Settings *s, const char *path);
+
+/* input.c */
+void input_open_pads(App *a);
+void input_close_pads(App *a);
+void input_handle_device_event(App *a, const SDL_Event *e);
+void input_apply(App *a);   /* sets a->m->in from the keyboard and pads */
+
+/* audio.c */
+bool audio_open(App *a);
+void audio_close(App *a);
+void audio_push(App *a);      /* moves the frame's samples to the device */
+int audio_queued_ms(App *a);
+
+/* states.c */
+bool state_save_slot(App *a, int slot);
+bool state_load_slot(App *a, int slot);
+void rewind_init(App *a);
+void rewind_push(App *a);
+bool rewind_pop(App *a);
+void rewind_clear(App *a);
+
+/* overlay.c */
+void overlay_text(uint32_t *fb, int w, int h, int x, int y, const char *s, uint32_t color);
+void app_message(App *a, const char *fmt, ...);
+void menu_open(App *a);
+bool menu_event(App *a, const SDL_Event *e);   /* true if consumed */
+void menu_draw(App *a, uint32_t *fb, int w, int h);
+
+/* hiscore.c */
+void hiscore_init(App *a);
+void hiscore_reset(App *a);
+void hiscore_update(App *a, bool allow_save);
+
+/* replay.c */
+void replay_begin(App *a);
+void replay_invalidate(void);
+bool replay_recording(void);
+bool replay_playing(void);
+void replay_trim(uint32_t frame);
+void replay_frame(App *a);
+bool replay_save(App *a, char *name_out, size_t n);
+int replay_list(App *a, char names[][64], int max);
+bool replay_play(App *a, const char *name);
+void replay_stop(App *a);
+
+/* crash.c */
+void crash_install(App *a);
+
+/* coverage.c */
+void coverage_install(App *a);
+void coverage_write(App *a);
+
+#endif

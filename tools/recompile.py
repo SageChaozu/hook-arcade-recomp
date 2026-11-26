@@ -1,0 +1,180 @@
+"""Translate Hook's main (V33) and sound (V35) programs to C.
+
+    python tools/recompile.py [--rom PATH] [--check] [--cpu main|sound|all]
+
+The C is made from the player's own ROM set and written to src/ (never
+committed). Code reached only through computed jumps is found from the seed
+files in seeds/ (addresses only, no ROM data), which the runtime extends:
+every address the fallback interpreter runs is logged to
+<user dir>/coverage_<cpu>.txt; `--import-coverage FILE` merges one.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+
+from hook_rom import load_regions, default_rom_path, MAIN_ROM_SIZE  # noqa: E402
+from necrecomp.program import Program  # noqa: E402
+from necrecomp.jumptables import (find_jump_tables, plausible_code, find_imm_pointers,  # noqa: E402
+                                  find_after_terminators)
+from hook_sound_decrypt import HOOK_DECRYPTION_TABLE  # noqa: E402
+
+HEADER_MAIN = """/* Hook (Irem M92) main program, NEC V33 - translated to C by tools/recompile.py
+ * from the player's own ROM set. Do not edit; do not distribute. */
+#define NEC_V25 0
+#include "nec_ops.h"
+#include "v33.h"
+#ifdef _MSC_VER
+#pragma warning(disable: 4102 4244 4146 4018 4554 4189 4101)
+#endif
+"""
+HEADER_SOUND = """/* Hook (Irem M92) sound program, NEC V35 - translated to C by tools/recompile.py
+ * from the player's own ROM set. Do not edit; do not distribute. */
+#define NEC_V25 1
+#include "nec_ops.h"
+#include "v35.h"
+#ifdef _MSC_VER
+#pragma warning(disable: 4102 4244 4146 4018 4554 4189 4101)
+#endif
+"""
+
+
+def read_seeds(path):
+    out = []
+    if not os.path.exists(path):
+        return out
+    for line in open(path):
+        line = line.split("#", 1)[0].strip()
+        if line:
+            out.append(int(line, 16))
+    return out
+
+
+def main_program(rom: bytes) -> Program:
+    def rd(a):
+        if a < MAIN_ROM_SIZE:
+            return rom[a]
+        if 0xC0000 <= a < 0xD0000:
+            return rom[a - 0xC0000]
+        if 0xFFFF0 <= a <= 0xFFFFF:
+            return rom[0x7FFF0 + (a - 0xFFFF0)]
+        return None
+    p = Program("main", rd, v25=False)
+    p.add_root(0xFFFF0, 0xFFFF)
+    for v in range(256):
+        off = rom[v * 4] | (rom[v * 4 + 1] << 8)
+        seg = rom[v * 4 + 2] | (rom[v * 4 + 3] << 8)
+        if plausible_code(p, (seg << 4) + off):
+            p.add_root((seg << 4) + off, seg)
+    for a in read_seeds(os.path.join(ROOT, "seeds", "main.txt")):
+        p.add_root(a)
+    return p
+
+
+def sound_program(rom: bytes) -> Program:
+    def rd(a):
+        if a < 0x20000:
+            return rom[a]
+        if 0xFFFF0 <= a <= 0xFFFFF:
+            return rom[0x1FFF0 + (a - 0xFFFF0)]
+        return None
+    p = Program("sound", rd, v25=True, decrypt=bytes(HOOK_DECRYPTION_TABLE))
+    p.add_root(0xFFFF0, 0xFFFF)
+    for v in range(256):
+        off = rom[v * 4] | (rom[v * 4 + 1] << 8)
+        seg = rom[v * 4 + 2] | (rom[v * 4 + 3] << 8)
+        if (seg << 4) + off < 0x20000 and plausible_code(p, (seg << 4) + off):
+            p.add_root((seg << 4) + off, seg)
+    for a in read_seeds(os.path.join(ROOT, "seeds", "sound.txt")):
+        p.add_root(a)
+    return p
+
+
+def build(p: Program, header: str, out_dir: str, check: bool, rom: bytes, aggressive: bool = True):
+    t0 = time.time()
+    # 1. trusted discovery: direct flow, jump tables, far pointers built by code, seeds
+    for _ in range(300):
+        p.discover()
+        new = (find_jump_tables(p) | (find_imm_pointers(p) if aggressive else set())) - set(p.insns)
+        if not new:
+            break
+        for a in new:
+            p.add_root(a)
+    # 2. routines that follow others (after a jump or return), inside the code area
+    #    the trusted passes found (a wrong guess only adds code: an address's
+    #    translation is right whenever the CPU reaches it)
+    lows = [a for a in p.insns if a < 0xF0000]
+    limit = ((max(lows) + 0xFFF) & ~0xFFF) if lows else 0
+    for _ in range(300 if aggressive else 0):
+        new = (find_after_terminators(p, limit=limit) | find_jump_tables(p) | find_imm_pointers(p)) - set(p.insns)
+        if not new:
+            break
+        for a in new:
+            p.add_root(a)
+        p.discover()
+    p.form_units()
+    n = len(p.insns)
+    print(f"[{p.name}] {n} instructions, {len(p.units)} units, {len(p.leaders)} entries, "
+          f"{len(p.interp)} left to the interpreter, {len(p.indirect)} computed jumps/calls "
+          f"({time.time() - t0:.1f}s)")
+    if p.bad:
+        print(f"[{p.name}] {len(p.bad)} undecodable targets: " +
+              ", ".join(f"{a:05x}" for a in sorted(p.bad)[:10]))
+    for a in sorted(p.interp)[:40]:
+        print(f"[{p.name}]   interp {a:05x}: {p.insns[a].note}")
+    if check:
+        return
+    files = p.emit_c(out_dir, header)
+    print(f"[{p.name}] wrote {len(files)} files to {out_dir}")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--rom", default=None)
+    ap.add_argument("--check", action="store_true", help="analyse only, write nothing")
+    ap.add_argument("--cpu", default="all", choices=["main", "sound", "all"])
+    ap.add_argument("--out", default=os.path.join(ROOT, "src"))
+    ap.add_argument("--import-coverage", nargs="*", default=[],
+                    help="coverage files written by the game; their addresses become seeds")
+    a = ap.parse_args()
+    for cov in a.import_coverage:
+        import_coverage(cov)
+    regions = load_regions(a.rom or default_rom_path())
+    if a.cpu in ("main", "all"):
+        build(main_program(regions["maincpu"]), HEADER_MAIN, os.path.join(a.out, "main"), a.check, regions["maincpu"])
+    if a.cpu in ("sound", "all"):
+        build(sound_program(regions["soundcpu"]), HEADER_SOUND, os.path.join(a.out, "sound"), a.check, regions["soundcpu"],
+              aggressive=False)   # the sound driver is small and reached entirely through its tables
+
+
+def import_coverage(path):
+    """coverage_main.txt / coverage_sound.txt -> seeds/<cpu>.txt"""
+    name = os.path.basename(path)
+    cpu = "sound" if "sound" in name else "main"
+    seeds_path = os.path.join(ROOT, "seeds", cpu + ".txt")
+    have = set(read_seeds(seeds_path))
+    add = []
+    for line in open(path):
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        v = int(line, 16)
+        if v not in have:
+            have.add(v)
+            add.append(v)
+    if add:
+        os.makedirs(os.path.dirname(seeds_path), exist_ok=True)
+        with open(seeds_path, "a") as fh:
+            for v in sorted(add):
+                fh.write(f"{v:05x}\n")
+    print(f"{path}: {len(add)} new {cpu} seeds")
+
+
+if __name__ == "__main__":
+    main()

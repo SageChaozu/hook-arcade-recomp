@@ -1,0 +1,49 @@
+# Third-party notices
+
+This project contains no ROM data and nothing extracted from ROMs. The C the
+recompiler writes (`src/`) is made from the player's own ROM set and is not
+part of the repository.
+
+## MAME (BSD-3-Clause)
+
+The hardware behaviour reproduced here follows MAME's source code, and parts
+are close translations of it:
+
+- `runtime/cpu/nec_ops.h`, `nec_interp.inc`, `v33.c`, `v35.c` — the NEC V33 /
+  V35 instruction semantics, cycle tables, prefetch model and V25/V35
+  peripherals of `src/devices/cpu/nec/` (Bryan McPhail, Alex W. Jackson and
+  contributors).
+- `runtime/m92/m92.c`, `m92_video.c` — `src/mame/irem/m92.cpp`, `m92_v.cpp`
+  (Bryan McPhail), `src/devices/machine/pic8259.cpp` (Wilbert Pol),
+  `gen_latch.cpp`, and MAME's tilemap/drawgfx semantics.
+- `runtime/m92/m92_sound.c` — `src/devices/sound/iremga20.cpp` (Acho A. Tang,
+  R. Belmont, Valley Bell).
+- `runtime/m92/hook_sound_decrypt.h`, `tools/hook_sound_decrypt.py` — the
+  sound CPU's opcode table from `src/mame/irem/irem_cpu.cpp` (Bryan McPhail).
+
+    Copyright (c) the MAME team and contributors.
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are
+    met: (1) Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer. (2)
+    Redistributions in binary form must reproduce the above copyright notice,
+    this list of conditions and the following disclaimer in the documentation
+    and/or other materials provided with the distribution. (3) Neither the
+    name of the copyright holder nor the names of its contributors may be
+    used to endorse or promote products derived from this software without
+    specific prior written permission.
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+    IS" AND ANY EXPRESS OR IMPLIED WARRANTIES ... ARE DISCLAIMED.
+
+## ymfm (BSD-3-Clause)
+
+`third_party/ymfm/` — Aaron Giles's Yamaha FM sound cores (the YM2151).
+See `third_party/ymfm/LICENSE`.
+
+## SDL2 (zlib license)
+
+The SDL2 library, downloaded at build time (not in the repository).
+
+## The 5x7 font
+
+`ports/sdl2/overlay.c` uses the classic 5x7 "glcdfont" glyph table.

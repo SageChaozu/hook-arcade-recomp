@@ -1,0 +1,209 @@
+/*
+ * replay.c - every game is recorded from the board's reset: the inputs as
+ * they change, the DIP switches and the high score tables it started with.
+ * The board is deterministic, so playing the inputs back from a reset gives
+ * the same game frame for frame. Rewinding trims the recording to the frame
+ * rewound to; loading a save state ends it.
+ *
+ * File (replays/hook_YYYYMMDD_HHMMSS.rep): "HOOKREP1", u32 frames, u16 dsw,
+ * u8 four_players, u8 has_hiscores, 240 bytes of tables, u32 count, then
+ * count x { u32 frame, u16 p1_p2, u16 coins, u16 p3_p4 }.
+ */
+#include "app.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#ifdef _WIN32
+#include <direct.h>
+#include <io.h>
+#define make_dir(d) _mkdir(d)
+#else
+#include <sys/stat.h>
+#include <dirent.h>
+#define make_dir(d) mkdir(d, 0755)
+#endif
+
+const uint8_t *hiscore_table(void);
+void hiscore_set_table(const uint8_t *t);
+
+typedef struct { uint32_t frame; uint16_t p1_p2, coins, p3_p4; } RepEvent;
+
+static RepEvent *ev;
+static int nev, cap, pos;
+static bool recording_valid;
+static uint16_t rec_dsw;
+static uint8_t rec_four;
+static uint8_t rec_hi[240];
+static uint8_t rec_has_hi;
+static bool playing;
+static uint32_t play_frames;
+
+static void push(uint32_t frame, const M92Inputs *in)
+{
+	if (nev && ev[nev - 1].p1_p2 == in->p1_p2 && ev[nev - 1].coins == in->coins && ev[nev - 1].p3_p4 == in->p3_p4)
+		return;
+	if (nev == cap) {
+		cap = cap ? cap * 2 : 4096;
+		ev = (RepEvent *)realloc(ev, sizeof(RepEvent) * (size_t)cap);
+	}
+	ev[nev].frame = frame;
+	ev[nev].p1_p2 = in->p1_p2;
+	ev[nev].coins = in->coins;
+	ev[nev].p3_p4 = in->p3_p4;
+	nev++;
+}
+
+/* the board was reset: start a new recording */
+void replay_begin(App *a)
+{
+	if (playing) return;
+	nev = 0;
+	recording_valid = true;
+	rec_dsw = (uint16_t)a->cfg.dsw;
+	rec_four = (uint8_t)a->cfg.four_players;
+	const uint8_t *t = hiscore_table();
+	rec_has_hi = t != NULL;
+	if (t) memcpy(rec_hi, t, sizeof(rec_hi));
+}
+
+void replay_invalidate(void) { if (!playing) recording_valid = false; }
+bool replay_recording(void) { return recording_valid && !playing; }
+bool replay_playing(void) { return playing; }
+
+/* rewound to an earlier frame: what came after it is gone */
+void replay_trim(uint32_t frame)
+{
+	while (nev && ev[nev - 1].frame > frame) nev--;
+}
+
+/* before each frame: record the inputs, or set them from the replay */
+void replay_frame(App *a)
+{
+	uint32_t frame = (uint32_t)a->m->frame_number;
+	if (playing) {
+		while (pos < nev && ev[pos].frame <= frame) {
+			a->m->in.p1_p2 = ev[pos].p1_p2;
+			a->m->in.coins = ev[pos].coins;
+			a->m->in.p3_p4 = ev[pos].p3_p4;
+			pos++;
+		}
+		if (frame >= play_frames) {
+			playing = false;
+			app_message(a, "REPLAY ENDED");
+			a->paused = true;
+		}
+		return;
+	}
+	if (recording_valid) push(frame, &a->m->in);
+}
+
+bool replay_save(App *a, char *name_out, size_t n)
+{
+	if (!recording_valid || !nev) return false;
+	char dir[1100], path[1200];
+	snprintf(dir, sizeof(dir), "%sreplays", a->base_dir);
+	make_dir(dir);
+	time_t t = time(NULL);
+	struct tm *lt = localtime(&t);
+	char name[64];
+	strftime(name, sizeof(name), "hook_%Y%m%d_%H%M%S.rep", lt);
+	snprintf(path, sizeof(path), "%s/%s", dir, name);
+	FILE *f = fopen(path, "wb");
+	if (!f) return false;
+	uint32_t frames = (uint32_t)a->m->frame_number;
+	uint32_t count = (uint32_t)nev;
+	fwrite("HOOKREP1", 1, 8, f);
+	fwrite(&frames, 4, 1, f);
+	fwrite(&rec_dsw, 2, 1, f);
+	fwrite(&rec_four, 1, 1, f);
+	fwrite(&rec_has_hi, 1, 1, f);
+	fwrite(rec_hi, 1, sizeof(rec_hi), f);
+	fwrite(&count, 4, 1, f);
+	for (int i = 0; i < nev; i++) {
+		fwrite(&ev[i].frame, 4, 1, f);
+		fwrite(&ev[i].p1_p2, 2, 1, f);
+		fwrite(&ev[i].coins, 2, 1, f);
+		fwrite(&ev[i].p3_p4, 2, 1, f);
+	}
+	fclose(f);
+	snprintf(name_out, n, "%s", name);
+	return true;
+}
+
+/* newest first */
+int replay_list(App *a, char names[][64], int max)
+{
+	int n = 0;
+#ifdef _WIN32
+	char pat[1100];
+	snprintf(pat, sizeof(pat), "%sreplays/hook_*.rep", a->base_dir);
+	struct _finddata_t fd;
+	intptr_t h = _findfirst(pat, &fd);
+	if (h != -1) {
+		do { if (n < max) snprintf(names[n++], 64, "%s", fd.name); } while (_findnext(h, &fd) == 0);
+		_findclose(h);
+	}
+#else
+	char dir[1100];
+	snprintf(dir, sizeof(dir), "%sreplays", a->base_dir);
+	DIR *d = opendir(dir);
+	if (d) {
+		struct dirent *e;
+		while ((e = readdir(d)) && n < max)
+			if (!strncmp(e->d_name, "hook_", 5) && strstr(e->d_name, ".rep")) snprintf(names[n++], 64, "%s", e->d_name);
+		closedir(d);
+	}
+#endif
+	/* the names sort by date */
+	for (int i = 0; i < n; i++)
+		for (int j = i + 1; j < n; j++)
+			if (strcmp(names[i], names[j]) < 0) { char t[64]; memcpy(t, names[i], 64); memcpy(names[i], names[j], 64); memcpy(names[j], t, 64); }
+	return n;
+}
+
+void hiscore_reset(App *a);
+
+bool replay_play(App *a, const char *name)
+{
+	char path[1200];
+	snprintf(path, sizeof(path), "%sreplays/%s", a->base_dir, name);
+	FILE *f = fopen(path, "rb");
+	if (!f) return false;
+	char magic[8];
+	uint32_t frames = 0, count = 0;
+	bool ok = fread(magic, 1, 8, f) == 8 && !memcmp(magic, "HOOKREP1", 8) &&
+		fread(&frames, 4, 1, f) == 1 && fread(&rec_dsw, 2, 1, f) == 1 && fread(&rec_four, 1, 1, f) == 1 &&
+		fread(&rec_has_hi, 1, 1, f) == 1 && fread(rec_hi, 1, sizeof(rec_hi), f) == sizeof(rec_hi) &&
+		fread(&count, 4, 1, f) == 1 && count < 10000000;
+	if (ok) {
+		if ((int)count > cap) { cap = (int)count; ev = (RepEvent *)realloc(ev, sizeof(RepEvent) * (size_t)cap); }
+		for (uint32_t i = 0; i < count && ok; i++)
+			ok = fread(&ev[i].frame, 4, 1, f) == 1 && fread(&ev[i].p1_p2, 2, 1, f) == 1 &&
+				fread(&ev[i].coins, 2, 1, f) == 1 && fread(&ev[i].p3_p4, 2, 1, f) == 1;
+		nev = (int)count;
+	}
+	fclose(f);
+	if (!ok) { nev = 0; recording_valid = false; return false; }
+	/* the board as the game started: reset, its DIP switches and high scores */
+	a->cfg.dsw = rec_dsw;
+	a->cfg.four_players = rec_four;
+	hiscore_set_table(rec_has_hi ? rec_hi : NULL);
+	m92_reset(a->m);
+	hiscore_reset(a);
+	rewind_clear(a);
+	playing = true;
+	recording_valid = false;
+	pos = 0;
+	play_frames = frames;
+	return true;
+}
+
+void replay_stop(App *a)
+{
+	if (!playing) return;
+	playing = false;
+	recording_valid = false;
+	app_message(a, "REPLAY STOPPED");
+}

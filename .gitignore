@@ -1,0 +1,18 @@
+# built output
+/build/
+# C translated from the player's ROM set: never committed
+/src/
+# ROM sets
+/rom/
+*.zip
+# runtime files
+hook.ini
+coverage_*.txt
+hook_crash.txt
+debug_shot.bmp
+states/
+screenshots/
+__pycache__/
+*.pyc
+/dist/
+/.serena/

@@ -1,0 +1,116 @@
+# Hook (Irem, 1992) recompiled - build
+#
+#   python tools/recompile.py            (translates your ROM set's programs to C, into src/)
+#   cmake -S . -B build/msvc             (Windows, Visual Studio)
+#   cmake --build build/msvc --config Release      -> build/bin/hook.exe
+#
+# SDL2 on Windows: the official development package SDL2-devel-2.x.x-VC.zip
+# unpacked as build/downloads/sdl2 (or set SDL2_DIR). Elsewhere: the system's SDL2.
+cmake_minimum_required(VERSION 3.20)
+project(hook_recomp VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+	set(CMAKE_BUILD_TYPE Release)
+endif()
+
+set(HOOK_BIN_DIR ${CMAKE_SOURCE_DIR}/build/bin CACHE PATH "Where the executables go")
+foreach(config IN ITEMS "" _DEBUG _RELEASE _RELWITHDEBINFO _MINSIZEREL)
+	set(CMAKE_RUNTIME_OUTPUT_DIRECTORY${config} ${HOOK_BIN_DIR})
+endforeach()
+
+if(MSVC)
+	# static C runtime: players need no Visual C++ redistributable
+	set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+	add_compile_options(/W3 /utf-8 /MP)
+	add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
+endif()
+
+# ---- the YM2151 core (ymfm, BSD-3-Clause, Aaron Giles) ------------------------------
+add_library(ymfm STATIC third_party/ymfm/ymfm_opm.cpp)
+target_include_directories(ymfm PUBLIC third_party/ymfm)
+
+# ---- the board: CPU cores, M92 hardware, sound, ROM loading --------------------------
+add_library(hook_runtime STATIC
+	runtime/cpu/v33.c
+	runtime/cpu/v35.c
+	runtime/m92/m92.c
+	runtime/m92/m92_video.c
+	runtime/m92/m92_sound.c
+	runtime/m92/m92_ym.cpp
+	runtime/rom/romset.c
+)
+target_include_directories(hook_runtime PUBLIC runtime runtime/cpu runtime/m92)
+target_link_libraries(hook_runtime PUBLIC ymfm)
+if(NOT MSVC)
+	target_compile_options(hook_runtime PRIVATE -fno-strict-aliasing)
+	target_link_libraries(hook_runtime PUBLIC m)
+endif()
+
+# ---- the translated programs (tools/recompile.py writes src/) -------------------------
+set(HOOK_SRC_DIR ${CMAKE_SOURCE_DIR}/src CACHE PATH "The recompiled C (tools/recompile.py)")
+file(GLOB HOOK_MAIN_C CONFIGURE_DEPENDS ${HOOK_SRC_DIR}/main/*.c)
+file(GLOB HOOK_SOUND_C CONFIGURE_DEPENDS ${HOOK_SRC_DIR}/sound/*.c)
+if(NOT HOOK_MAIN_C OR NOT HOOK_SOUND_C)
+	message(FATAL_ERROR "No recompiled program in ${HOOK_SRC_DIR}: run  python tools/recompile.py  first")
+endif()
+add_library(hook_program STATIC ${HOOK_MAIN_C} ${HOOK_SOUND_C})
+target_link_libraries(hook_program PUBLIC hook_runtime)
+if(MSVC)
+	target_compile_options(hook_program PRIVATE /bigobj /wd4102 /wd4244 /wd4146 /wd4018 /wd4554 /wd4189 /wd4101)
+else()
+	target_compile_options(hook_program PRIVATE -fno-strict-aliasing -Wno-unused-label -Wno-unused-variable)
+endif()
+
+# ---- the game in a window (SDL2) -----------------------------------------------------
+if(WIN32 AND NOT SDL2_DIR AND EXISTS ${CMAKE_SOURCE_DIR}/build/downloads/sdl2/cmake)
+	set(SDL2_DIR ${CMAKE_SOURCE_DIR}/build/downloads/sdl2/cmake)
+endif()
+find_package(SDL2 REQUIRED)
+
+add_executable(hook WIN32
+	ports/sdl2/main.c
+	ports/sdl2/config.c
+	ports/sdl2/input.c
+	ports/sdl2/audio.c
+	ports/sdl2/states.c
+	ports/sdl2/overlay.c
+	ports/sdl2/coverage.c
+	ports/sdl2/crash.c
+	ports/sdl2/hiscore.c
+	ports/sdl2/replay.c
+)
+target_include_directories(hook PRIVATE ports/sdl2)
+target_link_libraries(hook PRIVATE hook_program hook_runtime)
+if(TARGET SDL2::SDL2main)
+	target_link_libraries(hook PRIVATE SDL2::SDL2main)
+endif()
+target_link_libraries(hook PRIVATE SDL2::SDL2)
+if(WIN32)
+	target_link_libraries(hook PRIVATE dbghelp)
+	# a console build for tests and logs: hook_console.exe
+	add_executable(hook_console $<TARGET_PROPERTY:hook,SOURCES>)
+	target_include_directories(hook_console PRIVATE ports/sdl2)
+	target_link_libraries(hook_console PRIVATE hook_program hook_runtime SDL2::SDL2 dbghelp)
+	if(TARGET SDL2::SDL2main)
+		target_link_libraries(hook_console PRIVATE SDL2::SDL2main)
+	endif()
+	# SDL2.dll beside the program
+	add_custom_command(TARGET hook POST_BUILD
+		COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:SDL2::SDL2> $<TARGET_FILE_DIR:hook>)
+endif()
+
+# ---- tests ----------------------------------------------------------------------------
+add_executable(cpu_diff tests/cpu_diff.c)
+target_link_libraries(cpu_diff PRIVATE hook_program hook_runtime)
+
+# ctest: the differential test needs the ROM set (-DHOOK_ROM=path/to/hook.zip)
+set(HOOK_ROM "" CACHE FILEPATH "The hook.zip ROM set, for the tests")
+if(HOOK_ROM)
+	enable_testing()
+	add_test(NAME cpu_diff COMMAND cpu_diff ${HOOK_ROM} 2)
+	add_test(NAME boot_headless COMMAND hook_console --rom ${HOOK_ROM} --headless --frames 600)
+endif()

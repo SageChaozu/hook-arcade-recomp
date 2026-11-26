@@ -1,0 +1,141 @@
+/*
+ * m92.h - the Irem M92 board as Hook uses it (M92-D-A ROM board).
+ *
+ * After MAME's src/mame/irem/m92.cpp / m92_v.cpp (BSD-3-Clause, Bryan
+ * McPhail) and the devices they use: the memory and port maps, the uPD71059
+ * (8259) interrupt controller, the GA21/GA22 video, the sound latches, and
+ * MAME's scheduling of the two CPUs between timer events.
+ */
+#ifndef HOOK_M92_H
+#define HOOK_M92_H
+
+#include <stdint.h>
+#include <stdbool.h>
+#include "../cpu/nec.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define M92_MAIN_CLOCK 9000000u          /* 18 MHz / 2 */
+#define M92_SOUND_XTAL 14318181u
+#define M92_PIXEL_CLOCK 6666666u         /* 26.666666 MHz / 4 */
+#define M92_HTOTAL 424
+#define M92_VTOTAL 262
+#define M92_VIS_X0 80
+#define M92_VIS_X1 400
+#define M92_VIS_Y0 8
+#define M92_VIS_Y1 248
+#define M92_SCREEN_W 320
+#define M92_SCREEN_H 240
+
+#define ATTO_PER_SEC 1000000000000000000LL
+
+typedef struct Pic8259 {
+	uint8_t state;              /* 0 ICW1, 1 ICW2, 2 ICW3, 3 ICW4, 4 READY */
+	uint8_t irr, isr, imr, prio, irq_lines;
+	uint8_t level_trig_mode, vector_size, cascade, icw4_needed, auto_eoi, is_x86, nested, mode;
+	uint8_t base, vector_addr_low, vector_addr_high, slave, ocw3;
+	int8_t current_level;
+	uint8_t inta_sequence;
+	uint8_t out;
+	uint8_t update_pending;
+} Pic8259;
+
+typedef struct M92Latch {
+	uint8_t value;
+	uint8_t written;
+} M92Latch;
+
+/* inputs, active low as on the board */
+typedef struct M92Inputs {
+	uint16_t p1_p2;     /* port 0x00 */
+	uint16_t coins;     /* port 0x02 low byte (bit 7 = DMA busy, supplied by the board) */
+	uint16_t dsw;       /* port 0x04 */
+	uint16_t dsw3;      /* port 0x03 (high byte of 0x02) */
+	uint16_t p3_p4;     /* port 0x06 */
+} M92Inputs;
+
+struct M92Sound;
+
+#define M92_MAX_EVENTS 16
+
+typedef struct M92Event {
+	int64_t when;       /* attoseconds from the start of the frame */
+	int kind;
+	int param;
+} M92Event;
+
+typedef struct M92 {
+	/* --- state saved in save states starts here --- */
+	NecCpu main;
+	uint8_t ram[0x10000];           /* E0000-EFFFF */
+	uint8_t vram[0x10000];          /* D0000-DFFFF */
+	uint16_t spriteram[0x1000];
+	uint16_t spriteram_buffer[0x800];
+	uint16_t paletteram[0x2000];    /* the CPU-side palette RAM */
+	uint16_t palette[0x2000];       /* the palette device's entries (xBGR_555) */
+	uint16_t dmacontrol[8];
+	uint16_t videocontrol;
+	int32_t raster_irq_position;
+	uint8_t dma_busy;
+	uint16_t pf_vram_base[3];
+	uint16_t pf_control[3][4];
+	uint16_t pf_master_control[4];
+	uint16_t coin_counter;
+	Pic8259 pic;
+	M92Latch soundlatch, soundlatch2;
+	uint8_t sound_reset;            /* 1: the sound CPU is held in reset */
+
+	/* scheduling */
+	int64_t frame_time;             /* scheduler base time within the frame */
+	int64_t main_time;              /* main CPU local time within the frame */
+	int64_t sound_time;
+	int scanline;                   /* the next scanline whose timer fires */
+	M92Event events[M92_MAX_EVENTS];
+	int nevents;
+	uint64_t frame_number;
+	int last_rendered_line;         /* video: lines below this are drawn */
+	/* --- end of saved state --- */
+
+	M92Inputs in;
+	const uint8_t *rom;             /* main program region, 1 MB */
+	const uint8_t *gfx1;            /* tiles, 1 MB */
+	const uint8_t *gfx2;            /* sprites, 4 MB */
+	NecBus bus;
+	struct M92Sound *snd;
+
+	/* the finished picture: 320 x 240 palette indexes into palette[] */
+	uint16_t frame_index[M92_SCREEN_W * M92_SCREEN_H];
+	uint32_t frame_rgb[M92_SCREEN_W * M92_SCREEN_H];   /* 0x00RRGGBB */
+	uint8_t pri_bitmap[M92_SCREEN_W * M92_SCREEN_H];
+	uint32_t pen_rgb[0x2000];
+	bool frame_ready;
+	uint32_t layer_mask;            /* debug: bit 0-2 playfields, bit 3 sprites */
+} M92;
+
+/* the board */
+void m92_init(M92 *m, const uint8_t *maincpu, const uint8_t *gfx1, const uint8_t *gfx2);
+void m92_reset(M92 *m);
+void m92_run_frame(M92 *m);
+
+/* save states: the region of M92 between `main` and `frame_number` */
+size_t m92_state_size(void);
+void m92_state_save(const M92 *m, uint8_t *out);
+void m92_state_load(M92 *m, const uint8_t *in);
+
+/* video (m92_video.c) */
+void m92_video_reset(M92 *m);
+void m92_render_lines(M92 *m, int y0, int y1);   /* bitmap rows [y0, y1) */
+void m92_finish_frame(M92 *m);
+void m92_palette_write(M92 *m, unsigned offset, uint16_t data, uint16_t mask);
+
+/* internals shared with the sound side */
+void m92_pic_set_irq(M92 *m, int irq, int state);
+void m92_sync_soundlatch2(M92 *m, uint8_t data);   /* written by the sound CPU */
+int64_t m92_frame_attos(void);
+
+#ifdef __cplusplus
+}
+#endif
+#endif
