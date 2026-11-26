@@ -126,6 +126,7 @@ void m92_state_load(M92 *m, const uint8_t *in);
 
 /* video (m92_video.c) */
 void m92_video_reset(M92 *m);
+void m92_video_invalidate_gfx(void);
 void m92_render_lines(M92 *m, int y0, int y1);   /* bitmap rows [y0, y1) */
 void m92_finish_frame(M92 *m);
 void m92_palette_write(M92 *m, unsigned offset, uint16_t data, uint16_t mask);

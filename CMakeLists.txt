@@ -82,19 +82,20 @@ add_executable(hook WIN32
 	ports/sdl2/crash.c
 	ports/sdl2/hiscore.c
 	ports/sdl2/replay.c
+	ports/sdl2/launcher.c
 )
 target_include_directories(hook PRIVATE ports/sdl2)
-target_link_libraries(hook PRIVATE hook_program hook_runtime)
+target_link_libraries(hook PRIVATE hook_net hook_program hook_runtime)
 if(TARGET SDL2::SDL2main)
 	target_link_libraries(hook PRIVATE SDL2::SDL2main)
 endif()
 target_link_libraries(hook PRIVATE SDL2::SDL2)
 if(WIN32)
-	target_link_libraries(hook PRIVATE dbghelp)
+	target_link_libraries(hook PRIVATE dbghelp comdlg32)
 	# a console build for tests and logs: hook_console.exe
 	add_executable(hook_console $<TARGET_PROPERTY:hook,SOURCES>)
 	target_include_directories(hook_console PRIVATE ports/sdl2)
-	target_link_libraries(hook_console PRIVATE hook_program hook_runtime SDL2::SDL2 dbghelp)
+	target_link_libraries(hook_console PRIVATE hook_net hook_program hook_runtime SDL2::SDL2 dbghelp comdlg32)
 	if(TARGET SDL2::SDL2main)
 		target_link_libraries(hook_console PRIVATE SDL2::SDL2main)
 	endif()
@@ -113,4 +114,23 @@ if(HOOK_ROM)
 	enable_testing()
 	add_test(NAME cpu_diff COMMAND cpu_diff ${HOOK_ROM} 2)
 	add_test(NAME boot_headless COMMAND hook_console --rom ${HOOK_ROM} --headless --frames 600)
+	add_test(NAME rollback_selftest COMMAND net_test ${HOOK_ROM} selftest 3000)
+	add_test(NAME netplay_2p COMMAND net_test ${HOOK_ROM} 2 900 60 5)
+	add_test(NAME netplay_4p COMMAND net_test ${HOOK_ROM} 4 900 120 8)
+	add_test(NAME netplay_punch COMMAND net_test ${HOOK_ROM} punch 600 30 0)
 endif()
+
+# ---- netplay ---------------------------------------------------------------------------
+add_library(hook_net STATIC
+	ports/sdl2/net/sock.c
+	ports/sdl2/net/nat.c
+	ports/sdl2/net/gamecode.c
+	ports/sdl2/net/netplay.c
+)
+target_include_directories(hook_net PUBLIC ports/sdl2/net)
+target_link_libraries(hook_net PUBLIC hook_runtime)
+if(WIN32)
+	target_link_libraries(hook_net PUBLIC ws2_32)
+endif()
+add_executable(net_test tests/net_test.c)
+target_link_libraries(net_test PRIVATE hook_net hook_program hook_runtime)

@@ -8,8 +8,12 @@
 #include "m92/m92.h"
 #include "m92/m92_sound.h"
 #include "rom/romset.h"
+#include "net/netplay.h"
 
 #define HOOK_VERSION "0.1.0"
+
+/* what the window is showing */
+enum { MODE_LAUNCHER, MODE_GAME, MODE_NETGAME };
 
 /* logical buttons of one player */
 enum { BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN_ATTACK, BTN_JUMP, BTN_START, BTN_COIN, BTN_COUNT };
@@ -31,6 +35,10 @@ typedef struct Settings {
 	int recompiled;         /* 0: interpreter only (for comparison) */
 	SDL_Scancode keys[4][BTN_COUNT];
 	char rom_path[1024];
+	char player_name[16];   /* shown to the others online */
+	int net_port;           /* the UDP port to host on */
+	int net_delay;          /* frames of input delay online (1-4) */
+	char last_code[32];     /* the last game code joined */
 } Settings;
 
 typedef struct App {
@@ -51,10 +59,24 @@ typedef struct App {
 	double fps;
 	uint64_t frames_run;
 	SDL_GameController *pads[4];
+	int mode;
+	bool have_rom;
+	char rom_error[512];
+	Netplay *np;
 } App;
 
 /* main.c */
 void app_reset(App *a);   /* the board, high scores, rewind and recording */
+void app_to_launcher(App *a, const char *message);
+void app_leave_online(App *a);
+void app_start_local(App *a);
+bool app_load_rom(App *a, const char *path);
+
+/* launcher.c */
+void launcher_open(App *a, const char *message);
+bool launcher_event(App *a, const SDL_Event *e);
+void launcher_update(App *a);
+void launcher_draw(App *a, uint32_t *fb, int w, int h);
 
 /* config.c */
 void settings_defaults(Settings *s);
@@ -66,6 +88,8 @@ void input_open_pads(App *a);
 void input_close_pads(App *a);
 void input_handle_device_event(App *a, const SDL_Event *e);
 void input_apply(App *a);   /* sets a->m->in from the keyboard and pads */
+uint8_t input_player_bits(App *a, int player);   /* one player's controls as NPB_* bits */
+void input_to_board(M92 *m, const uint8_t players[4]);   /* NPB_* bits of all four to the ports */
 
 /* audio.c */
 bool audio_open(App *a);
@@ -87,6 +111,7 @@ void app_message(App *a, const char *fmt, ...);
 void menu_open(App *a);
 bool menu_event(App *a, const SDL_Event *e);   /* true if consumed */
 void menu_draw(App *a, uint32_t *fb, int w, int h);
+void menu_open_page(App *a, int which);   /* 0 video, 1 audio, 2 game settings, 3 controls, 4 replays */
 
 /* hiscore.c */
 void hiscore_init(App *a);

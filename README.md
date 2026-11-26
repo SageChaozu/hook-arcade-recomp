@@ -78,8 +78,13 @@ cmake -S . -B build/msvc
 cmake --build build/msvc --config Release               # build/bin/hook.exe
 ```
 
-Run `build/bin/hook.exe`. On the first run, drop `hook.zip` on the window (it is
-copied beside the program), or pass `--rom PATH`, or set `rom =` in `hook.ini`.
+Run `build/bin/hook.exe`. On start it looks for `hook.zip` where people keep it
+(the path remembered last time, beside the program, `rom/` or `roms/` there, and
+your Downloads, Desktop and Documents). If it finds none, a welcome screen opens
+and **the file browser pops up by itself**, as in SOR2 New Era: pick `hook.zip`,
+or any file in a folder of its unzipped ROMs. Dropping the zip on the window
+works too. The choice is remembered (`rom =` in `hook.ini`); `--rom PATH` uses
+that path and nothing else.
 
 ## Playing
 
@@ -121,6 +126,72 @@ difficulty, demo sounds, 2/4-player cabinet, coinage, free play), autofire.
 - **Save states** (10 slots) and **rewind** (a ring of states, 10 s default).
 - **Crash log**: `hook_crash.txt` with the native stack and both CPUs' state.
 
+## The launcher
+
+The program opens on a launcher (the attract mode runs dimmed behind it): PLAY,
+PLAY ONLINE, CHOOSE / CHANGE ROM SET (a file dialog, or drop the zip anywhere on
+the window), SETTINGS, REPLAYS, QUIT. Esc in a game opens its menu, whose MAIN
+MENU item comes back here.
+
+### Which ROM set you have, in words
+
+The launcher names the set you loaded two ways:
+
+```
+ROM SET: HOOK (WORLD)  [HOOK]          <- the title, and MAME's short name
+CHECK WORDS: PLANK SILVER SILVER       <- to read out to a friend
+ID E39F-1C67 - VERIFIED                <- a checksum of all 15 ROMs
+```
+
+Two players have the same set exactly when their check words match, so friends
+can compare over voice chat before trying to connect. A file that isn't a usable
+set gets a plain explanation instead of a CRC: *"hooku.zip holds Hook (US)
+(MAME's 'hooku'). This version plays Hook (World)..."*, *"...is missing 2 of
+Hook's 15 ROMs (hook_-sh0-.ic27, hook_-c2-.ic2)..."*, *"...has no Hook ROMs in
+it (another game?)"*.
+
+## Online play
+
+Up to four players (the cabinet setting: 2 or 4, the host chooses), with
+rollback netcode, **no server and no accounts**:
+
+1. One player chooses PLAY ONLINE → HOST A GAME and gets a **game code** like
+   `K7QX2-M4RT9-VW3PZ` (C copies it). The code holds the host's public address
+   and port, found with STUN; the router is asked to open the port with UPnP,
+   and the lobby says plainly whether that worked and, if not, which UDP port
+   to forward to which PC.
+2. Friends choose JOIN WITH A GAME CODE and paste it (Ctrl+V). The same code
+   also finds the host on the same LAN (by broadcast). An address
+   (`192.168.1.5`) works too.
+3. **If a friend can't connect** (the router didn't open the port), the joiner's
+   screen shows a **join-back code** after a few seconds. The host picks ADD A
+   FRIEND'S JOIN-BACK CODE and types it: both sides then send to each other at
+   once, which opens a direct path through most home routers (UDP hole
+   punching) — no port forwarding.
+4. The lobby lists the players and the host's ROM check words (green when they
+   match yours). A joiner with a different set is refused with both sets named:
+   *"YOUR ROM SETS DIFFER. HOST: HOOK (WORLD) - PLANK SILVER SILVER. YOU: ..."*.
+5. The host sets the cabinet and the game settings and starts. Everyone's board
+   resets with the host's DIP switches; high scores aren't restored online, so
+   all boards start the same.
+
+How it plays: every peer runs the same deterministic board. Inputs are sent
+with a small delay (INPUT DELAY, 2 frames by default); when a remote input
+arrives late, the game rolls back to that frame (a save state per frame) and
+runs forward with the real input. The host relays inputs, so joiners only talk
+to the host. Every 120 frames the peers compare a checksum of a confirmed state
+and report a desync rather than play on apart. Save states, rewind, pause and
+fast forward are off during online games; the menu doesn't pause.
+
+Tested with `net_test` (several complete boards in one process over real
+sockets): 2, 3 and 4 players, up to 150 ms latency and 10% packet loss, all
+checksums agree; and the hole-punch path. Settings: `[online]` in `hook.ini`
+(`name`, `net_port` — 7845 by default, `net_delay`).
+
+Privacy: hosting asks a public STUN server (Google's or Cloudflare's) for your
+public address, and the game code contains that address; share codes only with
+people you'd give your IP address to.
+
 ## Checking it
 
 - `build/bin/cpu_diff.exe hook.zip [trials]` — every entry of every recompiled
@@ -135,8 +206,12 @@ difficulty, demo sounds, 2/4-player cabinet, coinage, free play), autofire.
   (MAME numbers frames from 0: its frame N is the port's N+1).
 - `hook_console.exe --headless ... --record` saves the run as a replay;
   `--play-replay NAME` plays one (both used to check replays are exact).
-- With `-DHOOK_ROM=C:\path\to\hook.zip`, `ctest` runs the differential test and
-  a headless boot.
+- `net_test hook.zip [players] [frames] [latency_ms] [loss_%]` plays an online
+  game between complete boards in one process; `net_test hook.zip selftest N`
+  checks that a board loading its own states matches one that never does;
+  `net_test hook.zip punch` checks joining through a join-back code.
+- With `-DHOOK_ROM=C:\path\to\hook.zip`, `ctest` runs the differential test, a
+  headless boot, the rollback self-test and the netplay tests.
 - `hook.exe --interp` runs everything in the interpreter, for comparison.
 
 ## Layout
@@ -146,9 +221,10 @@ tools/            recompiler (necrecomp/), ROM set identity, input scripts, MAME
 runtime/cpu/      V33/V35 semantics, interpreter, dispatcher
 runtime/m92/      the board: memory, PIC, video, sound
 runtime/rom/      ROM set loader (zip, matched by CRC32)
-ports/sdl2/       the Windows/SDL2 frontend
+ports/sdl2/       the Windows/SDL2 frontend (launcher.c: the screens before the game)
+ports/sdl2/net/   online play: UDP, STUN/UPnP, game codes, lobby, rollback
 seeds/            extra entry points found at run time (addresses only)
-tests/            differential CPU test
+tests/            differential CPU test, netplay and rollback tests
 third_party/ymfm  YM2151 core (BSD-3-Clause)
 ```
 

@@ -5,8 +5,19 @@ A native Windows port of Hook (Irem, 1992), made by translating the arcade
 program to C. You need your own MAME ROM set: hook.zip (World).
 
 FIRST RUN
-  Start hook.exe and drop hook.zip on its window (it is copied beside the
-  program), or put hook.zip beside hook.exe.
+  Start hook.exe. It looks for hook.zip beside the program and in your
+  Downloads, Desktop and Documents; if it can't find it, a file browser opens
+  by itself: pick hook.zip (or any file in a folder of its unzipped ROMs). You
+  can also drop hook.zip on the window. It is remembered for next time. It shows the set's name and three CHECK WORDS: friends you play
+  online with must see the same words.
+
+PLAYING ONLINE (no server, no accounts)
+  Host: PLAY ONLINE > HOST A GAME, then send friends the GAME CODE (C copies it).
+  Join: PLAY ONLINE > JOIN WITH A GAME CODE, paste it (Ctrl+V).
+  Can't connect? The joiner's screen shows a JOIN-BACK CODE: the host chooses
+  ADD A FRIEND'S JOIN-BACK CODE and types it in. That opens the way through most
+  routers without forwarding ports. Otherwise the host's lobby says which UDP
+  port to forward. Up to 4 players (the host sets the cabinet to 2 or 4).
 
 CONTROLS            Player 1        Player 2        Gamepad
   Move              arrows          I J K L         d-pad / left stick

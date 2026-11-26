@@ -56,6 +56,29 @@ void overlay_text(uint32_t *fb, int w, int h, int x, int y, const char *s, uint3
 /* ---- the menu ---------------------------------------------------------------------- */
 enum { PAGE_MAIN, PAGE_VIDEO, PAGE_AUDIO, PAGE_GAME, PAGE_CONTROLS, PAGE_BIND, PAGE_REPLAYS };
 static int page, sel, bind_player, bind_button;
+static bool from_launcher;   /* a settings page opened from the launcher: back closes the menu */
+
+enum { MI_RESUME, MI_SAVE, MI_LOAD, MI_SLOT, MI_REPLAYS, MI_VIDEO, MI_AUDIO, MI_GAME, MI_CONTROLS, MI_RESET,
+	MI_LAUNCHER, MI_LEAVE, MI_QUIT };
+static const char *mi_label[] = { "RESUME", "SAVE STATE", "LOAD STATE", "STATE SLOT", "REPLAYS", "VIDEO", "AUDIO",
+	"GAME SETTINGS", "CONTROLS", "RESET THE GAME", "MAIN MENU", "LEAVE THE ONLINE GAME", "QUIT" };
+
+static int main_items(App *a, int *ids)
+{
+	int n = 0;
+	if (a->mode == MODE_NETGAME) {
+		/* online: the game keeps running behind the menu; no states, rewind or resets */
+		ids[n++] = MI_RESUME; ids[n++] = MI_VIDEO; ids[n++] = MI_AUDIO; ids[n++] = MI_CONTROLS;
+		ids[n++] = MI_LEAVE; ids[n++] = MI_QUIT;
+		return n;
+	}
+	ids[n++] = MI_RESUME; ids[n++] = MI_SAVE; ids[n++] = MI_LOAD; ids[n++] = MI_SLOT; ids[n++] = MI_REPLAYS;
+	ids[n++] = MI_VIDEO; ids[n++] = MI_AUDIO; ids[n++] = MI_GAME; ids[n++] = MI_CONTROLS; ids[n++] = MI_RESET;
+	ids[n++] = MI_LAUNCHER; ids[n++] = MI_QUIT;
+	return n;
+}
+
+static App *menu_app;
 static char rep_names[12][64];
 static int rep_count;
 
@@ -75,7 +98,7 @@ static int choice_index(const Choice *c, int n, int mask, int dsw)
 static int items_on_page(void)
 {
 	switch (page) {
-	case PAGE_MAIN: return 11;
+	case PAGE_MAIN: { int ids[16]; return main_items(menu_app, ids); }
 	case PAGE_REPLAYS: return 2 + rep_count;
 	case PAGE_VIDEO: return 7;
 	case PAGE_AUDIO: return 3;
@@ -88,12 +111,32 @@ static int items_on_page(void)
 
 void menu_open(App *a)
 {
+	menu_app = a;
 	a->menu_open = true;
+	from_launcher = false;
 	page = PAGE_MAIN;
 	sel = 0;
 }
 
-static void menu_close(App *a) { a->menu_open = false; bind_button = -1; }
+/* the launcher's settings: 0 video, 1 audio, 2 game, 3 controls, 4 replays */
+void menu_open_page(App *a, int which)
+{
+	static const int pages[] = { PAGE_VIDEO, PAGE_AUDIO, PAGE_GAME, PAGE_CONTROLS, PAGE_REPLAYS };
+	menu_open(a);
+	from_launcher = true;
+	page = pages[which];
+	sel = 0;
+	if (page == PAGE_REPLAYS) rep_count = replay_list(a, rep_names, 12);
+}
+
+static void menu_close(App *a) { a->menu_open = false; bind_button = -1; from_launcher = false; }
+
+static void go_main(App *a)
+{
+	if (from_launcher) { menu_close(a); return; }
+	page = PAGE_MAIN;
+	sel = 0;
+}
 
 static void cycle_choice(App *a, const Choice *c, int n, int mask, int dir)
 {
@@ -106,34 +149,41 @@ static void menu_act(App *a, int dir)
 {
 	Settings *s = &a->cfg;
 	switch (page) {
-	case PAGE_MAIN:
-		switch (sel) {
-		case 0: if (!dir) menu_close(a); break;
-		case 1: if (!dir && state_save_slot(a, a->state_slot)) { app_message(a, "SAVED STATE %d", a->state_slot); menu_close(a); } break;
-		case 2: if (!dir) { if (state_load_slot(a, a->state_slot)) { replay_invalidate(); app_message(a, "LOADED STATE %d", a->state_slot); menu_close(a); } else app_message(a, "NO STATE %d", a->state_slot); } break;
-		case 3: a->state_slot = (a->state_slot + (dir ? dir : 1) + 10) % 10; break;
-		case 4: if (!dir) { page = PAGE_REPLAYS; sel = 0; rep_count = replay_list(a, rep_names, 12); } break;
-		case 5: if (!dir) { page = PAGE_VIDEO; sel = 0; } break;
-		case 6: if (!dir) { page = PAGE_AUDIO; sel = 0; } break;
-		case 7: if (!dir) { page = PAGE_GAME; sel = 0; } break;
-		case 8: if (!dir) { page = PAGE_CONTROLS; sel = 0; } break;
-		case 9: if (!dir) { app_reset(a); app_message(a, "RESET"); menu_close(a); } break;
-		case 10: if (!dir) a->running = false; break;
+	case PAGE_MAIN: {
+		int ids[16];
+		int n = main_items(a, ids);
+		if (sel >= n) break;
+		switch (ids[sel]) {
+		case MI_RESUME: if (!dir) menu_close(a); break;
+		case MI_SAVE: if (!dir && state_save_slot(a, a->state_slot)) { app_message(a, "SAVED STATE %d", a->state_slot); menu_close(a); } break;
+		case MI_LOAD: if (!dir) { if (state_load_slot(a, a->state_slot)) { replay_invalidate(); app_message(a, "LOADED STATE %d", a->state_slot); menu_close(a); } else app_message(a, "NO STATE %d", a->state_slot); } break;
+		case MI_SLOT: a->state_slot = (a->state_slot + (dir ? dir : 1) + 10) % 10; break;
+		case MI_REPLAYS: if (!dir) { page = PAGE_REPLAYS; sel = 0; rep_count = replay_list(a, rep_names, 12); } break;
+		case MI_VIDEO: if (!dir) { page = PAGE_VIDEO; sel = 0; } break;
+		case MI_AUDIO: if (!dir) { page = PAGE_AUDIO; sel = 0; } break;
+		case MI_GAME: if (!dir) { page = PAGE_GAME; sel = 0; } break;
+		case MI_CONTROLS: if (!dir) { page = PAGE_CONTROLS; sel = 0; } break;
+		case MI_RESET: if (!dir) { app_reset(a); app_message(a, "RESET"); menu_close(a); } break;
+		case MI_LAUNCHER: if (!dir) { menu_close(a); app_to_launcher(a, NULL); } break;
+		case MI_LEAVE: if (!dir) { menu_close(a); app_leave_online(a); } break;
+		case MI_QUIT: if (!dir) a->running = false; break;
 		}
 		break;
+	}
 	case PAGE_REPLAYS:
 		if (sel == 0) {
 			if (dir) break;
 			if (replay_playing()) { app_reset(a); menu_close(a); break; }
+			if (a->mode != MODE_GAME) { app_message(a, "PLAY A GAME FIRST: IT IS RECORDED AS YOU PLAY"); break; }
 			char name[64];
 			if (replay_save(a, name, sizeof(name))) { app_message(a, "SAVED %s", name); rep_count = replay_list(a, rep_names, 12); }
 			else app_message(a, "NO RECORDING (A STATE WAS LOADED)");
 		} else if (sel <= rep_count) {
 			if (!dir) {
-				if (replay_play(a, rep_names[sel - 1])) { app_message(a, "PLAYING %s", rep_names[sel - 1]); menu_close(a); }
+				if (replay_play(a, rep_names[sel - 1])) { app_message(a, "PLAYING %s", rep_names[sel - 1]); menu_close(a); a->mode = MODE_GAME; }
 				else app_message(a, "CANNOT READ %s", rep_names[sel - 1]);
 			}
-		} else if (!dir) { page = PAGE_MAIN; sel = 4; }
+		} else if (!dir) { go_main(a); }
 		break;
 	case PAGE_VIDEO:
 		switch (sel) {
@@ -153,14 +203,14 @@ static void menu_act(App *a, int dir)
 			break;
 		}
 		case 5: s->show_fps = !s->show_fps; break;
-		case 6: if (!dir) { page = PAGE_MAIN; sel = 5; } break;
+		case 6: if (!dir) { go_main(a); } break;
 		}
 		break;
 	case PAGE_AUDIO:
 		switch (sel) {
 		case 0: s->volume += (dir ? dir : 1) * 10; if (s->volume > 100) s->volume = 0; if (s->volume < 0) s->volume = 100; break;
 		case 1: s->audio_latency_ms += (dir ? dir : 1) * 20; if (s->audio_latency_ms > 200) s->audio_latency_ms = 40; if (s->audio_latency_ms < 40) s->audio_latency_ms = 200; break;
-		case 2: if (!dir) { page = PAGE_MAIN; sel = 6; } break;
+		case 2: if (!dir) { go_main(a); } break;
 		}
 		break;
 	case PAGE_GAME:
@@ -173,12 +223,12 @@ static void menu_act(App *a, int dir)
 		case 5: s->dsw ^= 0x0400; break;   /* coin slots */
 		case 6: s->dsw |= 0x0800; cycle_choice(a, coin_c, 6, 0xf000, dir ? dir : 1); break;
 		case 7: s->autofire = !s->autofire; break;
-		case 8: if (!dir) { page = PAGE_MAIN; sel = 7; } break;
+		case 8: if (!dir) { go_main(a); } break;
 		}
 		break;
 	case PAGE_CONTROLS:
 		if (sel < 4) { if (!dir) { page = PAGE_BIND; bind_player = sel; sel = 0; bind_button = -1; } }
-		else if (!dir) { page = PAGE_MAIN; sel = 8; }
+		else if (!dir) { go_main(a); }
 		break;
 	case PAGE_BIND:
 		if (sel < BTN_COUNT) { if (!dir) bind_button = sel; else if (dir < 0) s->keys[bind_player][sel] = SDL_SCANCODE_UNKNOWN; }
@@ -191,12 +241,13 @@ static void menu_back(App *a)
 {
 	if (page == PAGE_MAIN) menu_close(a);
 	else if (page == PAGE_BIND) { page = PAGE_CONTROLS; sel = bind_player; }
-	else if (page == PAGE_REPLAYS) { page = PAGE_MAIN; sel = 4; }
-	else { page = PAGE_MAIN; sel = 0; }
+	else if (page == PAGE_REPLAYS) { go_main(a); }
+	else { go_main(a); }
 }
 
 bool menu_event(App *a, const SDL_Event *e)
 {
+	menu_app = a;
 	if (e->type == SDL_KEYDOWN) {
 		SDL_Scancode sc = e->key.keysym.scancode;
 		if (page == PAGE_BIND && bind_button >= 0) {
@@ -239,6 +290,7 @@ static void line(uint32_t *fb, int w, int h, int y, int idx, const char *label, 
 
 void menu_draw(App *a, uint32_t *fb, int w, int h)
 {
+	menu_app = a;
 	for (int i = 0; i < w * h; i++) {
 		uint32_t p = fb[i];
 		fb[i] = ((p >> 2) & 0x3f3f3f) + 0x080808;
@@ -248,18 +300,18 @@ void menu_draw(App *a, uint32_t *fb, int w, int h)
 	int y = 30;
 	switch (page) {
 	case PAGE_MAIN:
-		overlay_text(fb, w, h, 40, 14, "HOOK RECOMPILED " HOOK_VERSION, 0x60ff60);
-		line(fb, w, h, y, 0, "RESUME", NULL); y += 12;
-		line(fb, w, h, y, 1, "SAVE STATE", NULL); y += 12;
-		line(fb, w, h, y, 2, "LOAD STATE", NULL); y += 12;
-		snprintf(v, sizeof(v), "< %d >", a->state_slot); line(fb, w, h, y, 3, "STATE SLOT", v); y += 12;
-		line(fb, w, h, y, 4, "REPLAYS", NULL); y += 12;
-		line(fb, w, h, y, 5, "VIDEO", NULL); y += 12;
-		line(fb, w, h, y, 6, "AUDIO", NULL); y += 12;
-		line(fb, w, h, y, 7, "GAME SETTINGS", NULL); y += 12;
-		line(fb, w, h, y, 8, "CONTROLS", NULL); y += 12;
-		line(fb, w, h, y, 9, "RESET THE GAME", NULL); y += 12;
-		line(fb, w, h, y, 10, "QUIT", NULL); y += 16;
+		overlay_text(fb, w, h, 40, 14, a->mode == MODE_NETGAME ? "ONLINE GAME (STILL RUNNING)" : "HOOK RECOMPILED " HOOK_VERSION, 0x60ff60);
+		{
+			int ids[16];
+			int n = main_items(a, ids);
+			for (int i = 0; i < n; i++) {
+				if (ids[i] == MI_SLOT) { snprintf(v, sizeof(v), "< %d >", a->state_slot); line(fb, w, h, y, i, mi_label[ids[i]], v); }
+				else line(fb, w, h, y, i, mi_label[ids[i]], NULL);
+				y += 12;
+			}
+			y += 6;
+			if (a->mode == MODE_NETGAME) break;
+		}
 		overlay_text(fb, w, h, 20, y, "F5 SAVE  F7 LOAD  F6 SLOT  F3 RESET", 0x909090); y += 10;
 		overlay_text(fb, w, h, 20, y, "TAB FAST  BACKSPACE REWIND  F8 STEP", 0x909090); y += 10;
 		overlay_text(fb, w, h, 20, y, "P PAUSE  F11 FULLSCREEN  F12 SHOT", 0x909090); y += 10;
@@ -330,5 +382,28 @@ void menu_draw(App *a, uint32_t *fb, int w, int h)
 		line(fb, w, h, y, BTN_COUNT, "BACK", NULL); y += 20;
 		overlay_text(fb, w, h, 20, y, "ENTER: BIND  LEFT: CLEAR", 0x909090);
 		break;
+	}
+}
+
+/* text at 2x, 3x...: titles and game codes */
+void overlay_text_scaled(uint32_t *fb, int w, int h, int x, int y, const char *s, uint32_t color, int scale)
+{
+	for (; *s; s++, x += 6 * scale) {
+		int c = (unsigned char)*s;
+		if (c >= 'a' && c <= 'z') c -= 32;
+		if (c < 0x20 || c > 0x5f) c = '?';
+		const uint8_t *g = font5x7[c - 0x20];
+		for (int cx = 0; cx < 5; cx++)
+			for (int cy = 0; cy < 8; cy++) {
+				if (!((g[cx] >> cy) & 1)) continue;
+				for (int dy = 0; dy < scale; dy++)
+					for (int dx = 0; dx < scale; dx++) {
+						int px = x + cx * scale + dx, py = y + cy * scale + dy;
+						if (px >= 0 && py >= 0 && px < w && py < h) fb[py * w + px] = color;
+						/* a shadow */
+						if (px + scale < w && py + scale < h && !((cx + 1 < 5) && ((g[cx + 1] >> cy) & 1)))
+							if (fb[(py + scale) * w + px + scale] != color) fb[(py + scale) * w + px + scale] = 0;
+					}
+			}
 	}
 }

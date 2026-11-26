@@ -616,6 +616,8 @@ size_t m92_state_size(void)
 void m92_state_save(const M92 *m, uint8_t *out)
 {
 	memcpy(out, (const uint8_t *)m + STATE_BEGIN, STATE_END - STATE_BEGIN);
+	nec_scrub_saved((NecCpu *)out);
+	memset(out + (STATE_END - STATE_BEGIN), 0, sizeof(NecCpu));
 	m92_sound_state_save(m->snd, out + (STATE_END - STATE_BEGIN) + sizeof(NecCpu));
 }
 
@@ -633,5 +635,6 @@ void m92_state_load(M92 *m, const uint8_t *in)
 	m->main.code_hi = keep.code_hi;
 	m->main.on_interp_miss = keep.on_interp_miss;
 	m->main.ext = keep.ext;
+	m->main.interp_steps = keep.interp_steps;
 	m92_sound_state_load(m->snd, in + (STATE_END - STATE_BEGIN) + sizeof(NecCpu));
 }

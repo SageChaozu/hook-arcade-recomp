@@ -56,6 +56,8 @@ typedef struct M92Sound {
 	uint32_t ring_w, ring_r;
 	float volume;
 	uint8_t mute;
+	/* debugging: YM2151 samples made and a checksum of its writes */
+	uint64_t dbg_samples, dbg_writes, dbg_base;
 } M92Sound;
 
 M92Sound *m92_sound_create(struct M92 *board, const uint8_t *rom, const uint8_t *samples, const uint8_t *decrypt);

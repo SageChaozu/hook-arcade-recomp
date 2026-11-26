@@ -70,6 +70,52 @@ static void read_player(App *a, int p, int held[BTN_COUNT])
 	if (a->cfg.autofire && held[BTN_ATTACK] && ((a->frames_run >> 2) & 1)) held[BTN_ATTACK] = 0;
 }
 
+uint8_t input_player_bits(App *a, int player)
+{
+	int h[BTN_COUNT];
+	read_player(a, player, h);
+	uint8_t v = 0;
+	if (h[BTN_UP]) v |= NPB_UP;
+	if (h[BTN_DOWN]) v |= NPB_DOWN;
+	if (h[BTN_LEFT]) v |= NPB_LEFT;
+	if (h[BTN_RIGHT]) v |= NPB_RIGHT;
+	if (h[BTN_ATTACK]) v |= NPB_ATTACK;
+	if (h[BTN_JUMP]) v |= NPB_JUMP;
+	if (h[BTN_START]) v |= NPB_START;
+	if (h[BTN_COIN]) v |= NPB_COIN;
+	return v;
+}
+
+/* the four players' controls to the board's ports (m92_4player: RIGHT 1, LEFT 2,
+ * DOWN 4, UP 8, BUTTON2 0x40, BUTTON1 0x80 per player byte; starts and coins
+ * of players 1-2 on the coin port, of players 3-4 in their own byte) */
+void input_to_board(M92 *m, const uint8_t in[4])
+{
+	uint8_t pb[4];
+	for (int p = 0; p < 4; p++) {
+		uint8_t v = 0xff, b = in[p];
+		if (b & NPB_RIGHT) v &= ~0x01;
+		if (b & NPB_LEFT) v &= ~0x02;
+		if (b & NPB_DOWN) v &= ~0x04;
+		if (b & NPB_UP) v &= ~0x08;
+		if (b & NPB_JUMP) v &= ~0x40;
+		if (b & NPB_ATTACK) v &= ~0x80;
+		pb[p] = v;
+	}
+	if (in[2] & NPB_START) pb[2] &= ~0x10;
+	if (in[2] & NPB_COIN) pb[2] &= ~0x20;
+	if (in[3] & NPB_START) pb[3] &= ~0x10;
+	if (in[3] & NPB_COIN) pb[3] &= ~0x20;
+	m->in.p1_p2 = (uint16_t)(pb[0] | (pb[1] << 8));
+	m->in.p3_p4 = (uint16_t)(pb[2] | (pb[3] << 8));
+	uint16_t c = 0x7f;
+	if (in[0] & NPB_START) c &= ~0x01;
+	if (in[1] & NPB_START) c &= ~0x02;
+	if (in[0] & NPB_COIN) c &= ~0x04;
+	if (in[1] & NPB_COIN) c &= ~0x08;
+	m->in.coins = c;
+}
+
 /* m92_4player: RIGHT 1, LEFT 2, DOWN 4, UP 8, BUTTON2 0x40, BUTTON1 0x80 per player byte */
 static uint8_t joy_bits(const int h[BTN_COUNT])
 {

@@ -383,6 +383,9 @@ fm_operator<RegisterType>::fm_operator(fm_engine_base<RegisterType> &owner, uint
 	m_regs(owner.regs()),
 	m_owner(owner)
 {
+	// (hook-arcade-recomp) a defined cache before the first prepare, so equal
+	// chips save equal bytes
+	m_cache = opdata_cache();
 }
 
 
@@ -1266,8 +1269,15 @@ void fm_engine_base<RegisterType>::save_restore(ymfm_saved_state &state)
 	for (uint32_t opnum = 0; opnum < OPERATORS; opnum++)
 		m_operator[opnum]->save_restore(state);
 
-	// invalidate any caches
-	invalidate_caches();
+	// (hook-arcade-recomp) save the prepare schedule and the operator caches
+	// too, instead of forcing a prepare pass on restore (which clocks the key
+	// states): a restore then continues exactly as the chip would have, which
+	// rollback netplay depends on
+	state.save_restore(m_active_channels);
+	state.save_restore(m_modified_channels);
+	state.save_restore(m_prepare_count);
+	for (uint32_t opnum = 0; opnum < OPERATORS; opnum++)
+		m_operator[opnum]->save_restore_cache(state);
 }
 
 

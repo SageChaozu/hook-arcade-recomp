@@ -101,6 +101,15 @@ struct NecCpu {
 	void *ext;
 };
 
+/* in a saved copy of a CPU: clear what belongs to this process or this build
+ * (pointers, the dispatch table, statistics), so equal machines save equal
+ * bytes and a state loads into any run */
+static inline void nec_scrub_saved(NecCpu *c)
+{
+	c->rw = 0; c->rb = 0; c->sr = 0; c->bus = 0; c->dispatch = 0; c->ext = 0; c->decrypt = 0;
+	c->on_interp_miss = 0; c->code_lo = c->code_hi = 0; c->interp_steps = 0;
+}
+
 /* parity of a byte (1 = even), as MAME's parity_table */
 extern const uint8_t nec_parity_table[256];
 

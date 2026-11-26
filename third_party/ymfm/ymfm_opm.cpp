@@ -106,6 +106,10 @@ void opm_registers::save_restore(ymfm_saved_state &state)
 	state.save_restore(m_noise_state);
 	state.save_restore(m_noise_lfo);
 	state.save_restore(m_regdata);
+	// (hook-arcade-recomp) the noise LFO waveform is written as the chip runs
+	// (clock_noise_and_lfo), so it is state too
+	for (uint32_t i = 0; i < LFO_WAVEFORM_LENGTH; i++)
+		state.save_restore(m_lfo_waveform[3][i]);
 }
 
 

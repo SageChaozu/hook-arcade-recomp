@@ -18,6 +18,9 @@ void settings_defaults(Settings *s)
 	s->rewind_seconds = 10;
 	s->audio_latency_ms = 60;
 	s->recompiled = 1;
+	snprintf(s->player_name, sizeof(s->player_name), "PLAYER");
+	s->net_port = NP_DEFAULT_PORT;
+	s->net_delay = 2;
 	SDL_Scancode p1[BTN_COUNT] = { SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT,
 		SDL_SCANCODE_Z, SDL_SCANCODE_X, SDL_SCANCODE_1, SDL_SCANCODE_5 };
 	SDL_Scancode p2[BTN_COUNT] = { SDL_SCANCODE_I, SDL_SCANCODE_K, SDL_SCANCODE_J, SDL_SCANCODE_L,
@@ -68,6 +71,10 @@ void settings_load(Settings *s, const char *path)
 		else if (!strcmp(k, "audio_latency_ms")) s->audio_latency_ms = iv < 20 ? 20 : (iv > 250 ? 250 : iv);
 		else if (!strcmp(k, "recompiled")) s->recompiled = iv;
 		else if (!strcmp(k, "rom")) snprintf(s->rom_path, sizeof(s->rom_path), "%s", v);
+		else if (!strcmp(k, "name")) snprintf(s->player_name, sizeof(s->player_name), "%.15s", v);
+		else if (!strcmp(k, "net_port")) s->net_port = iv > 0 && iv < 65536 ? iv : NP_DEFAULT_PORT;
+		else if (!strcmp(k, "net_delay")) s->net_delay = iv < 1 ? 1 : (iv > 4 ? 4 : iv);
+		else if (!strcmp(k, "last_code")) snprintf(s->last_code, sizeof(s->last_code), "%.31s", v);
 		else if (!strncmp(k, "p", 1) && k[1] >= '1' && k[1] <= '4' && k[2] == '_') {
 			for (int b = 0; b < BTN_COUNT; b++)
 				if (!strcmp(k + 3, btn_names[b])) {
@@ -90,7 +97,8 @@ void settings_save(const Settings *s, const char *path)
 	fprintf(f, "[game]\n# the DIP switches as the board's port 0x04 reads them (MAME's defaults: 0xffbf)\n");
 	fprintf(f, "dsw = 0x%04x\nfour_players = %d\nautofire = %d\nrewind_seconds = %d\nrecompiled = %d\n",
 		s->dsw, s->four_players, s->autofire, s->rewind_seconds, s->recompiled);
-	fprintf(f, "rom = %s\n[keys]\n", s->rom_path);
+	fprintf(f, "rom = %s\n[online]\nname = %s\nnet_port = %d\nnet_delay = %d\nlast_code = %s\n[keys]\n",
+		s->rom_path, s->player_name, s->net_port, s->net_delay, s->last_code);
 	for (int p = 0; p < 4; p++)
 		for (int b = 0; b < BTN_COUNT; b++)
 			fprintf(f, "p%d_%s = %s\n", p + 1, btn_names[b], s->keys[p][b] ? SDL_GetScancodeName(s->keys[p][b]) : "");

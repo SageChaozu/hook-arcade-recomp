@@ -211,6 +211,25 @@ public:
 	uint8_t debug_ssg_inverted() const { return m_ssg_inverted; }
 	opdata_cache &debug_cache() { return m_cache; }
 
+	// (hook-arcade-recomp) the register cache is part of the chip's state: the
+	// live cache can lag the registers until the next prepare, so it is saved
+	// as it is (all but the sine table pointer, which is rebuilt) for an exact
+	// save/restore round trip
+	void save_restore_cache(ymfm_saved_state &state)
+	{
+		if (!state.saving())
+			m_regs.cache_operator_data(m_choffs, m_opoffs, m_cache);
+		state.save_restore(m_cache.phase_step);
+		state.save_restore(m_cache.total_level);
+		state.save_restore(m_cache.block_freq);
+		state.save_restore(m_cache.detune);
+		state.save_restore(m_cache.multiple);
+		state.save_restore(m_cache.eg_sustain);
+		for (uint32_t i = 0; i < EG_STATES; i++)
+			state.save_restore(m_cache.eg_rate[i]);
+		state.save_restore(m_cache.eg_shift);
+	}
+
 private:
 	// start the attack phase
 	void start_attack(bool is_restart = false);

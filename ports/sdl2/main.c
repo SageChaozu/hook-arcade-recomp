@@ -24,6 +24,40 @@
 #endif
 
 static App app;
+static unsigned long loop_count;   /* display frames since the start (debug hooks) */
+
+/* HOOK_DEBUG_KEYS="frame:key,frame:key": press keys at those display frames
+ * (with HOOK_DEBUG_SHOT, a way to look at the screens without a person) */
+static void debug_keys(void)
+{
+	static const char *spec;
+	static int init;
+	if (!init) { init = 1; spec = SDL_getenv("HOOK_DEBUG_KEYS"); }
+	if (!spec) return;
+	for (const char *p = spec; p && *p; ) {
+		unsigned long f = strtoul(p, NULL, 10);
+		const char *colon = strchr(p, ':');
+		const char *comma = strchr(p, ',');
+		if (colon && (!comma || colon < comma) && f == loop_count) {
+			char name[32];
+			size_t n = (size_t)((comma ? comma : colon + strlen(colon)) - (colon + 1));
+			if (n >= sizeof(name)) n = sizeof(name) - 1;
+			memcpy(name, colon + 1, n);
+			name[n] = 0;
+			SDL_Event e;
+			memset(&e, 0, sizeof(e));
+			e.type = SDL_KEYDOWN;
+			e.key.keysym.sym = SDL_GetKeyFromName(name);
+			e.key.keysym.scancode = SDL_GetScancodeFromKey(e.key.keysym.sym);
+			int ok = SDL_PushEvent(&e);
+			printf("debug key %s (%d) at frame %lu: %d%c", name, (int)e.key.keysym.sym, loop_count, ok, 10);
+			fflush(stdout);
+			e.type = SDL_KEYUP;
+			SDL_PushEvent(&e);
+		}
+		p = comma ? comma + 1 : NULL;
+	}
+}
 static uint32_t screen_buf[M92_SCREEN_W * M92_SCREEN_H];
 static uint32_t scan_buf[M92_SCREEN_W * M92_SCREEN_H * 2];
 
@@ -104,7 +138,16 @@ static void recreate_texture(App *a)
 
 static void present(App *a)
 {
-	memcpy(screen_buf, a->m->frame_rgb, sizeof(screen_buf));
+	if (a->m) memcpy(screen_buf, a->m->frame_rgb, sizeof(screen_buf));
+	else memset(screen_buf, 0, sizeof(screen_buf));
+	if (a->mode == MODE_LAUNCHER) launcher_draw(a, screen_buf, M92_SCREEN_W, M92_SCREEN_H);
+	if (a->mode == MODE_NETGAME) {
+		char t[48];
+		snprintf(t, sizeof(t), "%dP  %dMS", a->np->my_slot + 1, np_ping(a->np));
+		overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, M92_SCREEN_W - 6 * (int)strlen(t) - 2, M92_SCREEN_H - 10, t, 0x80ff80);
+		if (a->np->desynced)
+			overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, 2, 12, "OUT OF SYNC WITH THE OTHERS: LEAVE AND HOST AGAIN", 0xff6060);
+	}
 	if (a->cfg.show_fps) {
 		char t[32];
 		snprintf(t, sizeof(t), "%2.0f FPS", a->fps);
@@ -140,13 +183,15 @@ static void present(App *a)
 	/* HOOK_DEBUG_SHOT=frame: what the renderer drew, read back, as debug_shot.bmp */
 	static long shot_at = -2;
 	if (shot_at == -2) { const char *e = SDL_getenv("HOOK_DEBUG_SHOT"); shot_at = e ? atol(e) : -1; }
-	if (shot_at >= 0 && (long)a->frames_run >= shot_at) {
+	if (shot_at >= 0 && (long)loop_count >= shot_at) {
 		int ow, oh;
 		SDL_GetRendererOutputSize(a->ren, &ow, &oh);
 		/* read the whole output: without the logical size, the viewport is the window */
-		/* read back exactly what the normal path drew (no re-render) */
+		/* draw this frame's picture again over the whole output and read it back */
 		SDL_RenderSetLogicalSize(a->ren, 0, 0);
 		SDL_RenderSetViewport(a->ren, NULL);
+		SDL_RenderClear(a->ren);
+		SDL_RenderCopy(a->ren, a->tex, NULL, NULL);
 		SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, ow, oh, 32, SDL_PIXELFORMAT_ARGB8888);
 		int ok = s && SDL_RenderReadPixels(a->ren, NULL, SDL_PIXELFORMAT_ARGB8888, s->pixels, s->pitch) == 0;
 		SDL_RenderSetLogicalSize(a->ren, M92_SCREEN_W, M92_SCREEN_H);
@@ -166,6 +211,22 @@ static void present(App *a)
 
 static void hotkey(App *a, SDL_Keycode k, bool shift)
 {
+	if (a->mode == MODE_LAUNCHER) {
+		if (k == SDLK_F11) { a->cfg.fullscreen = !a->cfg.fullscreen; apply_window_mode(a); }
+		return;
+	}
+	if (a->mode == MODE_NETGAME) {
+		switch (k) {
+		case SDLK_ESCAPE: menu_open(a); break;
+		case SDLK_F4: a->cfg.show_fps = !a->cfg.show_fps; break;
+		case SDLK_F11: a->cfg.fullscreen = !a->cfg.fullscreen; apply_window_mode(a); break;
+		case SDLK_F12: save_screenshot(a); break;
+		case SDLK_F1: case SDLK_p: case SDLK_F3: case SDLK_F5: case SDLK_F7: case SDLK_F8:
+			app_message(a, "NOT DURING AN ONLINE GAME"); break;
+		default: break;
+		}
+		return;
+	}
 	switch (k) {
 	case SDLK_ESCAPE: menu_open(a); break;
 	case SDLK_F1: a->paused = !a->paused; break;
@@ -187,8 +248,18 @@ static void handle_events(App *a)
 	SDL_Event e;
 	while (SDL_PollEvent(&e)) {
 		if (e.type == SDL_QUIT) { a->running = false; continue; }
+		if (e.type == SDL_DROPFILE) {
+			char path[1024];
+			snprintf(path, sizeof(path), "%s", e.drop.file);
+			SDL_free(e.drop.file);
+			if (a->mode == MODE_LAUNCHER) app_load_rom(a, path);
+			else app_message(a, "GO BACK TO THE MAIN MENU TO CHANGE THE ROM SET");
+			continue;
+		}
 		input_handle_device_event(a, &e);
 		if (a->menu_open && menu_event(a, &e))
+			continue;
+		if (a->mode == MODE_LAUNCHER && !a->menu_open && launcher_event(a, &e))
 			continue;
 		if (e.type == SDL_KEYDOWN && !e.key.repeat) {
 			if (e.key.keysym.sym == SDLK_RETURN && (e.key.keysym.mod & KMOD_ALT)) {
@@ -202,8 +273,8 @@ static void handle_events(App *a)
 			menu_open(a);
 	}
 	const Uint8 *ks = SDL_GetKeyboardState(NULL);
-	a->fast_forward = !a->menu_open && ks[SDL_SCANCODE_TAB];
-	a->rewinding = !a->menu_open && ks[SDL_SCANCODE_BACKSPACE];
+	a->fast_forward = a->mode == MODE_GAME && !a->menu_open && ks[SDL_SCANCODE_TAB];
+	a->rewinding = a->mode == MODE_GAME && !a->menu_open && ks[SDL_SCANCODE_BACKSPACE];
 }
 
 void app_message(App *a, const char *fmt, ...)
@@ -222,78 +293,32 @@ static void find_base_dir(App *a)
 	else snprintf(a->base_dir, sizeof(a->base_dir), "./");
 }
 
-static bool find_rom(App *a, char *err, size_t errlen)
+/* ---- the online game drives the board through these ---------------------------------- */
+static void net_save(void *ctx, uint8_t *out) { m92_state_save(((App *)ctx)->m, out); }
+static void net_load(void *ctx, const uint8_t *in) { m92_state_load(((App *)ctx)->m, in); }
+
+static void net_run(void *ctx, const uint8_t inputs[NP_MAX_PLAYERS], bool presented)
 {
-	const char *cands[4];
-	char p1[1100], p2[1100];
-	int n = 0;
-	if (a->cfg.rom_path[0]) cands[n++] = a->cfg.rom_path;
-	path_join(p1, sizeof(p1), a->base_dir, "hook.zip");
-	cands[n++] = p1;
-	path_join(p2, sizeof(p2), a->base_dir, "rom/hook.zip");
-	cands[n++] = p2;
-	cands[n++] = "rom/hook.zip";
-	for (int i = 0; i < n; i++) {
-		FILE *f = fopen(cands[i], "rb");
-		if (!f) continue;
-		fclose(f);
-		if (romset_load(&a->roms, cands[i], err, errlen) == 0) {
-			snprintf(a->cfg.rom_path, sizeof(a->cfg.rom_path), "%s", cands[i]);
-			return true;
-		}
-		return false;
+	App *a = (App *)ctx;
+	input_to_board(a->m, inputs);
+	m92_run_frame(a->m);
+	a->frames_run++;
+	if (!presented) {
+		/* a frame run again after a correction: its sound was heard already */
+		float tmp[4096];
+		while (m92_sound_take(a->snd, tmp, 4096) > 0) {}
 	}
-	snprintf(err, errlen, "hook.zip not found: drop it on the window, put it beside the program, or pass --rom PATH");
-	return false;
 }
 
-/* first run without a ROM set: wait for the zip to be dropped on the window */
-static bool wait_for_rom_drop(App *a, char *err, size_t errlen)
+static void net_start(void *ctx, const NpSettings *s)
 {
-	uint32_t *fb = screen_buf;
-	for (;;) {
-		memset(fb, 0, sizeof(screen_buf));
-		overlay_text(fb, M92_SCREEN_W, M92_SCREEN_H, 16, 80, "HOOK RECOMPILED " HOOK_VERSION, 0xffff60);
-		overlay_text(fb, M92_SCREEN_W, M92_SCREEN_H, 16, 104, "DROP YOUR MAME ROM SET HOOK.ZIP", 0xffffff);
-		overlay_text(fb, M92_SCREEN_W, M92_SCREEN_H, 16, 116, "ON THIS WINDOW", 0xffffff);
-		if (err[0]) {
-			char line[48];
-			for (size_t off = 0, row = 0; off < strlen(err) && row < 6; off += 38, row++) {
-				snprintf(line, sizeof(line), "%.38s", err + off);
-				overlay_text(fb, M92_SCREEN_W, M92_SCREEN_H, 16, 150 + (int)row * 10, line, 0xff8080);
-			}
-		}
-		SDL_UpdateTexture(a->tex, NULL, fb, M92_SCREEN_W * 4);
-		SDL_RenderClear(a->ren);
-		SDL_RenderCopy(a->ren, a->tex, NULL, NULL);
-		SDL_RenderPresent(a->ren);
-		SDL_Event e;
-		while (SDL_WaitEventTimeout(&e, 100)) {
-			if (e.type == SDL_QUIT) return false;
-			if (e.type == SDL_DROPFILE) {
-				char path[1024];
-				snprintf(path, sizeof(path), "%s", e.drop.file);
-				SDL_free(e.drop.file);
-				if (romset_load(&a->roms, path, err, errlen) == 0) {
-					/* keep a copy beside the program for next time */
-					char dst[1100];
-					path_join(dst, sizeof(dst), a->base_dir, "hook.zip");
-					FILE *in = fopen(path, "rb"), *out = fopen(dst, "wb");
-					if (in && out) {
-						char buf[65536];
-						size_t r;
-						while ((r = fread(buf, 1, sizeof(buf), in)) > 0) fwrite(buf, 1, r, out);
-						snprintf(a->cfg.rom_path, sizeof(a->cfg.rom_path), "%s", dst);
-					} else {
-						snprintf(a->cfg.rom_path, sizeof(a->cfg.rom_path), "%s", path);
-					}
-					if (in) fclose(in);
-					if (out) fclose(out);
-					return true;
-				}
-			}
-		}
-	}
+	App *a = (App *)ctx;
+	if (replay_playing()) replay_stop(a);
+	replay_invalidate();
+	m92_reset(a->m);
+	rewind_clear(a);
+	/* the host's DIP switches and cabinet, the same for everyone (no saved high scores online) */
+	a->m->in.dsw = (uint16_t)((s->dsw & ~0x0200) | (s->four_players ? 0 : 0x0200));
 }
 
 static void create_machine(App *a)
@@ -307,6 +332,100 @@ static void create_machine(App *a)
 	v35_use_recompiled = a->cfg.recompiled;
 	coverage_install(a);
 	m92_reset(a->m);
+	NpGame g = { a, m92_state_size(), net_save, net_load, net_run, net_start };
+	np_init(a->np, &g, a->roms.info.id, a->cfg.player_name);
+	np_set_rom_names(a->np, a->roms.info.title, a->roms.info.words);
+}
+
+/* load a ROM set (a zip) and, if it is good, play from it */
+bool app_load_rom(App *a, const char *path)
+{
+	RomSet rs;
+	char err[512];
+	if (romset_load(&rs, path, err, sizeof(err)) != 0) {
+		snprintf(a->rom_error, sizeof(a->rom_error), "%s", err);
+		romset_free(&rs);
+		if (a->have_rom) app_message(a, "THAT FILE IS NOT A HOOK SET: KEPT THE ONE YOU HAD");
+		return false;
+	}
+	a->rom_error[0] = 0;
+	if (!a->have_rom) {
+		a->roms = rs;
+		create_machine(a);
+	} else {
+		/* the board keeps its buffers: copy the new set into them */
+		memcpy(a->roms.maincpu, rs.maincpu, 0x100000);
+		memcpy(a->roms.soundcpu, rs.soundcpu, 0x20000);
+		memcpy(a->roms.gfx1, rs.gfx1, 0x100000);
+		memcpy(a->roms.gfx2, rs.gfx2, 0x400000);
+		memcpy(a->roms.samples, rs.samples, 0x80000);
+		a->roms.info = rs.info;
+		romset_free(&rs);
+		m92_video_invalidate_gfx();
+		m92_reset(a->m);
+		a->np->rom_crc = a->roms.info.id;
+		np_set_rom_names(a->np, a->roms.info.title, a->roms.info.words);
+	}
+	a->have_rom = true;
+	snprintf(a->cfg.rom_path, sizeof(a->cfg.rom_path), "%s", path);
+	app_message(a, "ROM SET OK: %s", a->roms.info.words);
+	return true;
+}
+
+static int rom_explicit;   /* --rom given: use that and nothing else */
+
+/* the ROM set, looked for where people usually keep it, before asking */
+static bool find_rom(App *a)
+{
+	if (rom_explicit) return app_load_rom(a, a->cfg.rom_path);
+	char cands[16][1100];
+	int n = 0;
+	if (a->cfg.rom_path[0]) snprintf(cands[n++], 1100, "%s", a->cfg.rom_path);
+	static const char *rel[] = { "hook.zip", "rom/hook.zip", "roms/hook.zip", "ROMs/hook.zip" };
+	for (int i = 0; i < 4; i++) path_join(cands[n++], 1100, a->base_dir, rel[i]);
+	snprintf(cands[n++], 1100, "rom/hook.zip");
+	const char *home = SDL_getenv("USERPROFILE");
+	if (!home) home = SDL_getenv("HOME");
+	if (home) {
+		static const char *sub[] = { "Downloads", "Desktop", "Documents", "Downloads/roms", "Documents/roms" };
+		for (int i = 0; i < 5 && n < 16; i++) snprintf(cands[n++], 1100, "%s/%s/hook.zip", home, sub[i]);
+	}
+	for (int i = 0; i < n; i++) {
+		FILE *f = fopen(cands[i], "rb");
+		if (!f) continue;
+		fclose(f);
+		if (app_load_rom(a, cands[i])) return true;
+	}
+	if (!a->rom_error[0])
+		snprintf(a->rom_error, sizeof(a->rom_error), "hook.zip was not found beside the program or in your Downloads, Desktop or Documents.");
+	return false;
+}
+
+void app_to_launcher(App *a, const char *message)
+{
+	if (replay_playing()) replay_stop(a);
+	if (a->np && np_active(a->np)) np_leave(a->np);
+	a->mode = MODE_LAUNCHER;
+	a->paused = false;
+	if (a->m) {
+		m92_reset(a->m);   /* the attract mode behind the menus */
+		hiscore_reset(a);
+		rewind_clear(a);
+	}
+	launcher_open(a, message);
+}
+
+void app_leave_online(App *a)
+{
+	np_leave(a->np);
+	app_to_launcher(a, "YOU LEFT THE ONLINE GAME.");
+}
+
+void app_start_local(App *a)
+{
+	app_reset(a);
+	a->mode = MODE_GAME;
+	app_message(a, "5: COIN   1: START   ESC: MENU");
 }
 
 static int dump_list[4096], ndump;
@@ -434,7 +553,7 @@ int main(int argc, char **argv)
 	path_join(ini, sizeof(ini), a->base_dir, "hook.ini");
 	settings_load(&a->cfg, ini);
 	for (int i = 1; i < argc; i++) {
-		if (!strcmp(argv[i], "--rom") && i + 1 < argc) snprintf(a->cfg.rom_path, sizeof(a->cfg.rom_path), "%s", argv[++i]);
+		if (!strcmp(argv[i], "--rom") && i + 1 < argc) { snprintf(a->cfg.rom_path, sizeof(a->cfg.rom_path), "%s", argv[++i]); rom_explicit = 1; }
 		else if (!strcmp(argv[i], "--interp")) a->cfg.recompiled = 0;
 		else if (!strcmp(argv[i], "--headless")) headless = 1;
 		else if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = atoi(argv[++i]);
@@ -452,10 +571,10 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--record")) headless_record = 1;
 		else if (!strcmp(argv[i], "--play-replay") && i + 1 < argc) headless_play = argv[++i];
 	}
-	char err[512] = "";
+	a->np = (Netplay *)calloc(1, sizeof(Netplay));
 	if (headless) {
-		if (!find_rom(a, err, sizeof(err))) { fprintf(stderr, "%s\n", err); return 1; }
-		create_machine(a);
+		if (!find_rom(a)) { fprintf(stderr, "%s\n", a->rom_error); return 1; }
+		printf("ROM set: %s [%s] %s - %s (from %s)\n", a->roms.info.title, a->roms.info.set, a->roms.info.id_text, a->roms.info.words, a->cfg.rom_path);
 		return run_headless(a, frames, dump);
 	}
 
@@ -473,15 +592,13 @@ int main(int argc, char **argv)
 	recreate_texture(a);
 	apply_window_mode(a);
 
-	if (!find_rom(a, err, sizeof(err)) && !wait_for_rom_drop(a, err, sizeof(err)))
-		return 0;
-	create_machine(a);
+	find_rom(a);
 	input_open_pads(a);
 	audio_open(a);
 	rewind_init(a);
 	hiscore_init(a);
-	replay_begin(a);
-	app_message(a, "HOOK RECOMPILED " HOOK_VERSION "  ESC: MENU");
+	a->mode = MODE_LAUNCHER;
+	launcher_open(a, NULL);
 
 	const double frame_secs = (double)m92_frame_attos() / 1e18;
 	const double freq = (double)SDL_GetPerformanceFrequency();
@@ -490,31 +607,54 @@ int main(int argc, char **argv)
 	int fps_frames = 0;
 	a->running = true;
 	while (a->running) {
+		debug_keys();
 		handle_events(a);
-		int runs = 0;
-		if (a->rewinding) {
-			if (rewind_pop(a)) { runs = 1; replay_trim((uint32_t)a->m->frame_number); }
-		} else if (!a->paused || a->step_frame) {
-			runs = a->fast_forward ? 6 : 1;
-		}
-		a->step_frame = false;
-		for (int i = 0; i < runs; i++) {
-			if (!replay_playing()) input_apply(a);
-			replay_frame(a);   /* after a rewind the recording was trimmed to this frame */
-			if (a->rewinding) {
-				/* the state restored by rewind_pop is shown as it is: run one frame for the picture */
+		loop_count++;
+		bool push_audio = false;
+		if (a->mode == MODE_LAUNCHER) {
+			launcher_update(a);
+			if (a->mode == MODE_LAUNCHER && a->m) {
+				/* the attract mode behind the menus, silent */
+				uint8_t idle[4] = { 0, 0, 0, 0 };
+				input_to_board(a->m, idle);
+				a->m->in.dsw = (uint16_t)a->cfg.dsw;
 				m92_run_frame(a->m);
-			} else {
-				m92_run_frame(a->m);
-				hiscore_update(a, !replay_playing());
-				rewind_push(a);
+				fps_frames++;
 			}
-			a->frames_run++;
-			fps_frames++;
+		} else if (a->mode == MODE_NETGAME) {
+			bool shown = np_tick(a->np, a->menu_open ? 0 : input_player_bits(a, 0));
+			if (a->np->phase == NP_ENDED) {
+				char why[300];
+				snprintf(why, sizeof(why), "THE ONLINE GAME ENDED: %s", a->np->end_reason);
+				a->np->phase = NP_OFF;
+				app_to_launcher(a, why);
+			} else if (shown) {
+				push_audio = true;
+				fps_frames++;
+			}
+		} else {
+			int runs = 0;
+			if (a->rewinding) {
+				if (rewind_pop(a)) { runs = 1; replay_trim((uint32_t)a->m->frame_number); }
+			} else if (!a->paused || a->step_frame) {
+				runs = a->fast_forward ? 6 : 1;
+			}
+			a->step_frame = false;
+			for (int i = 0; i < runs; i++) {
+				if (!replay_playing()) input_apply(a);
+				replay_frame(a);   /* after a rewind the recording was trimmed to this frame */
+				m92_run_frame(a->m);
+				if (!a->rewinding) {
+					hiscore_update(a, !replay_playing());
+					rewind_push(a);
+				}
+				a->frames_run++;
+				fps_frames++;
+			}
+			push_audio = runs && !a->fast_forward && !a->rewinding;
 		}
-		if (runs && !a->fast_forward && !a->rewinding)
-			audio_push(a);
-		else {
+		if (push_audio) audio_push(a);
+		else if (a->snd) {
 			float tmp[4096];
 			while (m92_sound_take(a->snd, tmp, 4096) > 0) {}
 		}
@@ -526,7 +666,7 @@ int main(int argc, char **argv)
 		if (!a->fast_forward) {
 			int q = audio_queued_ms(a);
 			double wait = next - now;
-			if (q > a->cfg.audio_latency_ms * 2) wait += 0.002;
+			if (q > a->cfg.audio_latency_ms * 2 && a->mode != MODE_NETGAME) wait += 0.002;
 			if (wait > 0.0015) SDL_Delay((Uint32)((wait - 0.001) * 1000));
 			while ((double)SDL_GetPerformanceCounter() / freq < next - 0.0002) {}
 		}
@@ -536,6 +676,7 @@ int main(int argc, char **argv)
 			fps_t0 = now;
 		}
 	}
+	if (a->np) np_leave(a->np);
 	settings_save(&a->cfg, ini);
 	coverage_write(a);
 	audio_close(a);

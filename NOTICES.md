@@ -38,7 +38,11 @@ are close translations of it:
 ## ymfm (BSD-3-Clause)
 
 `third_party/ymfm/` — Aaron Giles's Yamaha FM sound cores (the YM2151).
-See `third_party/ymfm/LICENSE`.
+See `third_party/ymfm/LICENSE`. **Modified** (marked "hook-arcade-recomp" in
+the source) so that a saved state restores the chip exactly: the operator
+register caches, the prepare schedule and the noise-LFO waveform table (which
+the chip rewrites as it runs) are saved, restoring no longer forces a prepare
+pass, and operator caches start zeroed. Rollback netplay depends on this.
 
 ## SDL2 (zlib license)
 

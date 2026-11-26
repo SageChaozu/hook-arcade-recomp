@@ -66,6 +66,7 @@ void m92_sound_flush(M92Sound *s, int64_t now)
 		if (++s->tick_phase == 16) {
 			int32_t l, r;
 			ym2151_generate(s->ym, &l, &r);
+			s->dbg_samples++;
 			/* speaker: YM2151 both outputs at 0.40, GA20 at 1.0 (MAME stream scales) */
 			float v = 0.40f * ((float)l / 32768.0f) + 0.40f * ((float)r / 32768.0f) +
 				((float)s->ga20_acc / 16.0f) / (32768.0f * 4.0f);
@@ -195,6 +196,7 @@ static void snd_write16(void *ctx, uint32_t a, uint16_t data, uint16_t mask)
 	if (a >= 0xa8000 && a < 0xa8040) { ga20_write(s, (a - 0xa8000) >> 1, (uint8_t)data); return; }
 	if (a >= 0xa8040 && a < 0xa8044) {
 		m92_sound_flush(s, m92_sound_now(s));
+		s->dbg_writes = s->dbg_writes * 1000003u + (uint64_t)((a << 8) | (data & 0xff)) * 31u + (s->dbg_samples - s->dbg_base);
 		ym2151_write(s->ym, (a - 0xa8040) >> 1, (uint8_t)data);
 		return;
 	}
@@ -340,6 +342,11 @@ void m92_sound_state_save(M92Sound *s, uint8_t *out)
 	if (s->ym_save_len > sizeof(s->ym_save))
 		fprintf(stderr, "m92: YM2151 state larger than its save area\n");
 	memcpy(out, (uint8_t *)s + STATE_BEGIN, STATE_END - STATE_BEGIN);
+	nec_scrub_saved((NecCpu *)out);
+	/* the YM2151's save area past its blob may hold old bytes */
+	M92Sound *copy = (M92Sound *)(out - STATE_BEGIN);
+	if (s->ym_save_len < sizeof(s->ym_save))
+		memset(copy->ym_save + s->ym_save_len, 0, sizeof(s->ym_save) - s->ym_save_len);
 }
 
 void m92_sound_state_load(M92Sound *s, const uint8_t *in)
@@ -353,6 +360,7 @@ void m92_sound_state_load(M92Sound *s, const uint8_t *in)
 	s->cpu.code_hi = keep.code_hi;
 	s->cpu.on_interp_miss = keep.on_interp_miss;
 	s->cpu.decrypt = keep.decrypt;
+	s->cpu.interp_steps = keep.interp_steps;
 	v35_fix_pointers(&s->cpu);
 	if (s->ym_save_len <= sizeof(s->ym_save))
 		ym2151_load(s->ym, s->ym_save, s->ym_save_len);
