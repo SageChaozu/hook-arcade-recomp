@@ -291,10 +291,36 @@ static void master_control_w(M92 *m, unsigned offset, uint16_t data, uint16_t ma
 }
 
 /* ---- the main CPU's buses ------------------------------------------------------ */
+static uint32_t watch_lo, watch_hi;
+static M92WatchFn watch_fn;
+
+void m92_watch(M92 *m, uint32_t lo, uint32_t hi, bool reads, M92WatchFn fn)
+{
+	/* all of work RAM back on its fast pages, then the watched pages through the handlers */
+	for (uint32_t a = 0xe0000; a < 0xf0000; a += 0x1000) {
+		m->bus.rpage[a >> 12] = m->ram + (a - 0xe0000);
+		m->bus.wpage[a >> 12] = m->ram + (a - 0xe0000);
+	}
+	watch_fn = fn;
+	watch_lo = lo;
+	watch_hi = hi;
+	if (!fn || lo < 0xe0000 || hi > 0xeffff || hi < lo) { watch_fn = NULL; return; }
+	for (uint32_t pg = lo >> 12; pg <= hi >> 12; pg++) {
+		m->bus.wpage[pg] = NULL;
+		if (reads) m->bus.rpage[pg] = NULL;
+	}
+}
+
 static uint16_t main_read16(void *ctx, uint32_t a, uint16_t mask)
 {
 	M92 *m = (M92 *)ctx;
-	(void)mask;
+	if (a >= 0xe0000 && a < 0xf0000) {   /* work RAM, watched */
+		unsigned o = a - 0xe0000;
+		if (watch_fn)
+			for (int k = 0; k < 2; k++)
+				if ((mask >> (8 * k)) & 0xff && a + k >= watch_lo && a + k <= watch_hi) watch_fn(m, a + k, 0, m->ram[o + k], m->ram[o + k]);
+		return (uint16_t)(m->ram[o] | (m->ram[o + 1] << 8));
+	}
 	if (a >= 0xf8000 && a < 0xf8800) {
 		unsigned off = (a - 0xf8000) >> 1;
 		if (m->dmacontrol[1] & 1)
@@ -313,6 +339,16 @@ static uint16_t main_read16(void *ctx, uint32_t a, uint16_t mask)
 static void main_write16(void *ctx, uint32_t a, uint16_t data, uint16_t mask)
 {
 	M92 *m = (M92 *)ctx;
+	if (a >= 0xe0000 && a < 0xf0000) {   /* work RAM, watched */
+		unsigned o = a - 0xe0000;
+		for (int k = 0; k < 2; k++)
+			if ((mask >> (8 * k)) & 0xff) {
+				uint8_t before = m->ram[o + k], now = (uint8_t)(data >> (8 * k));
+				m->ram[o + k] = now;
+				if (watch_fn && a + k >= watch_lo && a + k <= watch_hi) watch_fn(m, a + k, 1, before, now);
+			}
+		return;
+	}
 	if (a >= 0xd0000 && a < 0xe0000) {   /* VRAM (page writes normally) */
 		unsigned o = a - 0xd0000;
 		if (mask & 0x00ff) m->vram[o] = (uint8_t)data;
@@ -350,7 +386,7 @@ static uint16_t main_in16(void *ctx, uint32_t port, uint16_t mask)
 	M92 *m = (M92 *)ctx;
 	switch (port & 0xfe) {
 	case 0x00: return m->in.p1_p2;
-	case 0x02: return (uint16_t)((m->in.coins & 0x7f) | (m->dma_busy ? 0x80 : 0) | (m->in.dsw3 << 8));
+	case 0x02: return (uint16_t)((m->in.coins & 0x7f) | (m->dma_busy ? 0x80 : 0) | ((m->in.dsw3 & ~((m->in.coins >> 8) & 0xf0)) << 8));
 	case 0x04: return m->in.dsw;
 	case 0x06: return m->in.p3_p4;
 	case 0x08:
@@ -411,6 +447,17 @@ static void main_out16(void *ctx, uint32_t port, uint16_t data, uint16_t mask)
 }
 
 /* ---- setup --------------------------------------------------------------------- */
+void m92_set_program(M92 *m, const uint8_t *rom)
+{
+	NecBus *b = &m->bus;
+	m->rom = rom;
+	for (unsigned a = 0; a < 0xc0000; a += 0x1000)
+		b->rpage[a >> 12] = rom + a;
+	for (unsigned a = 0xc0000; a < 0xd0000; a += 0x1000)
+		b->rpage[a >> 12] = rom + (a - 0xc0000);
+	b->rpage[0xfffff >> 12] = rom + 0x7f000;
+}
+
 void m92_init(M92 *m, const uint8_t *maincpu, const uint8_t *gfx1, const uint8_t *gfx2)
 {
 	struct M92Sound *snd = m->snd;
@@ -473,6 +520,7 @@ void m92_reset(M92 *m)
 	memset(&m->soundlatch, 0, sizeof(m->soundlatch));
 	memset(&m->soundlatch2, 0, sizeof(m->soundlatch2));
 	m->sound_reset = 0;
+	memset(m->mod, 0, sizeof(m->mod));
 	m->frame_time = m->main_time = m->sound_time = 0;
 	m->scanline = 0;
 	m->nevents = 0;
@@ -511,6 +559,7 @@ static void run_event(M92 *m, M92Event *e)
 		m92_pic_set_irq(m, 1, 1);
 		break;
 	case EV_SOUNDLATCH:
+		if (m->no_tunes && e->param >= 1 && e->param < 0x20) break;
 		m->soundlatch.value = (uint8_t)e->param;
 		latch_set_written(m, &m->soundlatch, 1);
 		break;

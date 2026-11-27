@@ -9,6 +9,8 @@
 #include "m92/m92_sound.h"
 #include "rom/romset.h"
 #include "net/netplay.h"
+#include "plus.h"
+#include "game.h"
 
 #define HOOK_VERSION "0.1.0"
 
@@ -16,7 +18,7 @@
 enum { MODE_LAUNCHER, MODE_GAME, MODE_NETGAME };
 
 /* logical buttons of one player */
-enum { BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN_ATTACK, BTN_JUMP, BTN_START, BTN_COIN, BTN_COUNT };
+enum { BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN_ATTACK, BTN_JUMP, BTN_START, BTN_COIN, BTN_SPECIAL, BTN_COUNT };   /* (special: Plus games; it is attack and jump pressed together) */
 
 typedef struct Settings {
 	int scale;              /* window scale (1-6) */
@@ -41,7 +43,17 @@ typedef struct Settings {
 	int net_port;           /* the UDP port to host on */
 	int net_delay;          /* frames of input delay online (1-4) */
 	char last_code[32];     /* the last game code joined */
+	PlusRules plus;         /* the Plus rules as last set */
+	int play_plus;          /* the rules last played with: 0 arcade, 1 Plus */
+	int show;               /* GSHOW_*: boxes, enemy health, inputs, states over the picture */
+	int train_health, train_lives, train_time, train_calm;   /* training: what is held; untouchable */
 } Settings;
+
+/* the game being played: its rules, and whether it is a training game (held health, no scores kept) */
+typedef struct Session {
+	PlusRules plus;
+	bool training;
+} Session;
 
 typedef struct App {
 	Settings cfg;
@@ -66,13 +78,18 @@ typedef struct App {
 	bool have_rom;
 	char rom_error[512];
 	Netplay *np;
+	Session sess;
+	uint32_t tick;          /* display frames, for the turbo's extra ones */
+	double audio_speed;     /* the game's sound is played this much faster (turbo) */
 } App;
 
 /* main.c */
 void app_reset(App *a);   /* the board, high scores, rewind and recording */
 void app_to_launcher(App *a, const char *message);
 void app_leave_online(App *a);
-void app_start_local(App *a);
+void app_start_local(App *a);                       /* with the rules in a->sess */
+void app_start_session(App *a, bool plus, bool training);
+void app_game_frame(App *a);                        /* one frame of the game under the session's rules */
 bool app_load_rom(App *a, const char *path);
 
 /* launcher.c */
@@ -122,6 +139,8 @@ void menu_open_page(App *a, int which);   /* 0 video, 1 audio, 2 game settings, 
 void hiscore_init(App *a);
 void hiscore_reset(App *a);
 void hiscore_update(App *a, bool allow_save);
+void hiscore_read(App *a, bool plus, uint8_t out[240]);   /* 15 entries of 16 bytes: three for each of the five characters */
+uint32_t hiscore_entry_score(const uint8_t *e);
 
 /* replay.c */
 void replay_begin(App *a);
@@ -134,6 +153,14 @@ bool replay_save(App *a, char *name_out, size_t n);
 int replay_list(App *a, char names[][64], int max);
 bool replay_play(App *a, const char *name);
 void replay_stop(App *a);
+
+/* demo.c: the game played from a list of steps, for recordings */
+bool demo_load(const char *path);
+void demo_frame(App *a, int frame);
+bool demo_done(void);
+bool demo_recording(void);
+bool demo_calm(void);
+void demo_recorded(void);
 
 /* crash.c */
 void crash_install(App *a);

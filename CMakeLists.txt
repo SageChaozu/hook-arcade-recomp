@@ -83,6 +83,10 @@ add_executable(hook WIN32
 	ports/sdl2/hiscore.c
 	ports/sdl2/replay.c
 	ports/sdl2/launcher.c
+	ports/sdl2/game.c
+	ports/sdl2/plus.c
+	ports/sdl2/plus_art.c
+	ports/sdl2/demo.c
 	ports/sdl2/theme.c
 	ports/sdl2/art.c
 	ports/sdl2/ui/gfx.c

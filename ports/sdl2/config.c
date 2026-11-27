@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char *btn_names[BTN_COUNT] = { "up", "down", "left", "right", "attack", "jump", "start", "coin" };
+static const char *btn_names[BTN_COUNT] = { "up", "down", "left", "right", "attack", "jump", "start", "coin", "special" };
 
 void settings_defaults(Settings *s)
 {
@@ -22,14 +22,16 @@ void settings_defaults(Settings *s)
 	snprintf(s->player_name, sizeof(s->player_name), "PLAYER");
 	s->net_port = NP_DEFAULT_PORT;
 	s->net_delay = 2;
+	plus_defaults(&s->plus);
+	s->train_health = s->train_lives = s->train_time = 1;
 	SDL_Scancode p1[BTN_COUNT] = { SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT,
-		SDL_SCANCODE_Z, SDL_SCANCODE_X, SDL_SCANCODE_1, SDL_SCANCODE_5 };
+		SDL_SCANCODE_Z, SDL_SCANCODE_X, SDL_SCANCODE_1, SDL_SCANCODE_5, SDL_SCANCODE_C };
 	SDL_Scancode p2[BTN_COUNT] = { SDL_SCANCODE_I, SDL_SCANCODE_K, SDL_SCANCODE_J, SDL_SCANCODE_L,
-		SDL_SCANCODE_U, SDL_SCANCODE_O, SDL_SCANCODE_2, SDL_SCANCODE_6 };
+		SDL_SCANCODE_U, SDL_SCANCODE_O, SDL_SCANCODE_2, SDL_SCANCODE_6, SDL_SCANCODE_P };
 	SDL_Scancode p3[BTN_COUNT] = { SDL_SCANCODE_KP_8, SDL_SCANCODE_KP_5, SDL_SCANCODE_KP_4, SDL_SCANCODE_KP_6,
-		SDL_SCANCODE_KP_7, SDL_SCANCODE_KP_9, SDL_SCANCODE_3, SDL_SCANCODE_7 };
+		SDL_SCANCODE_KP_7, SDL_SCANCODE_KP_9, SDL_SCANCODE_3, SDL_SCANCODE_7, SDL_SCANCODE_KP_PLUS };
 	SDL_Scancode p4[BTN_COUNT] = { SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN,
-		SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_4, SDL_SCANCODE_8 };
+		SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_4, SDL_SCANCODE_8, SDL_SCANCODE_UNKNOWN };
 	memcpy(s->keys[0], p1, sizeof(p1));
 	memcpy(s->keys[1], p2, sizeof(p2));
 	memcpy(s->keys[2], p3, sizeof(p3));
@@ -78,6 +80,21 @@ void settings_load(Settings *s, const char *path)
 		else if (!strcmp(k, "net_port")) s->net_port = iv > 0 && iv < 65536 ? iv : NP_DEFAULT_PORT;
 		else if (!strcmp(k, "net_delay")) s->net_delay = iv < 1 ? 1 : (iv > 4 ? 4 : iv);
 		else if (!strcmp(k, "last_code")) snprintf(s->last_code, sizeof(s->last_code), "%.31s", v);
+		else if (!strcmp(k, "play_plus")) s->play_plus = iv ? 1 : 0;
+		else if (!strcmp(k, "show")) s->show = iv & 15;
+		else if (!strcmp(k, "train_health")) s->train_health = iv ? 1 : 0;
+		else if (!strcmp(k, "train_lives")) s->train_lives = iv ? 1 : 0;
+		else if (!strcmp(k, "train_time")) s->train_time = iv ? 1 : 0;
+		else if (!strcmp(k, "train_calm")) s->train_calm = iv ? 1 : 0;
+		else if (!strcmp(k, "plus")) {
+			int p[8] = { 0 };
+			if (sscanf(v, "%d,%d,%d,%d,%d,%d,%d,%d", &p[0], &p[1], &p[2], &p[3], &p[4], &p[5], &p[6], &p[7]) == 8) {
+				s->plus.turbo = (uint8_t)p[0]; s->plus.enemy_health = (uint8_t)p[1]; s->plus.enemy_damage = (uint8_t)p[2]; s->plus.enemy_haste = (uint8_t)p[3];
+				s->plus.player_power = (uint8_t)p[4]; s->plus.moves = (uint8_t)p[5]; s->plus.team = (uint8_t)p[6]; s->plus.boss_rush = (uint8_t)p[7];
+				s->plus.on = 1;
+				plus_clamp(&s->plus);
+			}
+		}
 		else if (!strncmp(k, "p", 1) && k[1] >= '1' && k[1] <= '4' && k[2] == '_') {
 			for (int b = 0; b < BTN_COUNT; b++)
 				if (!strcmp(k + 3, btn_names[b])) {
@@ -100,6 +117,10 @@ void settings_save(const Settings *s, const char *path)
 	fprintf(f, "[game]\n# the DIP switches as the board's port 0x04 reads them (MAME's defaults: 0xffbf)\n");
 	fprintf(f, "dsw = 0x%04x\nfour_players = %d\nautofire = %d\nrewind_seconds = %d\nrecompiled = %d\n",
 		s->dsw, s->four_players, s->autofire, s->rewind_seconds, s->recompiled);
+	fprintf(f, "# Plus: speed, enemy health, enemy damage, enemy haste, player power, new moves, team moves, boss rush\n");
+	fprintf(f, "plus = %d,%d,%d,%d,%d,%d,%d,%d\nplay_plus = %d\nshow = %d\ntrain_health = %d\ntrain_lives = %d\ntrain_time = %d\ntrain_calm = %d\n",
+		s->plus.turbo, s->plus.enemy_health, s->plus.enemy_damage, s->plus.enemy_haste, s->plus.player_power, s->plus.moves, s->plus.team, s->plus.boss_rush,
+		s->play_plus, s->show, s->train_health, s->train_lives, s->train_time, s->train_calm);
 	fprintf(f, "rom = %s\n[online]\nname = %s\nnet_port = %d\nnet_delay = %d\nlast_code = %s\n[keys]\n",
 		s->rom_path, s->player_name, s->net_port, s->net_delay, s->last_code);
 	for (int p = 0; p < 4; p++)

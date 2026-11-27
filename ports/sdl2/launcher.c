@@ -17,7 +17,9 @@
 #include <SDL_syswm.h>
 #endif
 
-enum { L_MAIN, L_SETTINGS, L_ONLINE, L_HOST, L_JOIN_CODE, L_JOIN, L_ENDED, L_NEED_ROM };
+enum { L_MAIN, L_SETTINGS, L_ONLINE, L_HOST, L_JOIN_CODE, L_JOIN, L_ENDED, L_NEED_ROM, L_PLAY, L_PLUS, L_TRAINING, L_SCORES };
+static int plus_from = L_PLAY;   /* where the Plus options were opened from */
+static int scores_plus;          /* the scores page: 0 the arcade game's tables, 1 Plus */
 static uint32_t auto_browse_at;   /* first run without a ROM set: open the file browser by itself */
 static int lpage, lsel;
 /* the logo, where it was last drawn (for the secret: three clicks on it) */
@@ -63,16 +65,38 @@ static int page_items(App *a, UiItem *it)
 	case L_MAIN:
 		it[k++] = (UiItem){ "Play", NULL, a->have_rom };
 		it[k++] = (UiItem){ "Play Online", NULL, a->have_rom };
-		it[k++] = (UiItem){ a->have_rom ? "Change ROM Set..." : "Choose ROM Set...", NULL, true };
-		it[k++] = (UiItem){ "Settings", NULL, true };
+		it[k++] = (UiItem){ "Training", NULL, a->have_rom };
+		it[k++] = (UiItem){ "High Scores", NULL, a->have_rom };
 		it[k++] = (UiItem){ "Replays", NULL, a->have_rom };
+		it[k++] = (UiItem){ "Settings", NULL, true };
 		it[k++] = (UiItem){ "Quit", NULL, true };
 		break;
 	case L_SETTINGS:
 		it[k++] = (UiItem){ "Video", NULL, true };
 		it[k++] = (UiItem){ "Audio & Music", NULL, true };
-		it[k++] = (UiItem){ "Game Rules", NULL, true };
+		it[k++] = (UiItem){ "Arcade Switches", NULL, true };
 		it[k++] = (UiItem){ "Controls", NULL, true };
+		it[k++] = (UiItem){ a->have_rom ? "Change ROM Set..." : "Choose ROM Set...", NULL, true };
+		it[k++] = (UiItem){ "Back", NULL, true };
+		break;
+	case L_PLAY:
+		it[k++] = (UiItem){ "Arcade", NULL, true };
+		it[k++] = (UiItem){ "Plus", NULL, true };
+		it[k++] = (UiItem){ "Plus Options", NULL, true };
+		it[k++] = (UiItem){ "Back", NULL, true };
+		break;
+	case L_PLUS:
+		for (int o = 0; o < PLUS_OPTIONS; o++) it[k++] = (UiItem){ plus_option_name(o), plus_option_value(&a->cfg.plus, o), true };
+		it[k++] = (UiItem){ "Back", NULL, true };
+		break;
+	case L_TRAINING:
+		it[k++] = (UiItem){ "Rules", a->cfg.play_plus ? "Plus" : "Arcade", true };
+		it[k++] = (UiItem){ "Start Training", NULL, true };
+		it[k++] = (UiItem){ "Plus Options", NULL, true };
+		it[k++] = (UiItem){ "Back", NULL, true };
+		break;
+	case L_SCORES:
+		it[k++] = (UiItem){ "Tables", scores_plus ? "Plus" : "Arcade", true };
 		it[k++] = (UiItem){ "Back", NULL, true };
 		break;
 	case L_ONLINE:
@@ -89,7 +113,9 @@ static int page_items(App *a, UiItem *it)
 		if (n->phase != NP_HOST_LOBBY) { it[k++] = (UiItem){ "Cancel", NULL, true }; break; }
 		snprintf(val_cabinet, sizeof(val_cabinet), "%d players", n->max_players);
 		it[k++] = (UiItem){ "Cabinet", val_cabinet, true };
-		it[k++] = (UiItem){ "Game Rules", NULL, true };
+		it[k++] = (UiItem){ "Rules", a->cfg.play_plus ? "Plus" : "Arcade", true };
+		it[k++] = (UiItem){ "Plus Options", NULL, true };
+		it[k++] = (UiItem){ "Arcade Switches", NULL, true };
 		it[k++] = (UiItem){ "Start the Game", NULL, np_player_count(n) >= 2 };
 		it[k++] = (UiItem){ "Add a Join-Back Code", NULL, true };
 		it[k++] = (UiItem){ "Close the Game", NULL, true };
@@ -201,18 +227,45 @@ static void activate(App *a, int dir)
 	case L_MAIN:
 		if (dir) return;
 		switch (lsel) {
-		case 0: app_start_local(a); break;
+		case 0: lpage = L_PLAY; lsel = a->cfg.play_plus ? 1 : 0; break;
 		case 1: lpage = L_ONLINE; lsel = 0; break;
-		case 2: choose_rom_file(a); break;
-		case 3: lpage = L_SETTINGS; lsel = 0; break;
+		case 2: lpage = L_TRAINING; lsel = 1; break;
+		case 3: lpage = L_SCORES; lsel = 0; scores_plus = a->cfg.play_plus; break;
 		case 4: menu_open_page(a, 4); break;
-		case 5: a->running = false; break;
+		case 5: lpage = L_SETTINGS; lsel = 0; break;
+		case 6: a->running = false; break;
 		}
 		break;
 	case L_SETTINGS:
 		if (dir) return;
 		if (lsel < 4) menu_open_page(a, lsel);
-		else { lpage = a->have_rom ? L_MAIN : L_NEED_ROM; lsel = a->have_rom ? 3 : 1; }
+		else if (lsel == 4) choose_rom_file(a);
+		else { lpage = a->have_rom ? L_MAIN : L_NEED_ROM; lsel = a->have_rom ? 5 : 1; }
+		break;
+	case L_PLAY:
+		if (dir) return;
+		switch (lsel) {
+		case 0: a->cfg.play_plus = 0; app_start_session(a, false, false); break;
+		case 1: a->cfg.play_plus = 1; app_start_session(a, true, false); break;
+		case 2: plus_from = L_PLAY; lpage = L_PLUS; lsel = 0; break;
+		case 3: lpage = L_MAIN; lsel = 0; break;
+		}
+		break;
+	case L_PLUS:
+		if (lsel < PLUS_OPTIONS) plus_option_step(&a->cfg.plus, lsel, dir);
+		else if (!dir) { lpage = plus_from; lsel = 2; }
+		break;
+	case L_TRAINING:
+		switch (lsel) {
+		case 0: a->cfg.play_plus = !a->cfg.play_plus; break;
+		case 1: if (!dir) app_start_session(a, a->cfg.play_plus != 0, true); break;
+		case 2: if (!dir) { plus_from = L_TRAINING; lpage = L_PLUS; lsel = 0; } break;
+		case 3: if (!dir) { lpage = L_MAIN; lsel = 2; } break;
+		}
+		break;
+	case L_SCORES:
+		if (lsel == 0) scores_plus = !scores_plus;
+		else if (!dir) { lpage = L_MAIN; lsel = 3; }
 		break;
 	case L_ONLINE:
 		switch (lsel) {
@@ -233,15 +286,17 @@ static void activate(App *a, int dir)
 			a->cfg.four_players = n->max_players == 4;
 			break;
 		}
-		case 1: if (!dir) menu_open_page(a, 2); break;
-		case 2:
+		case 1: a->cfg.play_plus = !a->cfg.play_plus; break;
+		case 2: if (!dir) { plus_from = L_HOST; lpage = L_PLUS; lsel = 0; } break;
+		case 3: if (!dir) menu_open_page(a, 2); break;
+		case 4:
 			if (dir) break;
 			n->set.dsw = (uint16_t)a->cfg.dsw;
 			n->set.delay = (uint8_t)a->cfg.net_delay;
 			if (!np_start(n)) flash("Waiting for at least one more player");
 			break;
-		case 3: if (!dir) start_edit(2, ""); break;
-		case 4: if (!dir) { np_leave(n); lpage = L_ONLINE; lsel = 1; } break;
+		case 5: if (!dir) start_edit(2, ""); break;
+		case 6: if (!dir) { np_leave(n); lpage = L_ONLINE; lsel = 1; } break;
 		}
 		break;
 	case L_JOIN:
@@ -264,7 +319,11 @@ static void back(App *a)
 	if (lpage != L_MAIN && lpage != L_NEED_ROM) sfx_back();
 	switch (lpage) {
 	case L_MAIN: break;
-	case L_SETTINGS: lpage = a->have_rom ? L_MAIN : L_NEED_ROM; lsel = a->have_rom ? 3 : 1; break;
+	case L_SETTINGS: lpage = a->have_rom ? L_MAIN : L_NEED_ROM; lsel = a->have_rom ? 5 : 1; break;
+	case L_PLAY: lpage = L_MAIN; lsel = 0; break;
+	case L_PLUS: lpage = plus_from; lsel = 2; break;
+	case L_TRAINING: lpage = L_MAIN; lsel = 2; break;
+	case L_SCORES: lpage = L_MAIN; lsel = 3; break;
 	case L_ONLINE: lpage = L_MAIN; lsel = 1; break;
 	case L_HOST: np_leave(a->np); lpage = L_ONLINE; lsel = 1; break;
 	case L_JOIN: np_leave(a->np); lpage = L_ONLINE; lsel = 2; break;
@@ -402,7 +461,13 @@ void launcher_update(App *a)
 		auto_browse_at = 0;
 		choose_rom_file(a);
 	}
-	if (lpage == L_HOST || lpage == L_JOIN) {
+	if (lpage == L_HOST || lpage == L_JOIN || (lpage == L_PLUS && plus_from == L_HOST)) {
+		if (n->host && n->phase == NP_HOST_LOBBY) {
+			/* the rules the joiners are shown, and will play by */
+			PlusRules pr = a->cfg.plus;
+			pr.on = a->cfg.play_plus ? 1 : 0;
+			memcpy(n->set.plus, &pr, sizeof(n->set.plus));
+		}
 		np_tick(n, 0);
 		if (n->phase == NP_PLAYING) {
 			a->mode = MODE_NETGAME;
@@ -494,8 +559,34 @@ static const char *settings_help[] = {
 	"How loud the game is, how loud this music is, and the sound's latency.",
 	"The arcade's own switches: lives, difficulty, coins, demo sounds, two or four players.",
 	"Choose each player's keys. Game pads work by themselves.",
+	"Your own copy of the arcade game: MAME's hook.zip, or a folder of its unzipped ROMs.",
 	"Back to the main menu.",
 };
+
+/* the scores page: the three best of each of the five, as the game keeps them */
+static void draw_scores(App *a, UiCanvas *c, const UiArt *art)
+{
+	static const char *who[5] = { "Peter Pan", "Rufio", "Ace", "Pockets", "Thudbutt" };
+	static const char *rank[3] = { "1ST", "2ND", "3RD" };
+	uint8_t t[240];
+	hiscore_read(a, scores_plus != 0, t);
+	ui_band(c, 500, 176, UI_W - 560, 684, UI_RGBA(0, 0, 12, 170));
+	for (int ch = 0; ch < 5; ch++) {
+		int y = 196 + ch * 132;
+		if (art && art->portrait[ch].px) ui_blit_scaled(c, &art->portrait[ch], 530, (float)y + 4, 1.6f, 255, false);
+		ui_text_ex(c, FONT_ARCADE, 30, 640, y, who[ch], UI_RGBA(255, 232, 160, 255), UI_RGBA(240, 160, 60, 255), UI_RGBA(40, 14, 4, 255), 3, 0);
+		for (int r = 0; r < 3; r++) {
+			const uint8_t *e = &t[(ch * 3 + r) * 16];
+			char s[48], name[4] = { 0 };
+			for (int i = 0; i < 3; i++) name[i] = e[9 + i] >= 0x20 && e[9 + i] < 0x7f ? (char)e[9 + i] : ' ';
+			int ry = y + 38 + r * 28;
+			ui_text(c, FONT_TEXT_BOLD, 26, 640, ry, rank[r], r ? UI_DIM : UI_GOLD);
+			snprintf(s, sizeof(s), "%u", (unsigned)hiscore_entry_score(e));
+			ui_text(c, FONT_TEXT_BOLD, 26, 900 - ui_text_width(FONT_TEXT_BOLD, 26, s), ry, s, UI_CREAM);
+			ui_text(c, FONT_TEXT_BOLD, 26, 950, ry, name, UI_CYAN);
+		}
+	}
+}
 
 static void draw_page(App *a, UiCanvas *c, double t);
 static void draw_page_cb(void *ctx, UiCanvas *c, double t) { draw_page((App *)ctx, c, t); }
@@ -546,8 +637,8 @@ static void draw_page(App *a, UiCanvas *c, double t)
 		}
 		ui_text_ex(c, FONT_FANCY, 34, UI_W / 2 - ui_text_width(FONT_FANCY, 34, "Recompiled for PC   -   Irem, 1992") / 2, 280,
 			"Recompiled for PC   -   Irem, 1992", UI_CREAM, UI_RGBA(230, 210, 170, 255), UI_RGBA(10, 6, 20, 200), 2, 0);
-		ui_menu(c, UI_W / 2 - 260, 336, 520, BTN_H, BTN_GAP, it, count, lsel, t);
-		rom_line(a, c, 830);
+		ui_menu(c, UI_W / 2 - 260, 328, 520, 62, 6, it, count, lsel, t);
+		rom_line(a, c, 836);
 		break;
 	case L_NEED_ROM:
 		ui_logo(c, UI_W / 2, 6, 200, t);
@@ -561,14 +652,55 @@ static void draw_page(App *a, UiCanvas *c, double t)
 		break;
 	case L_SETTINGS:
 		ui_page_title(c, "Settings", t);
-		ui_menu(c, UI_W / 2 - 280, 220, 560, BTN_H + 6, 12, it, count, lsel, t);
+		ui_menu(c, UI_W / 2 - 280, 196, 560, BTN_H, 10, it, count, lsel, t);
 		ui_band(c, 140, 700, UI_W - 280, 100, UI_RGBA(0, 0, 12, 150));
 		{
-			const char *h = settings_help[lsel < 5 ? lsel : 4];
+			const char *h = settings_help[lsel < 6 ? lsel : 5];
 			int w = ui_text_width(FONT_TEXT, 28, h);
 			if (w < UI_W - 360) ui_text(c, FONT_TEXT, 28, (UI_W - w) / 2, 734, h, UI_CREAM);
 			else body(c, 200, 716, UI_W - 400, h, UI_CREAM);
 		}
+		break;
+	case L_PLAY:
+	case L_TRAINING: {
+		const bool train = lpage == L_TRAINING;
+		ui_page_title(c, train ? "Training" : "Play", t);
+		ui_menu(c, COL_X, 250, COL_W, BTN_H, BTN_GAP + 6, it, count, lsel, t);
+		ui_band(c, INFO_X - 40, 210, INFO_W + 80, 560, UI_RGBA(0, 0, 12, 160));
+		if (train) {
+			y = heading(c, INFO_X, 232, "The practice room");
+			y = body(c, INFO_X, y, INFO_W - 20, "A game where your health, your lives and the clock are held (each can be let go in the pause menu), "
+				"with the hit boxes, the enemies' health, your inputs and the game's state names to show. Save states, rewind, "
+				"frame step (F8) and slow motion work as in any game. No scores are kept.", UI_CREAM);
+		} else {
+			y = heading(c, INFO_X, 232, "Arcade");
+			y = body(c, INFO_X, y, INFO_W - 20, "The game exactly as it was in 1992.", UI_CREAM);
+			y = heading(c, INFO_X, y + 14, "Plus");
+			y = body(c, INFO_X, y, INFO_W - 20, "The same game with its rules changed: your choice of speed, tougher and quicker enemies, "
+				"and more. Plus keeps its own high scores.", UI_CREAM);
+		}
+		y = heading(c, INFO_X, y + 14, "Plus is set to");
+		plus_summary(&a->cfg.plus, s, sizeof(s));
+		body(c, INFO_X, y, INFO_W - 20, s, UI_RGBA(190, 255, 190, 255));
+		prompts = train ? P_SET : P_MAIN;
+		break;
+	}
+	case L_PLUS:
+		ui_page_title(c, "Plus Options", t);
+		ui_menu(c, UI_W / 2 - 320, 176, 640, 58, 6, it, count, lsel, t);
+		ui_band(c, 140, 770, UI_W - 280, 90, UI_RGBA(0, 0, 12, 150));
+		{
+			const char *h = lsel < PLUS_OPTIONS ? plus_option_help(lsel) : plus_from == L_HOST ? "Everyone in the game plays by these rules." : "Back.";
+			int w = ui_text_width(FONT_TEXT, 28, h);
+			ui_text(c, FONT_TEXT, 28, (UI_W - w) / 2, 800, h, UI_CREAM);
+		}
+		prompts = P_SET;
+		break;
+	case L_SCORES:
+		ui_page_title(c, "High Scores", t);
+		ui_menu(c, 60, 250, 400, BTN_H, BTN_GAP + 6, it, count, lsel, t);
+		draw_scores(a, c, art);
+		prompts = P_SET;
 		break;
 	case L_ONLINE:
 		ui_page_title(c, "Play Online", t);
@@ -596,7 +728,7 @@ static void draw_page(App *a, UiCanvas *c, double t)
 		break;
 	case L_HOST:
 		ui_page_title(c, "Hosting", t);
-		ui_menu(c, COL_X, 230, COL_W, BTN_H, BTN_GAP + 6, it, count, lsel, t);
+		ui_menu(c, COL_X, 200, COL_W, 66, 10, it, count, lsel, t);
 		ui_band(c, INFO_X - 40, 200, INFO_W + 80, 640, UI_RGBA(0, 0, 12, 160));
 		if (n->phase == NP_HOST_SETUP) {
 			y = heading(c, INFO_X, 226, "Getting ready...");
@@ -625,6 +757,14 @@ static void draw_page(App *a, UiCanvas *c, double t)
 			y += 40;
 			snprintf(s, sizeof(s), "Cabinet: %d players", n->max_players);
 			ui_text(c, FONT_TEXT, 26, INFO_X, y, s, UI_DIM);
+			{
+				/* the host's rules, as they stand */
+				PlusRules pr;
+				memcpy(&pr, n->set.plus, sizeof(pr));
+				plus_clamp(&pr);
+				plus_summary(&pr, s, sizeof(s));
+				y = ui_wrap(c, FONT_TEXT, 24, INFO_X, y + 34, INFO_W - 20, s, UI_RGBA(190, 255, 190, 255)) - 34;
+			}
 			y = players_list(a, c, INFO_X, y + 44);
 			ui_text(c, FONT_TEXT, 26, INFO_X, y + 6, "The host starts the game", UI_DIM);
 		}

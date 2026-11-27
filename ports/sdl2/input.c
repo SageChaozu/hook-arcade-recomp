@@ -60,7 +60,9 @@ static void read_player(App *a, int p, int held[BTN_COUNT])
 		held[BTN_LEFT] |= SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_DPAD_LEFT) || lx < -dz;
 		held[BTN_RIGHT] |= SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_DPAD_RIGHT) || lx > dz;
 		held[BTN_ATTACK] |= SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_A) || SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_X);
-		held[BTN_JUMP] |= SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_B) || SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_Y);
+		held[BTN_JUMP] |= SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_B);
+		held[BTN_SPECIAL] |= SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_Y) || SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) ||
+			SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
 		held[BTN_START] |= SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_START);
 		held[BTN_COIN] |= SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_BACK);
 	}
@@ -68,6 +70,10 @@ static void read_player(App *a, int p, int held[BTN_COUNT])
 	if (held[BTN_UP] && held[BTN_DOWN]) held[BTN_UP] = held[BTN_DOWN] = 0;
 	if (held[BTN_LEFT] && held[BTN_RIGHT]) held[BTN_LEFT] = held[BTN_RIGHT] = 0;
 	if (a->cfg.autofire && held[BTN_ATTACK] && ((a->frames_run >> 2) & 1)) held[BTN_ATTACK] = 0;
+	/* Plus's third button, Special, is the game's own two pressed at the same moment (so nothing else has to
+	 * know of it: not the board, not a replay, not the other side of a net game) */
+	if (held[BTN_SPECIAL] && a->sess.plus.on && a->sess.plus.moves) held[BTN_ATTACK] = held[BTN_JUMP] = 1;
+	held[BTN_SPECIAL] = 0;
 }
 
 uint8_t input_player_bits(App *a, int player)
@@ -148,7 +154,6 @@ void input_apply(App *a)
 	if (h[0][BTN_COIN]) c &= ~0x04;
 	if (h[1][BTN_COIN]) c &= ~0x08;
 	if (!a->menu_open && ks[SDL_SCANCODE_9]) c &= ~0x10;    /* service coin */
-	if (!a->menu_open && ks[SDL_SCANCODE_F2]) c &= ~0x20;   /* service (test) switch */
 	in->coins = c;
 	uint16_t dsw = (uint16_t)a->cfg.dsw;
 	if (a->cfg.four_players) dsw &= ~0x0200; else dsw |= 0x0200;

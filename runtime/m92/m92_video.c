@@ -65,6 +65,18 @@ void m92_palette_write(M92 *m, unsigned offset, uint16_t data, uint16_t mask)
 	m->pen_rgb[offset] = ((uint32_t)pal5(v & 0x1f) << 16) | ((uint32_t)pal5((v >> 5) & 0x1f) << 8) | pal5((v >> 10) & 0x1f);
 }
 
+const uint8_t *m92_sprite_tile(M92 *m, unsigned code)
+{
+	decode_gfx(m);
+	return &sprite_pix[(code & 0x7fff) * 256];
+}
+
+void m92_sprite_tile_put(M92 *m, unsigned code, const uint8_t *pens)
+{
+	decode_gfx(m);
+	memcpy(&sprite_pix[(code & 0x7fff) * 256], pens, 256);
+}
+
 /* the ROM set's graphics changed (another set was loaded into the same buffers) */
 void m92_video_invalidate_gfx(void) { decoded_from = NULL; }
 

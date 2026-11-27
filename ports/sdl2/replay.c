@@ -5,9 +5,10 @@
  * the same game frame for frame. Rewinding trims the recording to the frame
  * rewound to; loading a save state ends it.
  *
- * File (replays/hook_YYYYMMDD_HHMMSS.rep): "HOOKREP1", u32 frames, u16 dsw,
- * u8 four_players, u8 has_hiscores, 240 bytes of tables, u32 count, then
- * count x { u32 frame, u16 p1_p2, u16 coins, u16 p3_p4 }.
+ * File (replays/hook_YYYYMMDD_HHMMSS.rep): "HOOKREP2", u32 frames, u16 dsw,
+ * u8 four_players, u8 has_hiscores, 240 bytes of tables, the 16 bytes of the
+ * game's rules (PlusRules), u32 count, then count x { u32 frame, u16 p1_p2,
+ * u16 coins, u16 p3_p4 }. ("HOOKREP1": the same without the rules: the arcade game.)
  */
 #include "app.h"
 #include <stdio.h>
@@ -37,6 +38,7 @@ static uint16_t rec_dsw;
 static uint8_t rec_four;
 static uint8_t rec_hi[240];
 static uint8_t rec_has_hi;
+static PlusRules rec_plus;
 static bool playing;
 static uint32_t play_frames;
 
@@ -63,6 +65,7 @@ void replay_begin(App *a)
 	recording_valid = true;
 	rec_dsw = (uint16_t)a->cfg.dsw;
 	rec_four = (uint8_t)a->cfg.four_players;
+	rec_plus = a->sess.plus;
 	const uint8_t *t = hiscore_table();
 	rec_has_hi = t != NULL;
 	if (t) memcpy(rec_hi, t, sizeof(rec_hi));
@@ -114,12 +117,13 @@ bool replay_save(App *a, char *name_out, size_t n)
 	if (!f) return false;
 	uint32_t frames = (uint32_t)a->m->frame_number;
 	uint32_t count = (uint32_t)nev;
-	fwrite("HOOKREP1", 1, 8, f);
+	fwrite("HOOKREP2", 1, 8, f);
 	fwrite(&frames, 4, 1, f);
 	fwrite(&rec_dsw, 2, 1, f);
 	fwrite(&rec_four, 1, 1, f);
 	fwrite(&rec_has_hi, 1, 1, f);
 	fwrite(rec_hi, 1, sizeof(rec_hi), f);
+	fwrite(&rec_plus, 1, sizeof(rec_plus), f);
 	fwrite(&count, 4, 1, f);
 	for (int i = 0; i < nev; i++) {
 		fwrite(&ev[i].frame, 4, 1, f);
@@ -173,10 +177,12 @@ bool replay_play(App *a, const char *name)
 	if (!f) return false;
 	char magic[8];
 	uint32_t frames = 0, count = 0;
-	bool ok = fread(magic, 1, 8, f) == 8 && !memcmp(magic, "HOOKREP1", 8) &&
+	bool ok = fread(magic, 1, 8, f) == 8 && (!memcmp(magic, "HOOKREP1", 8) || !memcmp(magic, "HOOKREP2", 8)) &&
 		fread(&frames, 4, 1, f) == 1 && fread(&rec_dsw, 2, 1, f) == 1 && fread(&rec_four, 1, 1, f) == 1 &&
-		fread(&rec_has_hi, 1, 1, f) == 1 && fread(rec_hi, 1, sizeof(rec_hi), f) == sizeof(rec_hi) &&
-		fread(&count, 4, 1, f) == 1 && count < 10000000;
+		fread(&rec_has_hi, 1, 1, f) == 1 && fread(rec_hi, 1, sizeof(rec_hi), f) == sizeof(rec_hi);
+	memset(&rec_plus, 0, sizeof(rec_plus));
+	if (ok && magic[7] == '2') ok = fread(&rec_plus, 1, sizeof(rec_plus), f) == sizeof(rec_plus);
+	ok = ok && fread(&count, 4, 1, f) == 1 && count < 10000000;
 	if (ok) {
 		if ((int)count > cap) { cap = (int)count; ev = (RepEvent *)realloc(ev, sizeof(RepEvent) * (size_t)cap); }
 		for (uint32_t i = 0; i < count && ok; i++)
@@ -190,6 +196,11 @@ bool replay_play(App *a, const char *name)
 	a->cfg.dsw = rec_dsw;
 	a->cfg.four_players = rec_four;
 	hiscore_set_table(rec_has_hi ? rec_hi : NULL);
+	plus_clamp(&rec_plus);
+	a->sess.plus = rec_plus;
+	a->sess.training = false;
+	plus_install(a->m, a->roms.maincpu, &a->sess.plus);
+	a->audio_speed = plus_speed(&a->sess.plus);
 	m92_reset(a->m);
 	hiscore_reset(a);
 	rewind_clear(a);

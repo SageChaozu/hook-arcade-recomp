@@ -54,6 +54,7 @@ void audio_push(App *a)
 	if (err > 1) err = 1;
 	if (err < -1) err = -1;
 	double ratio = (double)M92_AUDIO_RATE / (double)a->audio_rate * (1.0 + 0.005 * err);
+	if (a->audio_speed > 1.0) ratio *= a->audio_speed;   /* turbo: more of the game to each second (and a higher pitch) */
 	if (q > a->cfg.audio_latency_ms * 4) {
 		SDL_ClearQueuedAudio(a->audio);   /* way behind (a pause): start again */
 	}

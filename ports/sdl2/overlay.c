@@ -56,25 +56,23 @@ void overlay_text(uint32_t *fb, int w, int h, int x, int y, const char *s, uint3
 }
 
 /* ---- the menu ---------------------------------------------------------------------- */
-enum { PAGE_MAIN, PAGE_VIDEO, PAGE_AUDIO, PAGE_GAME, PAGE_CONTROLS, PAGE_BIND, PAGE_REPLAYS };
+enum { PAGE_MAIN, PAGE_VIDEO, PAGE_AUDIO, PAGE_GAME, PAGE_CONTROLS, PAGE_BIND, PAGE_REPLAYS, PAGE_TRAIN };
 static int page, sel, bind_player, bind_button;
 static bool from_launcher;   /* a settings page opened from the launcher: back closes the menu */
 
 enum { MI_RESUME, MI_SAVE, MI_LOAD, MI_SLOT, MI_REPLAYS, MI_VIDEO, MI_AUDIO, MI_GAME, MI_CONTROLS, MI_RESET,
-	MI_LAUNCHER, MI_LEAVE, MI_QUIT };
-static const char *mi_label[] = { "RESUME", "SAVE STATE", "LOAD STATE", "STATE SLOT", "REPLAYS", "VIDEO", "AUDIO",
-	"GAME SETTINGS", "CONTROLS", "RESET THE GAME", "MAIN MENU", "LEAVE THE ONLINE GAME", "QUIT" };
+	MI_LAUNCHER, MI_LEAVE, MI_QUIT, MI_TRAIN };
 
 static int main_items(App *a, int *ids)
 {
 	int n = 0;
 	if (a->mode == MODE_NETGAME) {
 		/* online: the game keeps running behind the menu; no states, rewind or resets */
-		ids[n++] = MI_RESUME; ids[n++] = MI_VIDEO; ids[n++] = MI_AUDIO; ids[n++] = MI_CONTROLS;
+		ids[n++] = MI_RESUME; ids[n++] = MI_TRAIN; ids[n++] = MI_VIDEO; ids[n++] = MI_AUDIO; ids[n++] = MI_CONTROLS;
 		ids[n++] = MI_LEAVE; ids[n++] = MI_QUIT;
 		return n;
 	}
-	ids[n++] = MI_RESUME; ids[n++] = MI_SAVE; ids[n++] = MI_LOAD; ids[n++] = MI_SLOT; ids[n++] = MI_REPLAYS;
+	ids[n++] = MI_RESUME; ids[n++] = MI_TRAIN; ids[n++] = MI_SAVE; ids[n++] = MI_LOAD; ids[n++] = MI_SLOT; ids[n++] = MI_REPLAYS;
 	ids[n++] = MI_VIDEO; ids[n++] = MI_AUDIO; ids[n++] = MI_GAME; ids[n++] = MI_CONTROLS; ids[n++] = MI_RESET;
 	ids[n++] = MI_LAUNCHER; ids[n++] = MI_QUIT;
 	return n;
@@ -89,7 +87,7 @@ static const Choice lives_c[] = { {"1", 0x0000}, {"2", 0x0003}, {"3", 0x0002}, {
 static const Choice diff_c[] = { {"VERY EASY", 0x0000}, {"EASY", 0x0008}, {"NORMAL", 0x000c}, {"HARD", 0x0004} };
 static const Choice coin_c[] = { {"1 COIN 1 CREDIT", 0xf000}, {"2 COINS 1 CREDIT", 0xe000}, {"3 COINS 1 CREDIT", 0xd000},
 	{"1 COIN 2 CREDITS", 0x9000}, {"1 COIN 3 CREDITS", 0x8000}, {"FREE PLAY", 0x0000} };
-static const char *btn_label[BTN_COUNT] = { "UP", "DOWN", "LEFT", "RIGHT", "ATTACK", "JUMP", "START", "COIN" };
+static const char *btn_label[BTN_COUNT] = { "UP", "DOWN", "LEFT", "RIGHT", "ATTACK", "JUMP", "START", "COIN", "SPECIAL" };
 
 static int choice_index(const Choice *c, int n, int mask, int dsw)
 {
@@ -107,6 +105,7 @@ static int items_on_page(void)
 	case PAGE_GAME: return 9;
 	case PAGE_CONTROLS: return 5;
 	case PAGE_BIND: return BTN_COUNT + 1;
+	case PAGE_TRAIN: return 5 + (menu_app->sess.training && menu_app->mode == MODE_GAME ? 4 : 0);
 	}
 	return 1;
 }
@@ -162,6 +161,7 @@ static void menu_act(App *a, int dir)
 		case MI_LOAD: if (!dir) { if (state_load_slot(a, a->state_slot)) { replay_invalidate(); app_message(a, "LOADED STATE %d", a->state_slot); menu_close(a); } else app_message(a, "NO STATE %d", a->state_slot); } break;
 		case MI_SLOT: a->state_slot = (a->state_slot + (dir ? dir : 1) + 10) % 10; break;
 		case MI_REPLAYS: if (!dir) { page = PAGE_REPLAYS; sel = 0; rep_count = replay_list(a, rep_names, 12); } break;
+		case MI_TRAIN: if (!dir) { page = PAGE_TRAIN; sel = 0; } break;
 		case MI_VIDEO: if (!dir) { page = PAGE_VIDEO; sel = 0; } break;
 		case MI_AUDIO: if (!dir) { page = PAGE_AUDIO; sel = 0; } break;
 		case MI_GAME: if (!dir) { page = PAGE_GAME; sel = 0; } break;
@@ -231,6 +231,16 @@ static void menu_act(App *a, int dir)
 		case 8: if (!dir) { go_main(a); } break;
 		}
 		break;
+	case PAGE_TRAIN: {
+		const bool train = a->sess.training && a->mode == MODE_GAME;
+		if (sel < 4) s->show ^= 1 << sel;   /* GSHOW_BOXES, _HEALTH, _INPUTS, _STATE in this order */
+		else if (train && sel == 4) s->train_health = !s->train_health;
+		else if (train && sel == 5) s->train_lives = !s->train_lives;
+		else if (train && sel == 6) s->train_time = !s->train_time;
+		else if (train && sel == 7) s->train_calm = !s->train_calm;
+		else if (!dir) go_main(a);
+		break;
+	}
 	case PAGE_CONTROLS:
 		if (sel < 4) { if (!dir) { page = PAGE_BIND; bind_player = sel; sel = 0; bind_button = -1; } }
 		else if (!dir) { go_main(a); }
@@ -315,7 +325,7 @@ bool menu_event(App *a, const SDL_Event *e)
 
 /* ---- drawing ---------------------------------------------------------------------------- */
 static const char *mi_text[] = { "Resume", "Save State", "Load State", "State Slot", "Replays", "Video",
-	"Audio & Music", "Game Rules", "Controls", "Reset the Game", "Main Menu", "Leave the Online Game", "Quit" };
+	"Audio & Music", "Arcade Switches", "Controls", "Reset the Game", "Main Menu", "Leave the Online Game", "Quit", "Training & Display" };
 static char vals[UI_MAX_ITEMS][64];
 static char rep_text[12][40];
 
@@ -367,7 +377,7 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 		*help = page_help_audio(s);
 		break;
 	case PAGE_GAME:
-		*title = "Game Rules";
+		*title = "Arcade Switches";
 		ITEM("Lives", lives_c[choice_index(lives_c, 4, 3, s->dsw)].label);
 		ITEM("Difficulty", diff_c[choice_index(diff_c, 4, 0xc, s->dsw)].label);
 		ITEM("Any Button Starts", (s->dsw & 0x20) ? "Yes" : "No");
@@ -379,6 +389,32 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 		ITEM("Back", NULL);
 		*help = "The arcade's DIP switches. Some changes apply after a reset.";
 		break;
+	case PAGE_TRAIN: {
+		const bool train = a->sess.training && a->mode == MODE_GAME;
+		*title = train ? "Training" : "Display";
+		ITEM("Hit Boxes", on_off(s->show & GSHOW_BOXES));
+		ITEM("Enemy Health", on_off(s->show & GSHOW_HEALTH));
+		ITEM("Inputs", on_off(s->show & GSHOW_INPUTS));
+		ITEM("State Names", on_off(s->show & GSHOW_STATE));
+		if (train) {
+			ITEM("Infinite Health", on_off(s->train_health));
+			ITEM("Infinite Lives", on_off(s->train_lives));
+			ITEM("Stop the Clock", on_off(s->train_time));
+			ITEM("Untouchable", on_off(s->train_calm));
+		}
+		ITEM("Back", NULL);
+		static const char *th[9] = {
+			"Blue and green: where a player or an enemy can be hit. Red: what is hitting. The flat boxes are their place on the floor. F2 switches them.",
+			"What each enemy has left, as a number over its head.",
+			"Each player's stick and buttons as the game read them, frame by frame.",
+			"The game's own name for what each one is doing (P1_MOV, T1_SIT...).",
+			"Your health is topped up before every frame.", "You never run out of lives.", "The stage's clock does not run down.",
+			"The enemies' hits pass through you: nothing interrupts what you are practising.", "",
+		};
+		*help = th[sel < 4 ? sel : train && sel < 8 ? sel : 8];
+		if (!train && sel >= 4) *help = a->mode == MODE_GAME ? "Infinite health, lives and time are in Training (from the main menu)." : "These only show: they change nothing in the game, so they work online too.";
+		break;
+	}
 	case PAGE_CONTROLS:
 		*title = "Controls";
 		for (int p = 0; p < 4; p++) {
@@ -386,13 +422,13 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 			ITEM(pl[p], a->pads[p] ? "keys + pad" : "keys");
 		}
 		ITEM("Back", NULL);
-		*help = "Pads: the stick or pad moves, A attacks, B jumps, Start starts, Back adds a coin, Guide opens this menu.";
+		*help = "Pads: the stick or pad moves, A or X attacks, B jumps, Y or a shoulder is Special in Plus games (attack and jump together), Start starts, Back adds a coin, Guide opens this menu.";
 		break;
 	case PAGE_BIND: {
 		static char t[32];
 		snprintf(t, sizeof(t), "Player %d Keys", bind_player + 1);
 		*title = t;
-		static const char *bl[BTN_COUNT] = { "Up", "Down", "Left", "Right", "Attack", "Jump", "Start", "Coin" };
+		static const char *bl[BTN_COUNT] = { "Up", "Down", "Left", "Right", "Attack", "Jump", "Start", "Coin", "Special (Plus)" };
 		for (int b = 0; b < BTN_COUNT; b++) {
 			SDL_Scancode sc = s->keys[bind_player][b];
 			ITEM(bl[b], bind_button == b ? "press a key..." : (sc ? VAL("%s", SDL_GetScancodeName(sc)) : "-"));

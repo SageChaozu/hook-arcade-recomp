@@ -474,6 +474,7 @@ static void send_lobby(Netplay *n)
 	p_u16(&p, n->set.dsw);
 	p_u8(&p, n->set.four_players);
 	p_u8(&p, n->set.delay);
+	for (int q = 0; q < 16; q++) p_u8(&p, n->set.plus[q]);
 	unsigned mask = 0;
 	for (int s = 0; s < NP_MAX_PLAYERS; s++) if (n->slot_used[s]) mask |= 1u << s;
 	p_u8(&p, mask);
@@ -645,6 +646,7 @@ static void guest_packet(Netplay *n, const NetAddr *from, Rd *r, int type)
 		n->set.dsw = (uint16_t)r_u16(r);
 		n->set.four_players = (uint8_t)r_u8(r);
 		n->set.delay = (uint8_t)r_u8(r);
+		for (int q = 0; q < 16; q++) n->set.plus[q] = (uint8_t)r_u8(r);
 		unsigned mask = r_u8(r);
 		for (int s = 0; s < NP_MAX_PLAYERS; s++) { n->slot_used[s] = (mask >> s) & 1; r_str(r, n->slot_name[s]); }
 		r_text(r, n->host_rom_title, 32);
@@ -658,6 +660,7 @@ static void guest_packet(Netplay *n, const NetAddr *from, Rd *r, int type)
 			n->set.dsw = (uint16_t)r_u16(r);
 			n->set.four_players = (uint8_t)r_u8(r);
 			n->set.delay = (uint8_t)r_u8(r);
+			for (int q = 0; q < 16; q++) n->set.plus[q] = (uint8_t)r_u8(r);
 			unsigned mask = r_u8(r);
 			n->max_players = (int)r_u8(r);
 			for (int s = 0; s < NP_MAX_PLAYERS; s++) n->slot_used[s] = (mask >> s) & 1;
@@ -818,6 +821,7 @@ bool np_tick(Netplay *n, uint8_t local_input)
 				p_u16(&p, n->set.dsw);
 				p_u8(&p, n->set.four_players);
 				p_u8(&p, n->set.delay);
+				for (int q = 0; q < 16; q++) p_u8(&p, n->set.plus[q]);
 				unsigned mask = 0;
 				for (int s = 0; s < NP_MAX_PLAYERS; s++) if (n->slot_used[s]) mask |= 1u << s;
 				p_u8(&p, mask);

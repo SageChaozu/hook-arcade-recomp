@@ -92,7 +92,8 @@ that path and nothing else.
 |---|---|---|---|
 | Move | arrows | I J K L | d-pad / left stick |
 | Attack | Z | U | A (or X) |
-| Jump | X | O | B (or Y) |
+| Jump | X | O | B |
+| Special (Plus games with New Moves: Attack + Jump at once) | C | P | Y or a shoulder button |
 | Start / coin | 1 / 5 | 2 / 6 | Start / Back |
 
 Players 3 and 4 have keypad and number keys by default; up to four
@@ -110,7 +111,8 @@ rebound in the menu (CONTROLS).
 | F11 or Alt+Enter | fullscreen |
 | F12 | screenshot (`screenshots/`) |
 | F4 | frame rate |
-| F2 (hold at boot) / 9 | the board's test mode / service coin |
+| F2 | hit boxes on / off |
+| 9 | service coin |
 
 Settings (`hook.ini`, written on exit): window scale, fullscreen, integer
 scaling, smoothing, scanlines, volume, audio latency, the DIP switches (lives,
@@ -124,13 +126,56 @@ difficulty, demo sounds, 2/4-player cabinet, coinage, free play), autofire.
   recording, loading a state ends it). REPLAYS in the menu saves the current
   game to `replays/` or plays one back, frame for frame.
 - **Save states** (10 slots) and **rewind** (a ring of states, 10 s default).
+- **High scores page** on the title screen: the three best of each of the
+  five characters, for the arcade game and for Plus (which keeps its own, in
+  `hook_plus.hi`).
+
+### Training, and what can be shown over the game
+
+TRAINING on the title screen starts a game in which your health, your lives
+and the stage's clock are held (each can be let go in the pause menu's
+Training page). No scores are kept and no replay is recorded. Save states,
+rewind, pause and one-frame stepping work as in any game.
+
+In any game, online ones too, the pause menu's *Training & Display* page
+shows over the picture (they only show: nothing in the game is changed):
+
+- **Hit boxes** (also F2): blue where a player can be hit, green where an
+  enemy can, red what is hitting; the flat boxes are their footprints on the
+  floor (the game tests across, depth and height).
+- **Enemy health** as a number over each head.
+- **Inputs**: each player's stick and buttons as the game read them.
+- **State names**: the game's own name for what each one is doing
+  (`P1_MOV`, `T1_SIT`...).
+
+### Plus
+
+PLAY offers the arcade game as it was, or **Plus**: the same game with its
+rules changed. Plus never alters the translated program: it works on a
+private copy of the program ROM's tables and scripts (made from your ROM set
+when the game starts) and on the game's memory between frames, the same way
+on every machine, so Plus games rewind, save, play back as replays and play
+online like arcade ones. Its options (PLUS OPTIONS; the host's apply online):
+
+| Option | |
+|---|---|
+| Game Speed | normal, or turbo: 9, 5 or 3 frames of the game to every 8, 4 or 2 of the display (+12%, +25%, +50%; the sound goes up with it) |
+| Enemy Health | 100%, 150%, 200%, 300% |
+| Enemy Damage | what their hits take: 100%, 150%, 200% |
+| Enemy Haste | how soon they decide on their next move: normal, quick, relentless |
+| Player Power | what your hits take: 100%, 125%, 150%, 75% |
+| New Moves | Plus plays in the manner of Streets of Rage 2: Attack, Jump, and **Special**, which is Attack + Jump together (the third button is only a shortcut for the two). The game's combo is as it always was. What is added: **the longer combo**: hold **forward** as you press Attack at the combo's last hit before its ending (tapping or mashing), and in place of the game's ending comes a hop and a kick; Attack again as it lands for a blow down from above, and again for the **launcher**, which throws who it hits across the screen (as if a player had picked them up and thrown them), knocking over whoever is in the way. These hits can strike an enemy still reeling from the one before (the game's own cannot), so the chain holds. **Special** is the game's desperation move as ever: it takes 9 of the 50 health when it hits, never the last 3, and cannot be begun at 3 or under. **Forward + Special** is the roll, the move a player comes back into the game with (it launches too), at the same price and by the same rule, standing or as any hit lands. **The super bar**, under each player's health bar, builds as hits land (twice as fast when health is low); with it full, **holding Special** (a tap is the ordinary move) makes the desperation move the **super desperation** and spends the bar: everyone on the screen thrown outward, hits three times as hard while it lasts, and more of whatever the character's move brings on (a swarm of Thudbutt's beavers, Rufio's cart trailing fire, and so on: these extras are drawn over the picture; the blows are Plus's). A press a moment early is remembered and comes out when the hit lands. The new hits are made when the game starts from each character's own pictures (its jumping, diving and lunging attacks: drawn back, swung through with the path of the blow drawn the way the game draws its own, held, and back), and put in sprite tiles the game leaves empty; their boxes and scripts go into free program ROM (`ports/sdl2/plus_art.c`) |
+| Stages | the game's, or the boss rush: of each stage only its last scene, where its boss waits, with the pirates on the way at a quarter of their health and the bosses at half as much again |
+
+How the game's memory, scripts and tables were worked out is written at the
+top of `ports/sdl2/game.c` and `ports/sdl2/plus.c`.
 - **Crash log**: `hook_crash.txt` with the native stack and both CPUs' state.
 
 ## The launcher
 
-The program opens on a title screen with arcade-style menus: PLAY, PLAY
-ONLINE, CHOOSE / CHANGE ROM SET (a file dialog, or drop the zip anywhere on the
-window), SETTINGS, REPLAYS, QUIT. Keyboard, game pad (D-pad or left stick, held
+The program opens on a title screen with arcade-style menus: PLAY (arcade or
+Plus), PLAY ONLINE, TRAINING, HIGH SCORES, REPLAYS, SETTINGS (where the ROM
+set is chosen: a file dialog, or drop the zip anywhere on the window), QUIT. Keyboard, game pad (D-pad or left stick, held
 directions repeat) and mouse all work. Esc in a game, or Start+Back on a pad,
 opens the in-game menu (the game pauses; online it can't). The game itself
 does not run until it is started.

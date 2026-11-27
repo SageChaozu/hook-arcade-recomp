@@ -10,6 +10,7 @@
  * file owns the window, the frame pacing and the hotkeys.
  */
 #include "app.h"
+#include "game.h"
 #include "ui.h"
 #include "theme.h"
 #include "art.h"
@@ -29,6 +30,7 @@
 #include <sys/stat.h>
 #define make_dir(d) mkdir(d, 0755)
 #endif
+static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int cx, int cy);   /* (below) */
 
 static App app;
 static unsigned long loop_count;   /* display frames since the start (debug hooks) */
@@ -134,10 +136,24 @@ void app_reset(App *a)
 		replay_stop(a);
 		hiscore_init(a);   /* the player's own tables again */
 	}
+	plus_install(a->m, a->roms.maincpu, &a->sess.plus);
 	m92_reset(a->m);
 	hiscore_reset(a);
 	rewind_clear(a);
 	replay_begin(a);
+	if (a->sess.training) replay_invalidate();   /* (held health: its inputs alone would not play it back) */
+	a->audio_speed = plus_speed(&a->sess.plus);
+}
+
+/* one frame of the game under the session's rules */
+void app_game_frame(App *a)
+{
+	plus_frame(a->m, &a->sess.plus);
+	if (a->sess.training) {
+		GameTraining t = { a->cfg.train_health != 0, a->cfg.train_lives != 0, a->cfg.train_time != 0, a->cfg.train_calm != 0 || demo_calm() };
+		game_training_apply(a->m, &t);
+	}
+	m92_run_frame(a->m);
 }
 
 static void hard_reset(App *a)
@@ -244,6 +260,16 @@ static void present(App *a)
 	if (a->rewinding) overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, M92_SCREEN_W - 26, 2, "<<", 0x40ffff);
 	if (replay_playing() && ((SDL_GetTicks() / 500) & 1)) overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, 2, M92_SCREEN_H - 20, "REPLAY", 0xff6060);
 	if (a->paused && !a->menu_open) overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, 136, 112, "PAUSED", 0xffffff);
+	if (a->m && a->cfg.show) game_draw_overlay(a->m, screen_buf, a->cfg.show);
+	if (a->m && a->sess.plus.on) {
+		int n = 0, left = plus_rally(a->m, &n);
+		if (left && (left > 40 || (left & 4))) {   /* (it blinks as it runs out) */
+			char t[32];
+			snprintf(t, sizeof(t), "TEAM RALLY X%d", n);
+			overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, (M92_SCREEN_W - 6 * (int)strlen(t)) / 2, 40, t, 0xffe040);
+		}
+		plus_marks(a, screen_buf, 25, 25, 80, M92_SCREEN_W / 2, 52);
+	}
 	const uint32_t *src = screen_buf;
 	int h = M92_SCREEN_H;
 	if (a->cfg.scanlines) {
@@ -277,6 +303,7 @@ static void hotkey(App *a, SDL_Keycode k, bool shift)
 		switch (k) {
 		case SDLK_ESCAPE: menu_open(a); break;
 		case SDLK_F4: a->cfg.show_fps = !a->cfg.show_fps; break;
+		case SDLK_F2: a->cfg.show ^= GSHOW_BOXES; app_message(a, a->cfg.show & GSHOW_BOXES ? "HIT BOXES ON" : "HIT BOXES OFF"); break;
 		case SDLK_F11: a->cfg.fullscreen = !a->cfg.fullscreen; apply_window_mode(a); break;
 		case SDLK_F12: save_screenshot(a); break;
 		case SDLK_F1: case SDLK_p: case SDLK_F3: case SDLK_F5: case SDLK_F7: case SDLK_F8:
@@ -288,6 +315,7 @@ static void hotkey(App *a, SDL_Keycode k, bool shift)
 	switch (k) {
 	case SDLK_ESCAPE: menu_open(a); break;
 	case SDLK_F1: a->paused = !a->paused; break;
+	case SDLK_F2: a->cfg.show ^= GSHOW_BOXES; app_message(a, a->cfg.show & GSHOW_BOXES ? "HIT BOXES ON" : "HIT BOXES OFF"); break;
 	case SDLK_p: a->paused = !a->paused; break;
 	case SDLK_F3: hard_reset(a); break;
 	case SDLK_F4: a->cfg.show_fps = !a->cfg.show_fps; break;
@@ -429,7 +457,7 @@ static void net_run(void *ctx, const uint8_t inputs[NP_MAX_PLAYERS], bool presen
 {
 	App *a = (App *)ctx;
 	input_to_board(a->m, inputs);
-	m92_run_frame(a->m);
+	app_game_frame(a);
 	a->frames_run++;
 	if (!presented) {
 		/* a frame run again after a correction: its sound was heard already */
@@ -443,9 +471,14 @@ static void net_start(void *ctx, const NpSettings *s)
 	App *a = (App *)ctx;
 	if (replay_playing()) replay_stop(a);
 	replay_invalidate();
+	/* the host's rules, DIP switches and cabinet, the same for everyone (no saved high scores online) */
+	memcpy(&a->sess.plus, s->plus, sizeof(a->sess.plus));
+	plus_clamp(&a->sess.plus);
+	a->sess.training = false;
+	plus_install(a->m, a->roms.maincpu, &a->sess.plus);
+	a->audio_speed = plus_speed(&a->sess.plus);
 	m92_reset(a->m);
 	rewind_clear(a);
-	/* the host's DIP switches and cabinet, the same for everyone (no saved high scores online) */
 	a->m->in.dsw = (uint16_t)((s->dsw & ~0x0200) | (s->four_players ? 0 : 0x0200));
 }
 
@@ -551,9 +584,19 @@ void app_leave_online(App *a)
 
 void app_start_local(App *a)
 {
+	if (replay_playing()) replay_stop(a);
+	hiscore_init(a);   /* the tables of these rules */
 	app_reset(a);
 	a->mode = MODE_GAME;
-	app_message(a, "5: COIN   1: START   ESC: MENU");
+	app_message(a, a->sess.training ? "TRAINING   5: COIN   1: START   ESC: MENU" : "5: COIN   1: START   ESC: MENU");
+}
+
+void app_start_session(App *a, bool plus, bool training)
+{
+	a->sess.plus = a->cfg.plus;
+	a->sess.plus.on = plus ? 1 : 0;
+	a->sess.training = training;
+	app_start_local(a);
 }
 
 static int dump_list[4096], ndump;
@@ -607,6 +650,154 @@ static void wav_header(FILE *f, uint32_t samples)
 }
 
 static int headless_record;          /* --record: save a replay at the end */
+static const char *demo_path;        /* --demo FILE: the game played from a list of steps (demo.c) */
+static int headless_no_music;
+
+/* a sprite definition of the game's drawn over the picture (read as the board's own drawing reads one: see
+ * plus_art.c): its feet at the object's place (x across, y deep, z up), mirrored if `left`, in a palette
+ * slot's colours, or as fire (each dot by how bright it is) */
+static void draw_def(M92 *m, uint32_t *fb, unsigned defp, int x, int y, int z, bool left, unsigned slot, bool fire)
+{
+	const uint8_t *rom = m->rom;
+	const uint32_t seg = (defp & 1) ? 0x70400u : 0x60400u;
+	int n = rom[seg + defp];
+	uint32_t e = seg + (defp & ~1u) + 2;
+	const int sx = x - 96, sy = 376 - (y + z);   /* (where the board puts the object's feet) */
+	if (n > 40) return;
+	for (int i = 0; i < n; i++, e += 8) {
+		const int yoff = (int16_t)(rom[e] | (rom[e + 1] << 8)), xoff = (int16_t)(rom[e + 2] | (rom[e + 3] << 8));
+		const unsigned code = rom[e + 4] | (rom[e + 5] << 8), attr = rom[e + 6] | (rom[e + 7] << 8);
+		const int rows = 1 << ((attr >> 1) & 3), cols = 1 << ((attr >> 3) & 3), fx = (attr >> 8) & 1, fy = (attr >> 9) & 1;
+		for (int col = 0; col < cols; col++)
+			for (int r = 0; r < rows; r++) {
+				const uint8_t *t = m92_sprite_tile(m, (code + 8u * (unsigned)col + (unsigned)(fy ? r : rows - 1 - r)) & 0x7fff);
+				const int tx = xoff + 16 * (fx ? cols - 1 - col : col), base = yoff + 16 * r;
+				for (int py = 0; py < 16; py++)
+					for (int px = 0; px < 16; px++) {
+						const uint8_t pen = t[(fy ? 15 - py : py) * 16 + (fx ? 15 - px : px)];
+						if (!pen) continue;
+						const int X = left ? sx - 1 - (tx + px) : sx + tx + px, Y = sy - 1 - (base + 15 - py);
+						if (X < 0 || X >= M92_SCREEN_W || Y < 0 || Y >= M92_SCREEN_H) continue;
+						const unsigned v = m->palette[(slot * 16 + pen) & 0x1fff];
+						unsigned cr = (v & 31) << 3, cg = ((v >> 5) & 31) << 3, cb = ((v >> 10) & 31) << 3;
+						if (fire) {
+							const unsigned lum = (2 * cr + 5 * cg + cb) / 8;
+							if (lum < 24) continue;   /* (its shadow: not on fire) */
+							if (lum > 190) { cr = 255; cg = 240; cb = 150; }
+							else if (lum > 120) { cr = 255; cg = 180; cb = 30; }
+							else if (lum > 60) { cr = 240; cg = 96; cb = 16; }
+							else { cr = 150; cg = 30; cb = 8; }
+						}
+						fb[Y * M92_SCREEN_W + X] = cr << 16 | cg << 8 | cb;
+					}
+			}
+		if (cols > 1) { i += cols - 1; e += 8u * (unsigned)(cols - 1); }
+	}
+}
+
+/* Plus's own marks on the picture: each player's super bar (in the manner of the game's health bar, under
+ * it in the player's frame: (ox + step * player, oy) is its left end), and the super desperation: the
+ * picture white for a moment as it begins, shaken, its name (about (cx, cy)), and more of whatever the
+ * character's desperation move brings on: each beaver, penguin or cart of the game's is drawn again to the
+ * other side of the player and further out, and Rufio's cart trails fire. (All of it is drawn over the
+ * finished picture: the game itself knows nothing of it. Its blows are Plus's, in plus.c.) */
+static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int cx, int cy)
+{
+	if (!a->m || !a->sess.plus.on || !a->sess.plus.moves) return;
+	M92 *m = a->m;
+	const int in = game_active_players(m);
+	const int super = plus_super(m);
+	static uint8_t was[0x100];   /* the objects there were before the super began (what comes after is its own) */
+	static int16_t first_x[0x100];   /* where each of the super's own was first seen: those that never move (the after-images some leave) are left alone */
+	static uint8_t seen[0x100], moved[0x100];
+	static int lead = -1;        /* the first of them to come (Rufio's cart itself, before the after-images it leaves) */
+	if (!super) lead = -1;
+	if (!super)   /* (kept up to the frame before one begins: what the move brings on in its first frame is its own too) */
+		for (int n = 0; n < 0x100; n++) {   /* (the things of that kind already there: the scenery) */
+			const uint8_t *o = &m->ram[n * 0x100];
+			was[n] = o[0] == 0xe2 && o[1] == 0x8f && o[2] == 0x40 && o[3] == 0x00 && o[0x5a] >= 0x40 && o[0x5a] < 0x50;
+			seen[n] = moved[n] = 0;
+		}
+	if (super) {
+		const int who = plus_super_player(m);
+		const uint32_t pobj = 0x8500u + 0x100u * (unsigned)(who < 0 ? 0 : who);
+		const int px = (int16_t)(m->ram[pobj + 0x22] | (m->ram[pobj + 0x23] << 8)), pch = m->ram[pobj + 0x5a];
+		for (int n = 3; n < 0x84; n++) {
+			const uint8_t *o = &m->ram[n * 0x100];
+			if (was[n] || o[0] != 0xe2 || o[1] != 0x8f || o[2] != 0x40 || o[3] != 0x00 || o[0x5a] < 0x40 || o[0x5a] >= 0x50) continue;
+			const uint32_t rec = ((uint32_t)(o[0x32] | (o[0x33] << 8)) << 4) + (o[0x30] | (o[0x31] << 8));
+			if (rec + 0x40 >= 0x100000 || m->rom[rec] >= 0xeb || !m->rom[rec + 0xc] || m->rom[rec + 0xc] > 4) continue;   /* (not at a picture just now) */
+			const int x = (int16_t)(o[0x22] | (o[0x23] << 8)), y = (int16_t)(o[0x26] | (o[0x27] << 8)), z = (int16_t)(o[0x2a] | (o[0x2b] << 8));
+			const bool left = (o[0x16] & 2) != 0;
+			const int dx = x - px, out = dx >= 0 ? 22 : -22;
+			if (!seen[n]) { seen[n] = 1; first_x[n] = (int16_t)x; if (lead < 0) lead = n; }
+			if (abs(x - first_x[n]) > 3) moved[n] = 1;
+			if (!moved[n] || (pch == 1 && n != lead)) continue;
+			/* (a picture is one or more lists of sprite definitions: all of them) */
+			uint32_t q = rec + 0xe;
+			for (int list = 0; list < m->rom[rec + 0xc]; list++) {
+				const int count = m->rom[q];
+				for (int i = 0; i < count && i < 6; i++) {
+					const unsigned def = m->rom[q + 1 + 2 * i] | (m->rom[q + 2 + 2 * i] << 8);
+					if (def < 0x100) continue;
+					if (pch == 1) {
+						/* Rufio's: fire behind the cart, the way it has come, and a second cart of fire the other way */
+						for (int k = 3; k >= 1; k--)
+							draw_def(m, fb, def, x + (left ? 11 * k : -11 * k), y, z + ((k * 5 + super) & 3), left, o[0x11], true);
+						draw_def(m, fb, def, px - dx, y - 10, z, !left, o[0x11], true);
+						continue;
+					}
+					draw_def(m, fb, def, px - dx, y - 10, z, !left, o[0x11], false);
+					draw_def(m, fb, def, x + dx * 6 / 10 + out, y + 12, z, left, o[0x11], false);
+					draw_def(m, fb, def, px - dx * 16 / 10 - out, y + 12, z, !left, o[0x11], false);
+				}
+				q += 1 + 2u * (unsigned)count;
+			}
+		}
+		/* the picture shaken, as the blow falls */
+		if (super < PLUS_SUPER_FRAMES - 10 && super > PLUS_SUPER_FRAMES - 44) {
+			const int by = (super & 2) ? 2 : -2;
+			if (by > 0) memmove(fb + by * M92_SCREEN_W, fb, sizeof(uint32_t) * (size_t)(M92_SCREEN_W * (M92_SCREEN_H - by)));
+			else memmove(fb, fb - by * M92_SCREEN_W, sizeof(uint32_t) * (size_t)(M92_SCREEN_W * (M92_SCREEN_H + by)));
+		}
+	}
+	/* the bars: as the health bar above them is drawn (a light edge, the fill dark, bright, white, bright, dark, a
+	 * light edge, a shadow), in gold; full, it flashes */
+	static const uint32_t gold[5] = { 0x944a00, 0xf7ad31, 0xffffff, 0xf7ad31, 0x944a00 };
+	static const uint32_t none[5] = { 0x181842, 0x212152, 0x29295a, 0x212152, 0x181842 };
+	enum { BAR_LEN = 30 };
+	for (int p = 0; p < GAME_PLAYERS; p++) {
+		if (!(in & (1 << p))) continue;
+		const int v = plus_bar(m, p), x0 = ox + step * p;
+		const int fill = v * BAR_LEN / PLUS_BAR_FULL;
+		const bool full = v >= PLUS_BAR_FULL, lit = full && (m->ram[0x14] & 8);
+		for (int y = 0; y < 8; y++)
+			for (int x = -1; x <= BAR_LEN; x++) {
+				const int X = x0 + x, Y = oy + y;
+				if (X < 0 || X >= M92_SCREEN_W || Y < 0 || Y >= M92_SCREEN_H) continue;
+				uint32_t c;
+				if (y == 7) c = 0x313194;                                  /* the shadow under it */
+				else if (x < 0 || x == BAR_LEN) c = y == 0 || y == 6 ? 0x313194 : 0x9cadff;   /* its ends */
+				else if (y == 0 || y == 6) c = 0x9cadff;
+				else c = x < fill ? (lit ? 0xffffff : gold[y - 1]) : none[y - 1];
+				fb[Y * M92_SCREEN_W + X] = c;
+			}
+	}
+	if (super > PLUS_SUPER_FRAMES - 10)   /* as it begins: the picture goes white for a moment */
+		for (int q = 0; q < M92_SCREEN_W * M92_SCREEN_H; q++) {
+			const uint32_t c = fb[q];
+			fb[q] = (((c >> 16) & 0xff) + 0xff) / 2 << 16 | (((c >> 8) & 0xff) + 0xff) / 2 << 8 | ((c & 0xff) + 0xff) / 2;
+		}
+	if (super && (super > 40 || (super & 4))) {
+		const char *t = "SUPER DESPERATION";
+		overlay_text(fb, M92_SCREEN_W, M92_SCREEN_H, cx - 3 * (int)strlen(t), cy, t, 0xffffff);
+	}
+}
+static int video_follow;             /* --video-follow: the recording is a closer view (266x160) that keeps player 1 in its middle */
+#define FOLLOW_W 266
+#define FOLLOW_H 160
+#define FOLLOW_Y 46
+static const char *game_video;       /* --video FILE.mkv: the picture (and FILE.mkv.wav: the sound) of a headless run, or of a demo's recorded part */
 static const char *headless_play;    /* --play-replay NAME */
 
 /* the menus' music: the remix of the stage 1 boss tune (theme.c makes it from
@@ -771,6 +962,20 @@ static void log_sound(M92 *m, uint8_t command)
 }
 
 static int debug_layers = -1;
+/* --watch LO-HI[r] [--watch-from FRAME]: every write (r: and read) of work RAM there: the frame, where
+ * the program was (exact only with --interp), the address, the byte before and after */
+static uint32_t watch_lo, watch_hi;
+static bool watch_reads;
+static int watch_from, watch_frame;
+static void on_watch(M92 *m, uint32_t addr, int write, uint8_t before, uint8_t now)
+{
+	if (watch_frame < watch_from) return;
+	printf("%c %d %05x %05x %02x %02x\n", write ? 'W' : 'R', watch_frame, (unsigned)((m->main.own_sregs[1] << 4) + m->main.prev_ip) & 0xfffff, (unsigned)addr, before, now);
+}
+/* --poke ADDR=VAL[@FRAME]: a byte put into work RAM before every frame, or before that one */
+typedef struct { uint32_t addr; uint8_t val; int frame; } Poke;
+static Poke pokes[64];
+static int npokes;
 static int sprites_frame = -1;            /* --sprites FRAME DIR: every sprite on screen then, as images */
 static const char *sprites_dir;
 
@@ -811,6 +1016,9 @@ static void dump_sprites(App *a)
 static int run_headless(App *a, int frames, const char *dump)
 {
 	if (debug_layers >= 0) a->m->layer_mask = (uint32_t)debug_layers;
+	if (watch_hi) m92_watch(a->m, watch_lo, watch_hi, watch_reads, on_watch);
+	a->m->no_tunes = headless_no_music != 0;
+	if (a->sess.plus.on || a->sess.training) { plus_install(a->m, a->roms.maincpu, &a->sess.plus); m92_reset(a->m); }
 	hiscore_init(a);
 	if (headless_play) {
 		if (!replay_play(a, headless_play)) { fprintf(stderr, "cannot play %s\n", headless_play); return 1; }
@@ -821,18 +1029,41 @@ static int run_headless(App *a, int frames, const char *dump)
 	FILE *wav = wav_path ? fopen(wav_path, "wb") : NULL;
 	uint32_t wav_samples = 0;
 	if (wav) wav_header(wav, 0);
+	FILE *vid = NULL, *vwav = NULL;
+	uint32_t vwav_samples = 0;
+	if (game_video) {
+		char cmd[2400], wp[1200];
+		snprintf(cmd, sizeof(cmd), "ffmpeg -hide_banner -loglevel error -y -f rawvideo -pix_fmt bgra -s %dx%d -r 60 -i - "
+			"-c:v libx264 -preset veryfast -qp 0 -pix_fmt yuv444p \"%s\"", video_follow ? FOLLOW_W : M92_SCREEN_W, video_follow ? FOLLOW_H : M92_SCREEN_H, game_video);
+		vid = _popen(cmd, "wb");
+		snprintf(wp, sizeof(wp), "%s.wav", game_video);
+		vwav = fopen(wp, "wb");
+		if (vwav) wav_header(vwav, 0);
+	}
+	if (demo_path && !demo_load(demo_path)) { fprintf(stderr, "cannot read %s\n", demo_path); return 1; }
 	for (int i = 0; i < frames; i++) {
+		if (demo_path && demo_done()) break;
 		if (headless_play) { /* inputs from the replay */ }
+		else if (demo_path) demo_frame(a, i + 1);
 		else if (script) script_apply(a, i + 1);
 		else input_apply(a);
 		replay_frame(a);
-		m92_run_frame(a->m);
+		watch_frame = i + 1;
+		for (int k = 0; k < npokes; k++)
+			if (pokes[k].frame < 0 || pokes[k].frame == i + 1) a->m->ram[pokes[k].addr & 0xffff] = pokes[k].val;
+		app_game_frame(a);
 		hiscore_update(a, false);
 		if (i + 1 == sprites_frame) dump_sprites(a);
 		for (int k = 0; k < ndump; k++)
 			if (dump_list[k] == i + 1) {
 				char path[1100];
 				snprintf(path, sizeof(path), "%s/hook_%d.ppm", dump_dir, i + 1);
+				if (getenv("HOOK_DEBUG_SHOW")) {   /* debug: with the training overlay (its flags, as a number) */
+					static uint32_t shown[M92_SCREEN_W * M92_SCREEN_H];
+					memcpy(shown, a->m->frame_rgb, sizeof(shown));
+					game_draw_overlay(a->m, shown, atoi(getenv("HOOK_DEBUG_SHOW")));
+					write_ppm(path, shown, M92_SCREEN_W, M92_SCREEN_H);
+				} else
 				write_ppm(path, a->m->frame_rgb, M92_SCREEN_W, M92_SCREEN_H);
 				if (getenv("HOOK_PF_DUMP")) {   /* debug: the three playfields, whole */
 					static uint32_t pf[1024 * 512];
@@ -845,19 +1076,57 @@ static int run_headless(App *a, int frames, const char *dump)
 				snprintf(path, sizeof(path), "%s/ram_%d.bin", dump_dir, i + 1);
 				FILE *rf = fopen(path, "wb");
 				if (rf) { fwrite(a->m->ram, 1, sizeof(a->m->ram), rf); fclose(rf); }
+				snprintf(path, sizeof(path), "%s/pal_%d.bin", dump_dir, i + 1);   /* the palette (0x2000 words, xBGR 555) */
+				rf = fopen(path, "wb");
+				if (rf) { fwrite(a->m->palette, 2, 0x2000, rf); fclose(rf); }
 			}
+		/* the closer view's left edge: after player 1 (its object's place across the screen, less the 96 the sprites are drawn at), gently */
+		static float follow_x = -1;
+		if (video_follow) {
+			float want = (float)((int16_t)(a->m->ram[0x8522] | (a->m->ram[0x8523] << 8)) - 96) - FOLLOW_W / 2.0f;
+			if (want < 0) want = 0;
+			if (want > M92_SCREEN_W - FOLLOW_W) want = (float)(M92_SCREEN_W - FOLLOW_W);
+			follow_x = follow_x < 0 ? want : follow_x + (want - follow_x) * 0.12f;
+		}
+		const bool rec = vid && (!demo_path || demo_recording());
+		if (rec) {
+			/* the picture as a player would have it: with what Plus and the display options draw over it */
+			static uint32_t shown[M92_SCREEN_W * M92_SCREEN_H];
+			memcpy(shown, a->m->frame_rgb, sizeof(shown));
+			if (getenv("HOOK_DEBUG_SHOW")) game_draw_overlay(a->m, shown, atoi(getenv("HOOK_DEBUG_SHOW")));
+			int rn = 0, left = a->sess.plus.on ? plus_rally(a->m, &rn) : 0;
+			if (left && (left > 40 || (left & 4))) {
+				char t[32];
+				snprintf(t, sizeof(t), "TEAM RALLY X%d", rn);
+				if (video_follow) overlay_text(shown, M92_SCREEN_W, M92_SCREEN_H, (int)follow_x + (FOLLOW_W - 6 * (int)strlen(t)) / 2, FOLLOW_Y + 6, t, 0xffe040);
+				else overlay_text(shown, M92_SCREEN_W, M92_SCREEN_H, (M92_SCREEN_W - 6 * (int)strlen(t)) / 2, 40, t, 0xffe040);
+			}
+			if (video_follow) plus_marks(a, shown, (int)follow_x + 6, FOLLOW_Y + 150, 70, (int)follow_x + FOLLOW_W / 2, FOLLOW_Y + 18);
+			else plus_marks(a, shown, 25, 25, 80, M92_SCREEN_W / 2, 52);
+			for (int q = 0; q < M92_SCREEN_W * M92_SCREEN_H; q++) shown[q] |= 0xff000000u;
+			if (video_follow) {
+				const int fx = (int)(follow_x + 0.5f);
+				for (int y = 0; y < FOLLOW_H; y++) fwrite(&shown[(FOLLOW_Y + y) * M92_SCREEN_W + fx], 4, FOLLOW_W, vid);
+			} else
+			fwrite(shown, 4, M92_SCREEN_W * M92_SCREEN_H, vid);
+			demo_recorded();
+		}
 		float tmp[4096];
 		size_t n;
 		while ((n = m92_sound_take(a->snd, tmp, 4096)) > 0) {
-			if (!wav) continue;
+			if (!wav && !(rec && vwav)) continue;
 			for (size_t k = 0; k < n; k++) {
 				float v = tmp[k] * 32767.0f;
 				int16_t s16 = (int16_t)(v > 32767 ? 32767 : (v < -32768 ? -32768 : v));
-				fwrite(&s16, 2, 1, wav);
+				if (wav) fwrite(&s16, 2, 1, wav);
+				if (rec && vwav) fwrite(&s16, 2, 1, vwav);
 			}
-			wav_samples += (uint32_t)n;
+			if (wav) wav_samples += (uint32_t)n;
+			if (rec && vwav) vwav_samples += (uint32_t)n;
 		}
 	}
+	if (vid) _pclose(vid);
+	if (vwav) { fseek(vwav, 0, SEEK_SET); wav_header(vwav, vwav_samples); fclose(vwav); }
 	if (wav) { fseek(wav, 0, SEEK_SET); wav_header(wav, wav_samples); fclose(wav); }
 	double secs = (double)(SDL_GetPerformanceCounter() - t0) / (double)SDL_GetPerformanceFrequency();
 	printf("%d frames in %.2f s (%.0f fps); main: %llu cycles, %llu interpreted; sound: %llu cycles, %llu interpreted\n",
@@ -910,6 +1179,10 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--wav") && i + 1 < argc) wav_path = argv[++i];
 		else if (!strcmp(argv[i], "--inputs") && i + 1 < argc) load_script(argv[++i]);
 		else if (!strcmp(argv[i], "--record")) headless_record = 1;
+		else if (!strcmp(argv[i], "--demo") && i + 1 < argc) demo_path = argv[++i];
+		else if (!strcmp(argv[i], "--video") && i + 1 < argc) game_video = argv[++i];
+		else if (!strcmp(argv[i], "--video-follow")) video_follow = 1;
+		else if (!strcmp(argv[i], "--no-music")) headless_no_music = 1;   /* the game's effects without its tunes (for a recording with other music) */
 		else if (!strcmp(argv[i], "--jukebox-wav") && i + 1 < argc) {
 			juke_path = argv[++i];
 			if (i + 1 < argc && argv[i + 1][0] != '-') juke_secs = atoi(argv[++i]);
@@ -929,6 +1202,30 @@ int main(int argc, char **argv)
 			if (i + 1 < argc && argv[i + 1][0] != '-') juke_secs = atoi(argv[++i]);
 			if (i + 1 < argc && argv[i + 1][0] != '-') juke_cmd = (int)strtol(argv[++i], NULL, 16);
 		}
+		else if (!strcmp(argv[i], "--watch") && i + 1 < argc) {
+			unsigned lo = 0, hi = 0;
+			const char *spec = argv[++i];
+			if (sscanf(spec, "%x-%x", &lo, &hi) < 2) hi = lo;
+			watch_lo = lo; watch_hi = hi; watch_reads = strchr(spec, 'r') != NULL;
+		}
+		else if (!strcmp(argv[i], "--watch-from") && i + 1 < argc) watch_from = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--poke") && i + 1 < argc && npokes < 64) {
+			unsigned ad = 0, v = 0;
+			int fr = -1;
+			if (sscanf(argv[++i], "%x=%x@%d", &ad, &v, &fr) >= 2) { pokes[npokes].addr = ad; pokes[npokes].val = (uint8_t)v; pokes[npokes].frame = fr; npokes++; }
+		}
+		else if (!strcmp(argv[i], "--plus") && i + 1 < argc) {
+			/* the Plus rules for a headless run: "turbo,health,damage,haste,power,moves,team,rush" (numbers) */
+			int v[8] = { 0 };
+			sscanf(argv[++i], "%d,%d,%d,%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]);
+			PlusRules *r = &a->sess.plus;
+			memset(r, 0, sizeof(*r));
+			r->on = 1; r->turbo = (uint8_t)v[0]; r->enemy_health = (uint8_t)v[1]; r->enemy_damage = (uint8_t)v[2]; r->enemy_haste = (uint8_t)v[3];
+			r->player_power = (uint8_t)v[4]; r->moves = (uint8_t)v[5]; r->team = (uint8_t)v[6]; r->boss_rush = (uint8_t)v[7];
+			plus_clamp(r);
+		}
+		else if (!strcmp(argv[i], "--train")) { a->sess.training = true; a->cfg.train_health = a->cfg.train_lives = a->cfg.train_time = 1; }
+		else if (!strcmp(argv[i], "--real-health")) a->cfg.train_health = 0;   /* (after --train: health is lost as in a game) */
 		else if (!strcmp(argv[i], "--log-sound")) m92_sound_log = log_sound;   /* each command to the sound board */
 		else if (!strcmp(argv[i], "--dsw") && i + 1 < argc) a->cfg.dsw = (int)strtol(argv[++i], NULL, 16) & 0xffff;   /* this run only */
 		else if (!strcmp(argv[i], "--play-replay") && i + 1 < argc) headless_play = argv[++i];
@@ -1055,6 +1352,9 @@ int main(int argc, char **argv)
 			}
 		} else if (a->mode == MODE_NETGAME) {
 			bool shown = np_tick(a->np, a->menu_open ? 0 : input_player_bits(a, 0));
+			/* turbo: now and then a second frame of the game to this one of the display */
+			if (a->np->phase == NP_PLAYING && plus_frames(&a->sess.plus, a->tick++) > 1)
+				shown |= np_tick(a->np, a->menu_open ? 0 : input_player_bits(a, 0));
 			if (a->np->phase == NP_ENDED) {
 				char why[300];
 				snprintf(why, sizeof(why), "THE ONLINE GAME ENDED: %s", a->np->end_reason);
@@ -1069,15 +1369,15 @@ int main(int argc, char **argv)
 			if (a->rewinding) {
 				if (rewind_pop(a)) { runs = 1; replay_trim((uint32_t)a->m->frame_number); }
 			} else if ((!a->paused && !a->menu_open) || a->step_frame) {
-				runs = a->fast_forward ? 6 : 1;
+				runs = a->fast_forward ? 6 : a->step_frame ? 1 : plus_frames(&a->sess.plus, a->tick++);
 			}
 			a->step_frame = false;
 			for (int i = 0; i < runs; i++) {
 				if (!replay_playing()) input_apply(a);
 				replay_frame(a);   /* after a rewind the recording was trimmed to this frame */
-				m92_run_frame(a->m);
+				app_game_frame(a);
 				if (!a->rewinding) {
-					hiscore_update(a, !replay_playing());
+					hiscore_update(a, !replay_playing() && !a->sess.training);
 					rewind_push(a);
 				}
 				a->frames_run++;

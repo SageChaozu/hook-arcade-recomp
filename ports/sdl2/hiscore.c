@@ -20,7 +20,8 @@ static uint8_t saved[HI_LEN];
 static bool have_saved, restored;
 static uint8_t last_written[HI_LEN];
 
-static void hi_path(App *a, char *out, size_t n) { snprintf(out, n, "%shook.hi", a->base_dir); }
+/* the arcade game's tables, and (their scores are not to be compared) those of Plus games */
+static void hi_path(App *a, char *out, size_t n) { snprintf(out, n, "%s%s", a->base_dir, a->sess.plus.on ? "hook_plus.hi" : "hook.hi"); }
 
 void hiscore_init(App *a)
 {
@@ -74,7 +75,18 @@ void hiscore_update(App *a, bool allow_save)
 	}
 }
 
-/* the best score in the tables (for the statistics) */
+/* for the scores page: the tables kept for the arcade game or for Plus, or the game's own first ones */
+void hiscore_read(App *a, bool plus, uint8_t out[HI_LEN])
+{
+	char path[1100];
+	snprintf(path, sizeof(path), "%s%s", a->base_dir, plus ? "hook_plus.hi" : "hook.hi");
+	FILE *f = fopen(path, "rb");
+	bool ok = f && fread(out, 1, HI_LEN, f) == HI_LEN;
+	if (f) fclose(f);
+	if (!ok) memcpy(out, &a->roms.maincpu[HI_ROM], HI_LEN);
+}
+
+/* an entry's score (its digits are kept lowest first) */
 uint32_t hiscore_entry_score(const uint8_t *e)
 {
 	uint32_t v = 0;

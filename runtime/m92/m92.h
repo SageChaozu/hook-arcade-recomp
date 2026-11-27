@@ -50,7 +50,9 @@ typedef struct M92Latch {
 /* inputs, active low as on the board */
 typedef struct M92Inputs {
 	uint16_t p1_p2;     /* port 0x00 */
-	uint16_t coins;     /* port 0x02 low byte (bit 7 = DMA busy, supplied by the board) */
+	uint16_t coins;     /* port 0x02 low byte (bit 7 = DMA busy, supplied by the board); bits 12-15: a third button for
+	                     * each player, 1 = pressed (not the arcade's: they pull down bits 4-7 of port 0x03, which the
+	                     * game reads and ignores, for the frontend's Plus rules to find at E00F5) */
 	uint16_t dsw;       /* port 0x04 */
 	uint16_t dsw3;      /* port 0x03 (high byte of 0x02) */
 	uint16_t p3_p4;     /* port 0x06 */
@@ -86,6 +88,7 @@ typedef struct M92 {
 	Pic8259 pic;
 	M92Latch soundlatch, soundlatch2;
 	uint8_t sound_reset;            /* 1: the sound CPU is held in reset */
+	uint8_t mod[0x200];             /* not the board's: what the frontend's changed rules remember between frames (saved with the rest) */
 
 	/* scheduling */
 	int64_t frame_time;             /* scheduler base time within the frame */
@@ -113,11 +116,15 @@ typedef struct M92 {
 	bool frame_ready;
 	uint32_t layer_mask;            /* debug: bit 0-2 playfields, bit 3 sprites */
 	bool main_held;                 /* the jukebox: the main CPU stands still, the sound board plays */
+	bool no_tunes;                  /* recordings: the game's commands to play a tune (1-0x1F) never reach the sound board: effects only */
 } M92;
 
 /* the board */
 void m92_init(M92 *m, const uint8_t *maincpu, const uint8_t *gfx1, const uint8_t *gfx2);
 void m92_reset(M92 *m);
+/* the program ROM the main CPU reads from now on (1 MB, laid out as the original): changed tables and scripts.
+ * The translated code is not changed by it; only what the program reads */
+void m92_set_program(M92 *m, const uint8_t *rom);
 void m92_run_frame(M92 *m);
 /* the jukebox: after m92_reset, hold the main CPU and give the sound board
  * commands as the game would (a tune or a sound by its number) */
@@ -135,7 +142,17 @@ void m92_sprite_image(M92 *m, unsigned code, int numcols, int numrows, int flipx
 void m92_render_lines(M92 *m, int y0, int y1);   /* bitmap rows [y0, y1) */
 void m92_finish_frame(M92 *m);
 void m92_palette_write(M92 *m, unsigned offset, uint16_t data, uint16_t mask);
+/* a sprite tile as decoded (256 pens, a byte each); and one put in its place: only the decoded copy
+ * changes, until m92_video_invalidate_gfx() (for pictures made at run time in tiles the game leaves empty) */
+const uint8_t *m92_sprite_tile(M92 *m, unsigned code);
+void m92_sprite_tile_put(M92 *m, unsigned code, const uint8_t *pens);
 int m92_playfield_image(M92 *m, int layer, uint32_t *out);   /* out: 1024x512 at most; returns the width (512 or 1024) */
+
+/* debugging: tell of every write (and, with reads, read) of work RAM in
+ * [lo, hi] (E0000-EFFFF); the program counter is exact only with the
+ * interpreter (the translated code keeps it at block ends). NULL: no more */
+typedef void (*M92WatchFn)(M92 *m, uint32_t addr, int write, uint8_t before, uint8_t now);
+void m92_watch(M92 *m, uint32_t lo, uint32_t hi, bool reads, M92WatchFn fn);
 
 /* internals shared with the sound side */
 void m92_pic_set_irq(M92 *m, int irq, int state);
