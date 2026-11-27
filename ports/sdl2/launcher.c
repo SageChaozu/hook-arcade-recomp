@@ -20,6 +20,10 @@
 enum { L_MAIN, L_SETTINGS, L_ONLINE, L_HOST, L_JOIN_CODE, L_JOIN, L_ENDED, L_NEED_ROM };
 static uint32_t auto_browse_at;   /* first run without a ROM set: open the file browser by itself */
 static int lpage, lsel;
+/* the logo, where it was last drawn (for the secret: three clicks on it) */
+static int logo_x0, logo_y0, logo_x1, logo_y1;
+static Uint32 logo_click_at;
+static int logo_clicks;
 static char lmsg[256];
 static uint32_t lmsg_until;
 static bool editing;            /* typing into a text field */
@@ -291,6 +295,21 @@ static void move_sel(App *a, int d)
 
 bool launcher_event(App *a, const SDL_Event *e)
 {
+	/* the chicken dance: Esc (or B, Back, the right button) goes back; the rest waits */
+	if (dance_active()) {
+		bool quit = (e->type == SDL_KEYDOWN && !e->key.repeat && (e->key.keysym.sym == SDLK_ESCAPE || e->key.keysym.sym == SDLK_BACKSPACE || e->key.keysym.sym == SDLK_x)) ||
+			(e->type == SDL_CONTROLLERBUTTONDOWN && (e->cbutton.button == SDL_CONTROLLER_BUTTON_B || e->cbutton.button == SDL_CONTROLLER_BUTTON_BACK)) ||
+			(e->type == SDL_MOUSEBUTTONDOWN && e->button.button == SDL_BUTTON_RIGHT);
+		if (quit) { dance_stop(SDL_GetTicks() / 1000.0); sfx_back(); return true; }
+		if (e->type == SDL_KEYDOWN && (e->key.keysym.sym == SDLK_F11 || e->key.keysym.sym == SDLK_F12 || e->key.keysym.sym == SDLK_F4)) return false;
+		return true;
+	}
+	if (dance_showing()) return true;   /* on its way out */
+	/* the intro: a key, a button or a click skips it */
+	if (intro_running()) {
+		if (e->type == SDL_KEYDOWN || e->type == SDL_CONTROLLERBUTTONDOWN || e->type == SDL_MOUSEBUTTONDOWN) intro_skip();
+		return e->type != SDL_KEYDOWN || (e->key.keysym.sym != SDLK_F11 && e->key.keysym.sym != SDLK_F12 && e->key.keysym.sym != SDLK_F4);
+	}
 	if (editing) {
 		if (e->type == SDL_TEXTINPUT) {
 			size_t l = strlen(edit_buf);
@@ -355,6 +374,14 @@ bool launcher_event(App *a, const SDL_Event *e)
 		int x = e->button.x * UI_W / M92_SCREEN_W, y = e->button.y * UI_H / M92_SCREEN_H;
 		if (e->button.button == SDL_BUTTON_RIGHT) { back(a); return true; }
 		if (e->button.button != SDL_BUTTON_LEFT) return true;
+		/* the logo, three times quickly: the secret */
+		if (lpage == L_MAIN && logo_x1 > logo_x0 && x >= logo_x0 && x < logo_x1 && y >= logo_y0 && y < logo_y1 && dance_available()) {
+			Uint32 now = SDL_GetTicks();
+			logo_clicks = now - logo_click_at < 600 ? logo_clicks + 1 : 1;
+			logo_click_at = now;
+			if (logo_clicks >= 3) { logo_clicks = 0; dance_start(now / 1000.0); }
+			return true;
+		}
 		int i = ui_hit(x, y);
 		if (i >= 0 && i < items_on(a)) { lsel = i; activate(a, ui_hit_side(x, i)); }
 		return true;
@@ -470,7 +497,22 @@ static const char *settings_help[] = {
 	"Back to the main menu.",
 };
 
+static void draw_page(App *a, UiCanvas *c, double t);
+static void draw_page_cb(void *ctx, UiCanvas *c, double t) { draw_page((App *)ctx, c, t); }
+
 void launcher_draw(App *a, UiCanvas *c, double t)
+{
+	static bool debug_dance;   /* HOOK_DEBUG_DANCE: straight into it, once the pictures are there (to look at it without a person) */
+	if (!debug_dance && lpage == L_MAIN && SDL_getenv("HOOK_DEBUG_DANCE") && dance_available()) { debug_dance = true; dance_start(t); }
+	if (dance_showing()) {
+		dance_draw(c, t, audio_queued_ms(a) / 1000.0, draw_page_cb, a);
+		return;
+	}
+	if (lpage == L_MAIN && intro_draw(c, t, draw_page_cb, a)) return;   /* the title's arrival */
+	draw_page(a, c, t);
+}
+
+static void draw_page(App *a, UiCanvas *c, double t)
 {
 	Netplay *n = a->np;
 	UiItem it[UI_MAX_ITEMS];
@@ -486,9 +528,9 @@ void launcher_draw(App *a, UiCanvas *c, double t)
 	case L_MAIN:
 		if (art) {
 			/* Captain Hook's own hook, rising from the corner */
-			if (art->hook.px) {
-				float hs = 2.0f, bob = 6.0f * sinf((float)t * 1.1f);
-				ui_blit_scaled(c, &art->hook, UI_W - art->hook.w * hs + 40, UI_H - art->hook.h * hs + 60 + bob, hs, 255, false);
+			if (art->hook.px && !intro_running()) {
+				/* facing into the screen (the intro brings it here) */
+				intro_hook_draw(c, &art->hook, t);
 			}
 			/* the game's logo, as big as fits above the menu */
 			float ls = 250.0f / art->logo.h;
@@ -497,8 +539,10 @@ void launcher_draw(App *a, UiCanvas *c, double t)
 			float lx = UI_W / 2 - art->logo.w * ls / 2;
 			if (art->logo_shadow.px) ui_blit_scaled(c, &art->logo_shadow, lx - 8 * ls + 6, 12 - 8 * ls + 10, ls, 255, true);
 			ui_blit_scaled(c, &art->logo, lx, 12, ls, 255, ls != 2.0f);
+			logo_x0 = (int)lx; logo_y0 = 12; logo_x1 = (int)(lx + art->logo.w * ls); logo_y1 = (int)(12 + art->logo.h * ls);
 		} else {
 			ui_logo(c, UI_W / 2, 10, 250, t);
+			logo_x0 = logo_x1 = 0;
 		}
 		ui_text_ex(c, FONT_FANCY, 34, UI_W / 2 - ui_text_width(FONT_FANCY, 34, "Recompiled for PC   -   Irem, 1992") / 2, 280,
 			"Recompiled for PC   -   Irem, 1992", UI_CREAM, UI_RGBA(230, 210, 170, 255), UI_RGBA(10, 6, 20, 200), 2, 0);
@@ -617,7 +661,7 @@ void launcher_draw(App *a, UiCanvas *c, double t)
 		prompts = "A:Enter:Join|X:Ctrl+V:Paste|B:Esc:Back";
 		ui_hits_clear();
 	}
-	if (!editing) ui_chickens(c, t);
+	if (!editing && !intro_running()) ui_chickens(c, t);   /* (after the intro: the first one past the logo) */
 	ui_prompts(c, prompts);
 	if (lmsg[0] && SDL_GetTicks() < lmsg_until) ui_toast(c, lmsg, UI_RGBA(255, 226, 140, 255));
 }

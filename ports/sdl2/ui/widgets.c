@@ -285,6 +285,25 @@ void ui_prompts(UiCanvas *c, const char *spec)
 	for (int i = 0; i < n; i++) x += prompt_one(c, x, y, part[i][0], part[i][1], part[i][2], true) + gap;
 }
 
+void ui_prompts_right(UiCanvas *c, const char *spec, int alpha)
+{
+	char buf[128];
+	snprintf(buf, sizeof(buf), "%s", spec);
+	char *c1 = strchr(buf, ':'), *c2 = c1 ? strchr(c1 + 1, ':') : NULL;
+	if (!c1 || !c2 || alpha <= 0) return;
+	*c1 = 0; *c2 = 0;
+	/* drawn apart, then laid on with its alpha */
+	static uint32_t px[520 * 64];
+	UiCanvas tmp = { px, 520, 64 };
+	memset(px, 0, sizeof(px));
+	int w = prompt_one(&tmp, 0, 0, buf, c1 + 1, c2 + 1, false) + 36;
+	if (w > tmp.w) w = tmp.w;
+	ui_round_rect(&tmp, 0, 0, w, 56, 14, UI_RGBA(6, 4, 16, 190), UI_RGBA(6, 4, 16, 190), UI_RGBA(255, 210, 120, 120), 2);
+	prompt_one(&tmp, 18, 8, buf, c1 + 1, c2 + 1, true);
+	UiCanvas part = tmp;
+	ui_blit_scaled(c, &part, (float)(UI_W - w - 24), (float)(UI_H - 56 - 24), 1.0f, alpha, false);
+}
+
 void ui_toast(UiCanvas *c, const char *text, uint32_t argb)
 {
 	float size = 32;

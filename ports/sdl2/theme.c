@@ -874,6 +874,7 @@ void chicken_sounds_update(App *a)
 	static uint32_t rom;
 	static const struct { uint32_t start, end; int rate; } s[CHICK_SOUNDS] = {
 		{ 0x07c30, 0x080a0, 204 }, { 0x06f90, 0x07c30, 184 }, { 0x11100, 0x13790, 131 },
+		{ 0x014c0, 0x05ef0, 212 }, { 0x00010, 0x014c0, 167 }, { 0x06c80, 0x06f90, 168 },   /* crash, timpani on G, kick */
 	};
 	if (!a->have_rom || !a->roms.samples || rom == a->roms.info.id) return;
 	rom = a->roms.info.id;

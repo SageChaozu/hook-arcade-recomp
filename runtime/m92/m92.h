@@ -135,6 +135,7 @@ void m92_sprite_image(M92 *m, unsigned code, int numcols, int numrows, int flipx
 void m92_render_lines(M92 *m, int y0, int y1);   /* bitmap rows [y0, y1) */
 void m92_finish_frame(M92 *m);
 void m92_palette_write(M92 *m, unsigned offset, uint16_t data, uint16_t mask);
+int m92_playfield_image(M92 *m, int layer, uint32_t *out);   /* out: 1024x512 at most; returns the width (512 or 1024) */
 
 /* internals shared with the sound side */
 void m92_pic_set_irq(M92 *m, int irq, int state);

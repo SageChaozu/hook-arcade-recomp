@@ -108,6 +108,12 @@ static int current_song;
 static int16_t *pcm;
 static int pcm_n, pcm_loop;
 static int pcm_pos;
+/* the chicken dance: the piece from its start to where it goes round, then
+ * DANCE_PAUSE seconds of its ending, and again */
+static bool dance_on;
+static int dance_tail;     /* samples into the pause (0: still in the piece) */
+#define DANCE_PAUSE 2.75
+static bool play_sample(int id, float pitch, float vol, int delay);
 static float gain, gain_target;
 static bool playing;
 static uint32_t noise = 0x1234567u;
@@ -413,6 +419,7 @@ bool music_has_remix(void) { return pcm != NULL; }
 
 void music_use_remix(bool on)
 {
+	if (dance_on) return;   /* the dance has the music */
 	int want = on && pcm ? 1 : 0;
 	if (want == (pending_song >= 0 ? pending_song : current_song)) return;
 	pending_song = want;
@@ -423,6 +430,13 @@ void music_use_remix(bool on)
 		pcm_pos = 0;
 		restart_song();
 	}
+}
+
+/* how far into the title theme the music is (seconds), while it plays; else -1 */
+double music_remix_time(void)
+{
+	if (dance_on || current_song != 1 || pending_song >= 0 || !pcm || !playing) return -1;
+	return (double)pcm_pos / rate;
 }
 
 bool music_is_remix(void) { return (pending_song >= 0 ? pending_song : current_song) == 1; }
@@ -459,6 +473,32 @@ void music_init(const char *base_dir, int device_rate)
 }
 
 /* straight in at full volume, from the start (for recording the title screen) */
+void music_dance(bool on)
+{
+	if (on == dance_on) return;
+	if (on) {
+		if (!pcm) return;
+		dance_on = true;
+		dance_tail = 0;
+		pcm_pos = 0;
+		pending_song = -1;
+		current_song = 1;
+		restart_song();
+		gain = gain_target;   /* straight in: the crow is the first thing in it */
+	} else {
+		dance_on = false;
+		if (dance_tail) { dance_tail = 0; pcm_pos = pcm_loop; }
+	}
+}
+
+double music_dance_time(void)
+{
+	if (!dance_on) return -1;
+	return (dance_tail ? (double)pcm_loop + dance_tail : (double)pcm_pos) / rate;
+}
+
+double music_dance_length(void) { return pcm ? (double)pcm_loop / rate + DANCE_PAUSE : 0; }
+
 void music_start_now(void)
 {
 	restart_song();
@@ -529,7 +569,24 @@ void music_mix(float *mono, int frames, float music_volume, float sfx_volume)
 			pcm_pos = 0;
 			restart_song();
 		}
-		if (gain > 0.0f && current_song == 1 && pcm && !ogg) {
+		if (dance_on) {
+			/* the dance: on even with the music turned down, so it keeps time */
+			float s = 0;
+			if (!dance_tail && pcm_pos < pcm_loop) s = pcm[pcm_pos++] * (0.85f / 32768.0f);
+			else {
+				if (!dance_tail) {
+					/* the end of it: a crash, the timpani on G, a kick and the crow, as the
+					 * game's chips would play them, under the music's volume */
+					float v = sfx_volume > 0.001f ? music_volume / sfx_volume : 0.0f;   /* (the sounds are mixed at sfx_volume) */
+					play_sample(CHICK_CRASH, 1.0f, 0.105f * v, 0);
+					play_sample(CHICK_TIMPANI, 1.0f, 0.10f * v, 0);
+					play_sample(CHICK_KICK, 1.0f, 0.13f * v, 0);
+					play_sample(CHICK_CROW, 1.0f, 0.10f * v * 1.0f, (int)(0.05 * rate));
+				}
+				if (++dance_tail >= (int)(DANCE_PAUSE * rate)) { dance_tail = 0; pcm_pos = 0; }
+			}
+			out += s * gain * gain * music_volume;
+		} else if (gain > 0.0f && current_song == 1 && pcm && !ogg) {
 			/* the remix, as rendered */
 			out += pcm[pcm_pos] * (0.85f / 32768.0f) * gain * gain * music_volume;
 			if (++pcm_pos >= pcm_n) pcm_pos = pcm_loop;

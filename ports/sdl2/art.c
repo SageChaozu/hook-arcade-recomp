@@ -2,10 +2,12 @@
  * art.c - the title screen's pictures, taken from the user's own ROM set: the
  * board plays its attract mode with nobody watching, and at chosen frames
  * the video draws only some of its layers: the game's logo without its text,
- * Captain Hook's hook as it slashes the logo, the stages' backgrounds without
- * the score bar or anyone in them, and the Lost Boys' portraits from the
- * character select. Like the menu's music, none of it is in this program;
- * it is made from the ROM set at run time and kept in art_cache.bin.
+ * Captain Hook's hook as it slashes the logo (the whole of its picture, lace
+ * cuff and all, from the playfield it is drawn on), the stages' backgrounds
+ * without the score bar or anyone in them, and the Lost Boys' portraits from
+ * the character select. Then a game is begun, as far as its map of Neverland.
+ * Like the menu's music, none of it is in this program; it is made from the
+ * ROM set at run time and kept in art_cache.bin.
  */
 #include "app.h"
 #include "art.h"
@@ -20,7 +22,7 @@ typedef struct { int frame; uint32_t layers; int kind; int index; int crop_y1; }
 enum { K_BG, K_LOGO, K_HOOK, K_PORTRAIT };
 static const Shot shots[] = {
 	{ 2700, 0xe, K_LOGO, 0, 240 },        /* the logo: playfields 2-3 and the sprites, not the text */
-	{ 3300, 0x1, K_HOOK, 0, 240 },        /* the hook, alone on the top playfield */
+	{ 3260, 0xf, K_HOOK, 0, 240 },        /* the hook: the top playfield, all of it (the screen shows a part) */
 	{ 3600, 0x2, K_PORTRAIT, 0, 120 },    /* Peter Pan */
 	{ 3900, 0x2, K_PORTRAIT, 1, 120 },    /* Rufio */
 	{ 4200, 0x2, K_PORTRAIT, 2, 120 },    /* Ace */
@@ -33,6 +35,9 @@ static const Shot shots[] = {
 };
 #define NSHOTS ((int)(sizeof(shots) / sizeof(shots[0])))
 #define LAST_FRAME 10500
+/* then, from a reset: a coin at 600, start at 640, the button from 720 (Peter
+ * Pan is chosen), and at 900 the map of Neverland the game opens on */
+#define MAP_FRAME 900
 
 static UiArt art;
 static int frame = -1, next_shot;
@@ -46,9 +51,12 @@ static void free_art(void)
 	for (int i = 0; i < ART_BGS; i++) free_img(&art.bg[i]);
 	free_img(&art.logo);
 	free_img(&art.hook);
+	free_img(&art.map);
 	free_img(&art.logo_shadow);
 	for (int i = 0; i < ART_PORTRAITS; i++) free_img(&art.portrait[i]);
 	for (int i = 0; i < ART_CHICKENS; i++) free_img(&art.chicken[i]);
+	for (int i = 0; i < ART_POSES; i++) free_img(&art.pose[i]);
+	for (int i = 0; i < ART_BUTCHERS; i++) free_img(&art.butcher[i]);
 	ready = false;
 }
 
@@ -58,6 +66,26 @@ static void take(M92 *m, const Shot *s)
 	UiCanvas *dst = s->kind == K_BG ? &art.bg[s->index] : s->kind == K_LOGO ? &art.logo : s->kind == K_HOOK ? &art.hook : &art.portrait[s->index];
 	free_img(dst);
 	const int W = M92_SCREEN_W, H = M92_SCREEN_H;
+	if (s->kind == K_HOOK) {
+		/* its playfield, whole: cropped to what is drawn there */
+		static uint32_t pf[1024 * 512];
+		const int pw = m92_playfield_image(m, 0, pf);
+		int x0 = pw, y0 = 512, x1 = -1, y1 = -1;
+		for (int y = 0; y < 512; y++)
+			for (int x = 0; x < pw; x++)
+				if (pf[y * pw + x] >> 24) {
+					if (x < x0) x0 = x;
+					if (x > x1) x1 = x;
+					if (y < y0) y0 = y;
+					if (y > y1) y1 = y;
+				}
+		if (x1 < 0) return;
+		dst->w = x1 - x0 + 1;
+		dst->h = y1 - y0 + 1;
+		dst->px = (uint32_t *)malloc(sizeof(uint32_t) * (size_t)dst->w * dst->h);
+		for (int y = 0; y < dst->h; y++) memcpy(&dst->px[y * dst->w], &pf[(y0 + y) * pw + x0], sizeof(uint32_t) * (size_t)dst->w);
+		return;
+	}
 	if (s->kind == K_BG) {
 		dst->px = (uint32_t *)malloc(sizeof(uint32_t) * W * H);
 		dst->w = W;
@@ -208,11 +236,79 @@ static void make_chickens(App *a)
 				for (int x = 0; x < 16; x++) c->px[y * 32 + col * 16 + x] = half[y * 16 + x];
 		}
 	}
+	/* all seven pictures, for the chicken dance: three standing, four running */
+	for (int k = 0; k < ART_POSES; k++) {
+		static const unsigned pose_codes[ART_POSES] = { 0x5ba, 0x5be, 0x5c2, 0x5c6, 0x5ca, 0x5ce, 0x5d2 };
+		UiCanvas *c = &art.pose[k];
+		free_img(c);
+		c->w = 32;
+		c->h = 32;
+		c->px = (uint32_t *)calloc(32 * 32, sizeof(uint32_t));
+		for (int col = 0; col < 2; col++) {
+			m92_sprite_image(m, pose_codes[k] + 2u * col, 1, 2, 0, 0x2a, half);
+			for (int y = 0; y < 32; y++)
+				for (int x = 0; x < 16; x++) c->px[y * 32 + col * 16 + x] = half[y * 16 + x];
+		}
+	}
 	for (int k = 0; k < 16; k++) m92_palette_write(m, 0x2a0 + k, saved[k], 0xffff);
 }
 
+/* the Butcher, put together from the pieces of the sprite list that make him
+ * up in the fight (each a column of 16x16 tiles: code, rows, its place, mirrored
+ * or not), in the 16 colours the program keeps for him */
+#define BUTCHER_PALETTE_ROM 0x25bc3
+typedef struct { uint16_t code; uint8_t rows; int16_t x, y; uint8_t flip; } Piece;
+static const Piece butcher_stand[] = {
+	{ 0x07d0, 8, 295, 211, 0 }, { 0x07d8, 8, 279, 211, 0 }, { 0x07cc, 4, 263, 211, 0 }, { 0x07e0, 4, 311, 211, 0 },
+	{ 0x07ca, 2, 311, 275, 0 }, { 0x07e4, 2, 263, 275, 0 }, { 0x07e6, 2, 327, 255, 0 }, { 0x07e8, 4, 343, 255, 0 },
+	{ 0x07ec, 2, 247, 244, 0 }, { 0x0fff, 1, 240, 253, 0 }, { 0x068c, 1, 247, 276, 0 },
+};
+static const Piece butcher_jump[] = {
+	{ 0x12d0, 2, 387, 305, 1 }, { 0x12d4, 4, 371, 273, 1 }, { 0x12d8, 4, 355, 289, 1 }, { 0x12dc, 4, 339, 297, 1 },
+	{ 0x12e0, 4, 307, 297, 1 }, { 0x12d2, 2, 307, 265, 1 }, { 0x12e4, 4, 323, 265, 1 }, { 0x12e8, 2, 339, 265, 1 },
+	{ 0x12ea, 2, 355, 257, 1 }, { 0x12cf, 1, 371, 257, 1 }, { 0x12ec, 1, 387, 289, 1 }, { 0x070b, 1, 387, 210, 1 },
+	{ 0x070c, 1, 371, 210, 1 }, { 0x070d, 1, 355, 210, 1 }, { 0x070e, 1, 339, 210, 1 }, { 0x070f, 1, 323, 210, 1 },
+	{ 0x0710, 1, 307, 210, 1 },
+};
+
+static void make_butcher(App *a, UiCanvas *c, const Piece *p, int n)
+{
+	M92 *m = a->m;
+	const uint8_t *src = a->roms.maincpu + BUTCHER_PALETTE_ROM;
+	uint16_t saved[16];
+	for (int k = 0; k < 16; k++) {
+		saved[k] = m->palette[0x260 + k];
+		m92_palette_write(m, 0x260 + k, (uint16_t)(src[2 * k] | src[2 * k + 1] << 8), 0xffff);
+	}
+	/* where the board puts each piece (as m92_video.c's draw_sprites): its top-left */
+	int x0 = 9999, y0 = 9999, x1 = -9999, y1 = -9999;
+	for (int i = 0; i < n; i++) {
+		int x = (p[i].x - 16) & 0x1ff, y = 384 - 16 - p[i].y - (p[i].rows - 1) * 16;
+		if (x < x0) x0 = x;
+		if (y < y0) y0 = y;
+		if (x + 16 > x1) x1 = x + 16;
+		if (y + 16 * p[i].rows > y1) y1 = y + 16 * p[i].rows;
+	}
+	free_img(c);
+	c->w = x1 - x0;
+	c->h = y1 - y0;
+	c->px = (uint32_t *)calloc((size_t)c->w * c->h, sizeof(uint32_t));
+	static uint32_t col[16 * 16 * 8];
+	/* the list's first piece is on top: draw from the last */
+	for (int i = n - 1; i >= 0; i--) {
+		int x = ((p[i].x - 16) & 0x1ff) - x0, y = 384 - 16 - p[i].y - (p[i].rows - 1) * 16 - y0;
+		m92_sprite_image(m, p[i].code, 1, p[i].rows, p[i].flip, 0x26, col);
+		for (int yy = 0; yy < 16 * p[i].rows; yy++)
+			for (int xx = 0; xx < 16; xx++) {
+				uint32_t v = col[yy * 16 + xx];
+				if (v >> 24) c->px[(y + yy) * c->w + x + xx] = v;
+			}
+	}
+	for (int k = 0; k < 16; k++) m92_palette_write(m, 0x260 + k, saved[k], 0xffff);
+}
+
 /* ---- the cache ------------------------------------------------------------------------------ */
-#define ART_MAGIC 0x33545248u   /* "HRT3" */
+#define ART_MAGIC 0x35545248u   /* "HRT5" */
 
 static void put_img(FILE *f, const UiCanvas *c)
 {
@@ -245,9 +341,12 @@ static void save_cache(App *a)
 	for (int i = 0; i < ART_BGS; i++) put_img(f, &art.bg[i]);
 	put_img(f, &art.logo);
 	put_img(f, &art.hook);
+	put_img(f, &art.map);
 	put_img(f, &art.logo_shadow);
 	for (int i = 0; i < ART_PORTRAITS; i++) put_img(f, &art.portrait[i]);
 	for (int i = 0; i < ART_CHICKENS; i++) put_img(f, &art.chicken[i]);
+	for (int i = 0; i < ART_POSES; i++) put_img(f, &art.pose[i]);
+	for (int i = 0; i < ART_BUTCHERS; i++) put_img(f, &art.butcher[i]);
 	fclose(f);
 }
 
@@ -260,9 +359,11 @@ static bool load_cache(App *a)
 	uint32_t hdr[2];
 	bool ok = fread(hdr, sizeof(hdr), 1, f) == 1 && hdr[0] == ART_MAGIC && hdr[1] == a->roms.info.id;
 	for (int i = 0; ok && i < ART_BGS; i++) ok = get_img(f, &art.bg[i]);
-	ok = ok && get_img(f, &art.logo) && get_img(f, &art.hook) && get_img(f, &art.logo_shadow);
+	ok = ok && get_img(f, &art.logo) && get_img(f, &art.hook) && get_img(f, &art.map) && get_img(f, &art.logo_shadow);
 	for (int i = 0; ok && i < ART_PORTRAITS; i++) ok = get_img(f, &art.portrait[i]);
 	for (int i = 0; ok && i < ART_CHICKENS; i++) ok = get_img(f, &art.chicken[i]);
+	for (int i = 0; ok && i < ART_POSES; i++) ok = get_img(f, &art.pose[i]);
+	for (int i = 0; ok && i < ART_BUTCHERS; i++) ok = get_img(f, &art.butcher[i]);
 	fclose(f);
 	if (!ok) free_art();
 	return ok;
@@ -308,13 +409,36 @@ bool art_update(App *a, int frames_per_call)
 		if (s) {
 			take(a->m, s);
 			if (s->kind == K_LOGO) clean_logo();
-			if (s->kind == K_BG && s->index == 0) make_chickens(a);
+			if (s->kind == K_BG && s->index == 0) {
+				make_chickens(a);
+				make_butcher(a, &art.butcher[0], butcher_stand, (int)(sizeof(butcher_stand) / sizeof(Piece)));
+				make_butcher(a, &art.butcher[1], butcher_jump, (int)(sizeof(butcher_jump) / sizeof(Piece)));
+			}
 			next_shot++;
 		}
 	}
 	a->m->layer_mask = 0xf;
 	if (frame <= LAST_FRAME) return true;
+	/* the map: a game begun, with nobody else at the controls */
+	for (int k = 0; k < frames_per_call && frame <= LAST_FRAME + MAP_FRAME; k++, frame++) {
+		const int f = frame - LAST_FRAME;   /* 1: the first frame after the reset */
+		if (f == 1) m92_reset(a->m);
+		a->m->in.coins = (uint16_t)(f >= 600 && f < 608 ? 0x7b : f >= 640 && f < 648 ? 0x7e : 0x7f);
+		a->m->in.p1_p2 = (uint16_t)(f >= 720 && (f - 720) % 40 < 8 ? 0xff7f : 0xffff);
+		m92_run_frame(a->m);
+		while (m92_sound_take(a->snd, sink, 4096) > 0) {}
+		if (f == MAP_FRAME) {
+			free_img(&art.map);
+			art.map.w = M92_SCREEN_W;
+			art.map.h = M92_SCREEN_H;
+			art.map.px = (uint32_t *)malloc(sizeof(uint32_t) * M92_SCREEN_W * M92_SCREEN_H);
+			for (int i = 0; i < M92_SCREEN_W * M92_SCREEN_H; i++) art.map.px[i] = a->m->frame_rgb[i] | 0xff000000u;
+		}
+	}
+	if (frame <= LAST_FRAME + MAP_FRAME) return true;
 	frame = -1;
+	a->m->in.coins = 0x7f;
+	a->m->in.p1_p2 = 0xffff;
 	m92_reset(a->m);
 	ready = art.logo.px && art.bg[0].px;
 	art_rom = a->roms.info.id;

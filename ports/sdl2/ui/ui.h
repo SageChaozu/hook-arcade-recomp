@@ -56,12 +56,17 @@ void ui_image_cover(UiCanvas *dst, const UiCanvas *img);   /* scale to cover the
 #define ART_BGS 4
 #define ART_PORTRAITS 5
 #define ART_CHICKENS 3
+#define ART_POSES 7         /* the chickens' standing and pecking (3) and running (4) pictures */
+#define ART_BUTCHERS 2      /* the Butcher standing, and jumping */
 typedef struct UiArt {
 	UiCanvas bg[ART_BGS];              /* stages, 320x240, opaque */
-	UiCanvas logo, hook;               /* cut out (alpha 0 where clear) */
+	UiCanvas logo, hook;               /* cut out (alpha 0 where clear); the hook with its cup and lace cuff, point to the right */
+	UiCanvas map;                      /* the game's map of Neverland, 320x240, opaque */
 	UiCanvas logo_shadow;              /* the logo's soft shadow, 8 px larger all round */
 	UiCanvas chicken[ART_CHICKENS];    /* the Butcher's chickens, 32x32, facing right, three steps */
 	UiCanvas portrait[ART_PORTRAITS];  /* Peter Pan, Rufio, Ace, Pockets, Thudbutt */
+	UiCanvas pose[ART_POSES];          /* the chickens, 32x32, facing right: 3 standing, 4 running */
+	UiCanvas butcher[ART_BUTCHERS];    /* the stage 1 boss, as the game draws him: standing (facing right), jumping */
 } UiArt;
 void ui_set_art(const UiArt *art);     /* NULL: back to the drawn scene */
 const UiArt *ui_get_art(void);
@@ -95,11 +100,36 @@ void ui_triangle(UiCanvas *c, float x, float y, float size, int dir, uint32_t ar
 /* button prompts along the bottom: "A:Select|B:Back|Y:Copy" with round pad badges */
 void ui_prompts(UiCanvas *c, const char *spec);
 void ui_band(UiCanvas *c, int x, int y, int w, int h, uint32_t argb);   /* a soft dark band, fading at the ends */
+void ui_prompts_right(UiCanvas *c, const char *spec, int alpha);   /* the same, small, in the bottom right corner */
+
+/* intro.c: the title's arrival: the game's map of Neverland, slashed and stabbed by the hook, burns away */
+bool intro_draw(UiCanvas *c, double now, void (*draw_page)(void *ctx, UiCanvas *c, double t), void *ctx);   /* true while it plays */
+bool intro_running(void);
+void intro_skip(void);
+void intro_hook_draw(UiCanvas *c, const UiCanvas *hook, double t);   /* the hook at rest in its corner */
+/* a picture scaled, turned (degrees, anticlockwise) and maybe mirrored, centred on (cx, cy) */
+void ui_blit_xform(UiCanvas *dst, const UiCanvas *src, float cx, float cy, float scx, float scy, float rot, bool flip, int alpha);
+
+/* dance.c: the title screen's secret, the Chicken Crew's dance (the logo clicked three times) */
+bool dance_available(void);        /* the pictures it needs are there */
+void dance_start(double now);
+void dance_stop(double now);       /* back to the menus */
+bool dance_active(void);           /* it has the input (going in, or dancing) */
+bool dance_showing(void);          /* it is on the screen (or going) */
+/* the frame: the dance, with the menus (drawn by draw_menu) going or coming back;
+ * latency: seconds between the music made and the music heard */
+void dance_draw(UiCanvas *c, double now, double latency, void (*draw_menu)(void *ctx, UiCanvas *c, double t), void *ctx);
 
 /* music.c: original music for the menus, and menu sounds (mono, at the device's rate) */
 void music_init(const char *base_dir, int rate);
 void music_set_playing(bool on);          /* fades in or out */
 void music_start_now(void);               /* from the start at full volume (recording) */
+/* the chicken dance: the title theme from its start, once through, a moment's
+ * pause (its ending: a crash, a timpani, the crow) and again; the time into
+ * that (seconds; -1 without the title theme, when the dance keeps its own time) */
+void music_dance(bool on);
+double music_dance_time(void);
+double music_dance_length(void);   /* the theme once through and the pause, seconds */
 void music_mix(float *mono, int frames, float music_volume, float sfx_volume);   /* adds into the buffer */
 bool music_render_wav(const char *path, int seconds);
 /* the remix of the stage 1 boss tune (theme.c renders it with the game's own
@@ -108,13 +138,14 @@ bool music_set_remix(const int16_t *pcm, int n, int loop_from, int rate);
 bool music_has_remix(void);
 void music_use_remix(bool on);
 bool music_is_remix(void);
+double music_remix_time(void);   /* seconds into the title theme while it plays, else -1 */
 void sfx_move(void);
 void sfx_select(void);
 void sfx_back(void);
 void sfx_cluck(float pitch);   /* a few clucks (more of them, and a squawk, the higher the number) */
 void sfx_crow(void);           /* the rooster's cock-a-doodle-doo */
 /* the chickens' own voices, from the ROM set's samples (theme.c); played instead of the made-up ones */
-enum { CHICK_CLUCK, CHICK_SQUAWK, CHICK_CROW, CHICK_SOUNDS };
+enum { CHICK_CLUCK, CHICK_SQUAWK, CHICK_CROW, CHICK_CRASH, CHICK_TIMPANI, CHICK_KICK, CHICK_SOUNDS };
 void music_set_sample(int id, const int16_t *pcm, int n, int rate);
 
 #endif

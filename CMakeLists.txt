@@ -89,6 +89,8 @@ add_executable(hook WIN32
 	ports/sdl2/ui/scene.c
 	ports/sdl2/ui/widgets.c
 	ports/sdl2/ui/music.c
+	ports/sdl2/ui/dance.c
+	ports/sdl2/ui/intro.c
 )
 set(HOOK_UI_INCLUDES ports/sdl2 ports/sdl2/ui third_party/stb)
 target_include_directories(hook PRIVATE ${HOOK_UI_INCLUDES})

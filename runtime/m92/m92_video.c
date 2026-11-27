@@ -227,6 +227,33 @@ static void draw_sprites(M92 *m, int y0, int y1)
 	}
 }
 
+/* a whole playfield as it stands, whatever its scroll: 512 rows of 512 (or
+ * 1024) pixels, 0xAARRGGBB, clear where the tiles are; returns its width */
+int m92_playfield_image(M92 *m, int layer, uint32_t *out)
+{
+	decode_gfx(m);
+	const uint16_t ctl = m->pf_master_control[layer];
+	const int wide = (ctl & 0x04) != 0, cols = wide ? 128 : 64, width = cols * 8;
+	const uint16_t base = m->pf_vram_base[layer];
+	const uint16_t vcol = (uint16_t)((m->videocontrol >> 7) & 0x180);
+	for (int row = 0; row < 64; row++)
+		for (int col = 0; col < cols; col++) {
+			unsigned w0 = 2u * (unsigned)(row * cols + col) + base;
+			uint16_t attrib = vram_w(m, w0 + 1);
+			unsigned tile = (vram_w(m, w0) + ((attrib & 0x8000u) << 1)) & 0x7fff;
+			unsigned color = ((attrib & 0x7f) | vcol) << 4;
+			int flipx = (attrib >> 9) & 1, flipy = (attrib >> 10) & 1;
+			for (int py = 0; py < 8; py++) {
+				const uint8_t *src = &tile_pix[tile * 64 + (flipy ? 7 - py : py) * 8];
+				for (int px = 0; px < 8; px++) {
+					uint8_t pen = src[flipx ? 7 - px : px];
+					out[(row * 8 + py) * width + col * 8 + px] = pen ? (m->pen_rgb[(color + pen) & 0x1fff] | 0xff000000u) : 0;
+				}
+			}
+		}
+	return width;
+}
+
 void m92_render_lines(M92 *m, int y0, int y1)
 {
 	if (y0 < M92_VIS_Y0) y0 = M92_VIS_Y0;

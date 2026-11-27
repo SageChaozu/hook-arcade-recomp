@@ -623,12 +623,13 @@ static bool menu_theme_update(App *a)
 }
 
 /* --title-video FILE SECONDS: the title screen as it looks and sounds, drawn
- * frame by frame at 30 a second (not in real time, so nothing is dropped) and
+ * frame by frame at 30 a second, or 60 with HOOK_VIDEO_FPS=60 (not in real time, so nothing is dropped) and
  * handed to ffmpeg with its sound (the music and the chickens). The pictures
  * and the music come from their caches, made first if need be. */
 static int title_video(App *a, const char *path, double seconds)
 {
-	const int fps = 30, rate = 48000, per_frame = rate / fps;
+	const int fps = getenv("HOOK_VIDEO_FPS") && atoi(getenv("HOOK_VIDEO_FPS")) == 60 ? 60 : 30;   /* (60: smoother, for the intro) */
+	const int rate = 48000, per_frame = rate / fps;
 	const int frames = (int)(seconds * fps);
 	music_init(a->base_dir, rate);
 	launcher_open(a, NULL);
@@ -662,14 +663,21 @@ static int title_video(App *a, const char *path, double seconds)
 	/* the pictures straight to ffmpeg (nearly lossless), the sound to the WAV; then the two together */
 	snprintf(cmd, sizeof(cmd), "ffmpeg -hide_banner -loglevel error -y -f rawvideo -pix_fmt bgra -s %dx%d -r %d -i - "
 		"-c:v libx264 -preset veryfast -crf 8 -pix_fmt yuv444p \"%s\"", UI_W, UI_H, fps, vid);
-	FILE *ff = _popen(cmd, "wb");
-	if (!ff) { fclose(fw); return 1; }
+	/* debug, HOOK_DEBUG_FRAMES=dir,step: no video; every step-th picture at half size into dir, and what each cost to draw */
+	char dbg_dir[600] = "";
+	int dbg_step = 1;
+	if (getenv("HOOK_DEBUG_FRAMES")) sscanf(getenv("HOOK_DEBUG_FRAMES"), "%599[^,],%d", dbg_dir, &dbg_step);
+	FILE *ff = dbg_dir[0] ? NULL : _popen(cmd, "wb");
+	if (!ff && !dbg_dir[0]) { fclose(fw); return 1; }
 	UiCanvas *c = ui_canvas();
 	static float mono[48000];
 	static int16_t pcm[48000];
 	for (int f = 0; f < frames; f++) {
 		double t = 1.0 + (double)f / fps;
+		const Uint64 d0 = SDL_GetPerformanceCounter();
 		launcher_draw(a, c, t);
+		if (dbg_dir[0])
+			printf("draw %.2f s: %.1f ms\n", (double)f / fps, 1000.0 * (double)(SDL_GetPerformanceCounter() - d0) / (double)SDL_GetPerformanceFrequency());
 		/* half a second up from black at the start, two seconds down to it at the end */
 		float k = 1.0f;
 		if (f < fps / 2) k = (float)f / (fps / 2);
@@ -679,7 +687,15 @@ static int title_video(App *a, const char *path, double seconds)
 			if (k < 1.0f) p = (uint32_t)(((p >> 16) & 255) * k) << 16 | (uint32_t)(((p >> 8) & 255) * k) << 8 | (uint32_t)((p & 255) * k);
 			c->px[i] = p | 0xff000000u;
 		}
-		fwrite(c->px, 4, (size_t)UI_W * UI_H, ff);
+		if (ff) fwrite(c->px, 4, (size_t)UI_W * UI_H, ff);
+		else if (f % (dbg_step > 0 ? dbg_step : 1) == 0) {
+			static uint32_t half[(UI_W / 2) * (UI_H / 2)];
+			char fp[700];
+			for (int y = 0; y < UI_H / 2; y++)
+				for (int x = 0; x < UI_W / 2; x++) half[y * (UI_W / 2) + x] = c->px[(y * 2) * UI_W + x * 2];
+			snprintf(fp, sizeof(fp), "%s/f_%05d.ppm", dbg_dir, (int)(1000.0 * f / fps + 0.5));
+			write_ppm(fp, half, UI_W / 2, UI_H / 2);
+		}
 		memset(mono, 0, sizeof(float) * per_frame);
 		music_mix(mono, per_frame, 1.0f, 1.0f);
 		float ka = frames - f < 2 * fps ? (float)(frames - f) / (2 * fps) : 1.0f;
@@ -688,7 +704,7 @@ static int title_video(App *a, const char *path, double seconds)
 		if (f % (fps * 5) == 0) { printf("  %d s\n", f / fps); fflush(stdout); }
 	}
 	fclose(fw);
-	int rc = _pclose(ff);
+	int rc = ff ? _pclose(ff) : 1;
 	if (rc == 0) {
 		snprintf(cmd, sizeof(cmd), "ffmpeg -hide_banner -loglevel error -y -i \"%s\" -i \"%s\" -c:v copy -c:a flac \"%s\"", vid, wav, path);
 		rc = system(cmd);
@@ -818,6 +834,14 @@ static int run_headless(App *a, int frames, const char *dump)
 				char path[1100];
 				snprintf(path, sizeof(path), "%s/hook_%d.ppm", dump_dir, i + 1);
 				write_ppm(path, a->m->frame_rgb, M92_SCREEN_W, M92_SCREEN_H);
+				if (getenv("HOOK_PF_DUMP")) {   /* debug: the three playfields, whole */
+					static uint32_t pf[1024 * 512];
+					for (int l = 0; l < 3; l++) {
+						int w = m92_playfield_image(a->m, l, pf);
+						snprintf(path, sizeof(path), "%s/pf%d_%d.ppm", dump_dir, l, i + 1);
+						write_ppm(path, pf, w, 512);
+					}
+				}
 				snprintf(path, sizeof(path), "%s/ram_%d.bin", dump_dir, i + 1);
 				FILE *rf = fopen(path, "wb");
 				if (rf) { fwrite(a->m->ram, 1, sizeof(a->m->ram), rf); fclose(rf); }
@@ -926,6 +950,35 @@ int main(int argc, char **argv)
 		for (int k = 0; k < cl.n; k++) fprintf(f, "%u %d %02x %02x%c", cl.ev[k].t, cl.ev[k].chip, cl.ev[k].reg, cl.ev[k].data, 10);
 		fclose(f);
 		printf("%d writes%c", cl.n, 10);
+		return 0;
+	}
+	if (getenv("HOOK_SPRITE_SHEET")) {
+		/* HOOK_SPRITE_SHEET=file.ppm,first,count,palette_rom: sprite codes first, first+4, ...
+		 * as 2x2 tiles, in the 16 colours the program keeps at palette_rom (debugging) */
+		char file[600];
+		unsigned first = 0, count = 0, pal = 0;
+		if (sscanf(getenv("HOOK_SPRITE_SHEET"), "%599[^,],%x,%u,%x", file, &first, &count, &pal) == 4 && find_rom(a)) {
+			M92 *m = a->m;
+			for (int k = 0; k < 16; k++) m92_palette_write(m, 0x7f0 + k, (uint16_t)(a->roms.maincpu[pal + 2 * k] | a->roms.maincpu[pal + 2 * k + 1] << 8), 0xffff);
+			static uint32_t half[16 * 32], sheet[64 * 40 * 32 * 2];
+			int W = 34 * 16, H = 34 * (int)((count + 15) / 16);
+			for (int i = 0; i < W * H; i++) sheet[i] = 0x404040;
+			for (unsigned n = 0; n < count; n++)
+				for (int col = 0; col < 2; col++) {
+					m92_sprite_image(m, first + 4 * n + 2u * col, 1, 2, 0, 0x7f, half);
+					for (int y = 0; y < 32; y++)
+						for (int x = 0; x < 16; x++) {
+							uint32_t p = half[y * 16 + x];
+							if (p >> 24) sheet[((n / 16) * 34 + y) * W + (n % 16) * 34 + col * 16 + x] = p;
+						}
+				}
+			FILE *f = fopen(file, "wb");
+			if (f) {
+				fprintf(f, "P6\n%d %d\n255\n", W, H);
+				for (int i = 0; i < W * H; i++) { uint8_t rgb[3] = { (uint8_t)(sheet[i] >> 16), (uint8_t)(sheet[i] >> 8), (uint8_t)sheet[i] }; fwrite(rgb, 3, 1, f); }
+				fclose(f);
+			}
+		}
 		return 0;
 	}
 	if (title_path) {

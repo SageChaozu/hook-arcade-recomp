@@ -135,7 +135,11 @@ directions repeat) and mouse all work. Esc in a game, or Start+Back on a pad,
 opens the in-game menu (the game pauses; online it can't). The game itself
 does not run until it is started.
 
-The title screen's pictures and music come from **your** ROM set, at run time,
+The title arrives as the game's own map of Neverland, browned like an old
+treasure map: Captain Hook's arm swings in and his hook slashes it twice and
+stabs it in time with the music; the cuts catch fire, and the map tears and
+burns away to the menu while the hook settles in the corner (any key skips
+it). The title screen's pictures and music come from **your** ROM set, at run time,
 the first time the menu opens (about half a minute in the background), and are
 kept beside the program in `art_cache.bin` and `title_music_cache.bin`:
 
