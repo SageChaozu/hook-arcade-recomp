@@ -26,6 +26,8 @@ typedef struct Settings {
 	int scanlines;          /* 0 off, 1-100 strength */
 	int vsync;
 	int volume;             /* 0-100 */
+	int music_volume;       /* 0-100: the menus' music */
+	int menu_theme;         /* 0: the title theme played by the game's sound chips (instruments from the ROM set), 1: the original jig */
 	int show_fps;
 	int dsw;                /* the DIP switches (port 0x04) */
 	int four_players;       /* cabinet: 4 players (SW2:2 off) */
@@ -49,6 +51,7 @@ typedef struct App {
 	SDL_Window *win;
 	SDL_Renderer *ren;
 	SDL_Texture *tex;
+	SDL_Texture *ui_tex;    /* the menus, 1280x960 over the picture */
 	SDL_AudioDeviceID audio;
 	int audio_rate;
 	bool running, paused, step_frame, fast_forward, rewinding, menu_open;
@@ -76,7 +79,8 @@ bool app_load_rom(App *a, const char *path);
 void launcher_open(App *a, const char *message);
 bool launcher_event(App *a, const SDL_Event *e);
 void launcher_update(App *a);
-void launcher_draw(App *a, uint32_t *fb, int w, int h);
+struct UiCanvas;
+void launcher_draw(App *a, struct UiCanvas *c, double t);
 
 /* config.c */
 void settings_defaults(Settings *s);
@@ -95,6 +99,7 @@ void input_to_board(M92 *m, const uint8_t players[4]);   /* NPB_* bits of all fo
 bool audio_open(App *a);
 void audio_close(App *a);
 void audio_push(App *a);      /* moves the frame's samples to the device */
+void audio_push_idle(App *a); /* no game sound this frame: the menus' music and sounds */
 int audio_queued_ms(App *a);
 
 /* states.c */
@@ -110,7 +115,7 @@ void overlay_text(uint32_t *fb, int w, int h, int x, int y, const char *s, uint3
 void app_message(App *a, const char *fmt, ...);
 void menu_open(App *a);
 bool menu_event(App *a, const SDL_Event *e);   /* true if consumed */
-void menu_draw(App *a, uint32_t *fb, int w, int h);
+void menu_draw(App *a, struct UiCanvas *c, double t);   /* over a game (dimmed) or the launcher */
 void menu_open_page(App *a, int which);   /* 0 video, 1 audio, 2 game settings, 3 controls, 4 replays */
 
 /* hiscore.c */

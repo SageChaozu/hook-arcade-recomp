@@ -13,6 +13,7 @@ void settings_defaults(Settings *s)
 	s->integer_scale = 1;
 	s->vsync = 1;
 	s->volume = 80;
+	s->music_volume = 70;
 	s->dsw = 0xffbf;          /* MAME's defaults for hook: 2 lives, normal, any button to start, demo sounds on */
 	s->four_players = 0;
 	s->rewind_seconds = 10;
@@ -64,6 +65,8 @@ void settings_load(Settings *s, const char *path)
 		else if (!strcmp(k, "vsync")) s->vsync = iv;
 		else if (!strcmp(k, "volume")) s->volume = iv < 0 ? 0 : (iv > 100 ? 100 : iv);
 		else if (!strcmp(k, "show_fps")) s->show_fps = iv;
+		else if (!strcmp(k, "menu_theme")) s->menu_theme = iv ? 1 : 0;
+		else if (!strcmp(k, "music_volume")) s->music_volume = iv < 0 ? 0 : (iv > 100 ? 100 : iv);
 		else if (!strcmp(k, "dsw")) s->dsw = iv & 0xffff;
 		else if (!strcmp(k, "four_players")) s->four_players = iv;
 		else if (!strcmp(k, "autofire")) s->autofire = iv;
@@ -93,7 +96,7 @@ void settings_save(const Settings *s, const char *path)
 	fprintf(f, "# Hook recompiled - settings (written on exit)\n[video]\n");
 	fprintf(f, "scale = %d\nfullscreen = %d\ninteger_scale = %d\nsmooth = %d\nscanlines = %d\nvsync = %d\nshow_fps = %d\n",
 		s->scale, s->fullscreen, s->integer_scale, s->smooth, s->scanlines, s->vsync, s->show_fps);
-	fprintf(f, "[audio]\nvolume = %d\naudio_latency_ms = %d\n", s->volume, s->audio_latency_ms);
+	fprintf(f, "[audio]\nvolume = %d\nmusic_volume = %d\nmenu_theme = %d\naudio_latency_ms = %d\n", s->volume, s->music_volume, s->menu_theme, s->audio_latency_ms);
 	fprintf(f, "[game]\n# the DIP switches as the board's port 0x04 reads them (MAME's defaults: 0xffbf)\n");
 	fprintf(f, "dsw = 0x%04x\nfour_players = %d\nautofire = %d\nrewind_seconds = %d\nrecompiled = %d\n",
 		s->dsw, s->four_players, s->autofire, s->rewind_seconds, s->recompiled);

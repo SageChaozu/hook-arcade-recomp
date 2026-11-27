@@ -11,6 +11,7 @@ if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item "$bin/hook.exe", "$bin/SDL2.dll" $stage
 Copy-Item "$root/ports/sdl2/release/README.txt" $stage
+Copy-Item -Recurse "$root/assets" "$stage/assets"
 Copy-Item "$root/NOTICES.md" "$stage/NOTICES.txt"
 Copy-Item "$root/third_party/ymfm/LICENSE" "$stage/ymfm-LICENSE.txt"
 $zip = "$root/dist/Hook-$ver-win64.zip"

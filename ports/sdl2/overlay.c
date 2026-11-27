@@ -1,8 +1,10 @@
 /*
- * overlay.c - text over the picture (a 5x7 font) and the options menu:
- * states, reset, video, audio, the game's DIP switches and key bindings.
+ * overlay.c - small text over the game's picture (a 5x7 font), and the
+ * options menu on the high-resolution UI: states, reset, video, audio, the
+ * game's DIP switches and key bindings.
  */
 #include "app.h"
+#include "ui.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -101,7 +103,7 @@ static int items_on_page(void)
 	case PAGE_MAIN: { int ids[16]; return main_items(menu_app, ids); }
 	case PAGE_REPLAYS: return 2 + rep_count;
 	case PAGE_VIDEO: return 7;
-	case PAGE_AUDIO: return 3;
+	case PAGE_AUDIO: return 5;
 	case PAGE_GAME: return 9;
 	case PAGE_CONTROLS: return 5;
 	case PAGE_BIND: return BTN_COUNT + 1;
@@ -148,6 +150,7 @@ static void cycle_choice(App *a, const Choice *c, int n, int mask, int dir)
 static void menu_act(App *a, int dir)
 {
 	Settings *s = &a->cfg;
+	sfx_select();
 	switch (page) {
 	case PAGE_MAIN: {
 		int ids[16];
@@ -209,8 +212,10 @@ static void menu_act(App *a, int dir)
 	case PAGE_AUDIO:
 		switch (sel) {
 		case 0: s->volume += (dir ? dir : 1) * 10; if (s->volume > 100) s->volume = 0; if (s->volume < 0) s->volume = 100; break;
-		case 1: s->audio_latency_ms += (dir ? dir : 1) * 20; if (s->audio_latency_ms > 200) s->audio_latency_ms = 40; if (s->audio_latency_ms < 40) s->audio_latency_ms = 200; break;
-		case 2: if (!dir) { go_main(a); } break;
+		case 1: s->music_volume += (dir ? dir : 1) * 10; if (s->music_volume > 100) s->music_volume = 0; if (s->music_volume < 0) s->music_volume = 100; break;
+		case 2: s->menu_theme = !s->menu_theme; break;
+		case 3: s->audio_latency_ms += (dir ? dir : 1) * 20; if (s->audio_latency_ms > 200) s->audio_latency_ms = 40; if (s->audio_latency_ms < 40) s->audio_latency_ms = 200; break;
+		case 4: if (!dir) { go_main(a); } break;
 		}
 		break;
 	case PAGE_GAME:
@@ -239,10 +244,18 @@ static void menu_act(App *a, int dir)
 
 static void menu_back(App *a)
 {
+	sfx_back();
 	if (page == PAGE_MAIN) menu_close(a);
 	else if (page == PAGE_BIND) { page = PAGE_CONTROLS; sel = bind_player; }
 	else if (page == PAGE_REPLAYS) { go_main(a); }
 	else { go_main(a); }
+}
+
+static void menu_move(int d)
+{
+	int n = items_on_page();
+	sel = (sel + n + d) % n;
+	sfx_move();
 }
 
 bool menu_event(App *a, const SDL_Event *e)
@@ -253,22 +266,24 @@ bool menu_event(App *a, const SDL_Event *e)
 		if (page == PAGE_BIND && bind_button >= 0) {
 			if (sc != SDL_SCANCODE_ESCAPE) a->cfg.keys[bind_player][bind_button] = sc;
 			bind_button = -1;
+			sfx_select();
 			return true;
 		}
 		switch (sc) {
-		case SDL_SCANCODE_UP: sel = (sel + items_on_page() - 1) % items_on_page(); return true;
-		case SDL_SCANCODE_DOWN: sel = (sel + 1) % items_on_page(); return true;
+		case SDL_SCANCODE_UP: menu_move(-1); return true;
+		case SDL_SCANCODE_DOWN: menu_move(1); return true;
 		case SDL_SCANCODE_LEFT: menu_act(a, -1); return true;
 		case SDL_SCANCODE_RIGHT: menu_act(a, 1); return true;
 		case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: case SDL_SCANCODE_Z: menu_act(a, 0); return true;
 		case SDL_SCANCODE_ESCAPE: case SDL_SCANCODE_X: menu_back(a); return true;
+		case SDL_SCANCODE_F11: case SDL_SCANCODE_F12: return false;
 		default: return true;
 		}
 	}
 	if (e->type == SDL_CONTROLLERBUTTONDOWN) {
 		switch (e->cbutton.button) {
-		case SDL_CONTROLLER_BUTTON_DPAD_UP: sel = (sel + items_on_page() - 1) % items_on_page(); return true;
-		case SDL_CONTROLLER_BUTTON_DPAD_DOWN: sel = (sel + 1) % items_on_page(); return true;
+		case SDL_CONTROLLER_BUTTON_DPAD_UP: menu_move(-1); return true;
+		case SDL_CONTROLLER_BUTTON_DPAD_DOWN: menu_move(1); return true;
 		case SDL_CONTROLLER_BUTTON_DPAD_LEFT: menu_act(a, -1); return true;
 		case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: menu_act(a, 1); return true;
 		case SDL_CONTROLLER_BUTTON_A: menu_act(a, 0); return true;
@@ -276,113 +291,160 @@ bool menu_event(App *a, const SDL_Event *e)
 		}
 		return true;
 	}
-	return e->type == SDL_KEYUP || e->type == SDL_TEXTINPUT;
-}
-
-static void line(uint32_t *fb, int w, int h, int y, int idx, const char *label, const char *value)
-{
-	char t[64];
-	if (value) snprintf(t, sizeof(t), "%-18s %s", label, value);
-	else snprintf(t, sizeof(t), "%s", label);
-	overlay_text(fb, w, h, 40, y, t, idx == sel ? 0xffff40 : 0xd0d0d0);
-	if (idx == sel) overlay_text(fb, w, h, 30, y, ">", 0xffff40);
-}
-
-void menu_draw(App *a, uint32_t *fb, int w, int h)
-{
-	menu_app = a;
-	for (int i = 0; i < w * h; i++) {
-		uint32_t p = fb[i];
-		fb[i] = ((p >> 2) & 0x3f3f3f) + 0x080808;
+	if (e->type == SDL_MOUSEMOTION) {
+		if (page == PAGE_BIND && bind_button >= 0) return true;
+		int i = ui_hit(e->motion.x * UI_W / M92_SCREEN_W, e->motion.y * UI_H / M92_SCREEN_H);
+		if (i >= 0 && i != sel && i < items_on_page()) { sel = i; sfx_move(); }
+		return true;
 	}
-	char v[48];
+	if (e->type == SDL_MOUSEBUTTONDOWN) {
+		int x = e->button.x * UI_W / M92_SCREEN_W, y = e->button.y * UI_H / M92_SCREEN_H;
+		if (page == PAGE_BIND && bind_button >= 0) { bind_button = -1; return true; }
+		if (e->button.button == SDL_BUTTON_RIGHT) { menu_back(a); return true; }
+		if (e->button.button != SDL_BUTTON_LEFT) return true;
+		int i = ui_hit(x, y);
+		if (i >= 0 && i < items_on_page()) { sel = i; menu_act(a, ui_hit_side(x, i)); }
+		return true;
+	}
+	if (e->type == SDL_MOUSEWHEEL) {
+		if (e->wheel.y) menu_move(e->wheel.y > 0 ? -1 : 1);
+		return true;
+	}
+	return e->type == SDL_KEYUP || e->type == SDL_TEXTINPUT || e->type == SDL_MOUSEBUTTONUP;
+}
+
+/* ---- drawing ---------------------------------------------------------------------------- */
+static const char *mi_text[] = { "Resume", "Save State", "Load State", "State Slot", "Replays", "Video",
+	"Audio & Music", "Game Rules", "Controls", "Reset the Game", "Main Menu", "Leave the Online Game", "Quit" };
+static char vals[UI_MAX_ITEMS][64];
+static char rep_text[12][40];
+
+static const char *on_off(int v) { return v ? "On" : "Off"; }
+
+static const char *page_help_audio(const Settings *s)
+{
+	if (sel == 2) return s->menu_theme ? "A new pirate jig made for this port." : "A title theme inspired by the stage 1 boss tune (the Butcher and his chickens), played by the game's own sound chips.";
+	return "Lower latency answers faster; raise it if the sound crackles.";
+}
+
+static int page_items(App *a, UiItem *it, const char **title, const char **help)
+{
 	Settings *s = &a->cfg;
-	int y = 30;
+	int k = 0;
+	*help = NULL;
+#define ITEM(l, v) (it[k] = (UiItem){ (l), (v), true }, k++)
+#define VAL(...) (snprintf(vals[k], sizeof(vals[k]), __VA_ARGS__), vals[k])
 	switch (page) {
-	case PAGE_MAIN:
-		overlay_text(fb, w, h, 40, 14, a->mode == MODE_NETGAME ? "ONLINE GAME (STILL RUNNING)" : "HOOK RECOMPILED " HOOK_VERSION, 0x60ff60);
-		{
-			int ids[16];
-			int n = main_items(a, ids);
-			for (int i = 0; i < n; i++) {
-				if (ids[i] == MI_SLOT) { snprintf(v, sizeof(v), "< %d >", a->state_slot); line(fb, w, h, y, i, mi_label[ids[i]], v); }
-				else line(fb, w, h, y, i, mi_label[ids[i]], NULL);
-				y += 12;
-			}
-			y += 6;
-			if (a->mode == MODE_NETGAME) break;
+	case PAGE_MAIN: {
+		*title = a->mode == MODE_NETGAME ? "Online Game" : "Paused";
+		int ids[16];
+		int n = main_items(a, ids);
+		for (int i = 0; i < n; i++) {
+			if (ids[i] == MI_SLOT) ITEM(mi_text[ids[i]], VAL("%d", a->state_slot));
+			else ITEM(mi_text[ids[i]], NULL);
 		}
-		overlay_text(fb, w, h, 20, y, "F5 SAVE  F7 LOAD  F6 SLOT  F3 RESET", 0x909090); y += 10;
-		overlay_text(fb, w, h, 20, y, "TAB FAST  BACKSPACE REWIND  F8 STEP", 0x909090); y += 10;
-		overlay_text(fb, w, h, 20, y, "P PAUSE  F11 FULLSCREEN  F12 SHOT", 0x909090); y += 10;
-		overlay_text(fb, w, h, 20, y, "F2 TEST MODE  9 SERVICE COIN", 0x909090);
+		*help = a->mode == MODE_NETGAME ? "The game keeps running for the others while this menu is open."
+			: "F5 save   F7 load   F6 slot   F3 reset   Tab fast   Backspace rewind   F11 fullscreen   F12 screenshot";
 		break;
+	}
 	case PAGE_VIDEO:
-		overlay_text(fb, w, h, 40, 14, "VIDEO", 0x60ff60);
-		snprintf(v, sizeof(v), "< %dX >", s->scale); line(fb, w, h, y, 0, "WINDOW SCALE", v); y += 12;
-		line(fb, w, h, y, 1, "FULLSCREEN", s->fullscreen ? "ON" : "OFF"); y += 12;
-		line(fb, w, h, y, 2, "INTEGER SCALING", s->integer_scale ? "ON" : "OFF"); y += 12;
-		line(fb, w, h, y, 3, "SMOOTH FILTER", s->smooth ? "ON" : "OFF"); y += 12;
-		snprintf(v, sizeof(v), "< %d%% >", s->scanlines); line(fb, w, h, y, 4, "SCANLINES", s->scanlines ? v : "OFF"); y += 12;
-		line(fb, w, h, y, 5, "SHOW FPS", s->show_fps ? "ON" : "OFF"); y += 12;
-		line(fb, w, h, y, 6, "BACK", NULL);
+		*title = "Video";
+		ITEM("Window Scale", VAL("%dx", s->scale));
+		ITEM("Fullscreen", on_off(s->fullscreen));
+		ITEM("Integer Scaling", on_off(s->integer_scale));
+		ITEM("Smooth Filter", on_off(s->smooth));
+		ITEM("Scanlines", s->scanlines ? VAL("%d%%", s->scanlines) : "Off");
+		ITEM("Show FPS", on_off(s->show_fps));
+		ITEM("Back", NULL);
 		break;
 	case PAGE_AUDIO:
-		overlay_text(fb, w, h, 40, 14, "AUDIO", 0x60ff60);
-		snprintf(v, sizeof(v), "< %d%% >", s->volume); line(fb, w, h, y, 0, "VOLUME", v); y += 12;
-		snprintf(v, sizeof(v), "< %d MS >", s->audio_latency_ms); line(fb, w, h, y, 1, "LATENCY", v); y += 12;
-		line(fb, w, h, y, 2, "BACK", NULL);
+		*title = "Audio & Music";
+		ITEM("Volume", VAL("%d%%", s->volume));
+		ITEM("Menu Music", s->music_volume ? VAL("%d%%", s->music_volume) : "Off");
+		ITEM("Menu Theme", s->menu_theme ? "Pirate Jig" : "Title Theme");
+		ITEM("Latency", VAL("%d ms", s->audio_latency_ms));
+		ITEM("Back", NULL);
+		*help = page_help_audio(s);
 		break;
 	case PAGE_GAME:
-		overlay_text(fb, w, h, 40, 14, "GAME SETTINGS (DIP SWITCHES)", 0x60ff60);
-		line(fb, w, h, y, 0, "LIVES", lives_c[choice_index(lives_c, 4, 3, s->dsw)].label); y += 12;
-		line(fb, w, h, y, 1, "DIFFICULTY", diff_c[choice_index(diff_c, 4, 0xc, s->dsw)].label); y += 12;
-		line(fb, w, h, y, 2, "ANY BUTTON STARTS", (s->dsw & 0x20) ? "YES" : "NO"); y += 12;
-		line(fb, w, h, y, 3, "DEMO SOUNDS", (s->dsw & 0x40) ? "OFF" : "ON"); y += 12;
-		line(fb, w, h, y, 4, "CABINET", s->four_players ? "4 PLAYERS" : "2 PLAYERS"); y += 12;
-		line(fb, w, h, y, 5, "COIN SLOTS", (s->dsw & 0x400) ? "COMMON" : "SEPARATE"); y += 12;
-		line(fb, w, h, y, 6, "COINAGE", coin_c[choice_index(coin_c, 6, 0xf000, s->dsw)].label); y += 12;
-		line(fb, w, h, y, 7, "AUTOFIRE (PORT)", s->autofire ? "ON" : "OFF"); y += 12;
-		line(fb, w, h, y, 8, "BACK", NULL); y += 20;
-		overlay_text(fb, w, h, 20, y, "SOME CHANGES APPLY AFTER A RESET", 0x909090);
+		*title = "Game Rules";
+		ITEM("Lives", lives_c[choice_index(lives_c, 4, 3, s->dsw)].label);
+		ITEM("Difficulty", diff_c[choice_index(diff_c, 4, 0xc, s->dsw)].label);
+		ITEM("Any Button Starts", (s->dsw & 0x20) ? "Yes" : "No");
+		ITEM("Demo Sounds", on_off(!(s->dsw & 0x40)));
+		ITEM("Cabinet", s->four_players ? "4 players" : "2 players");
+		ITEM("Coin Slots", (s->dsw & 0x400) ? "Common" : "Separate");
+		ITEM("Coinage", coin_c[choice_index(coin_c, 6, 0xf000, s->dsw)].label);
+		ITEM("Autofire", on_off(s->autofire));
+		ITEM("Back", NULL);
+		*help = "The arcade's DIP switches. Some changes apply after a reset.";
 		break;
 	case PAGE_CONTROLS:
-		overlay_text(fb, w, h, 40, 14, "CONTROLS (KEYBOARD)", 0x60ff60);
+		*title = "Controls";
 		for (int p = 0; p < 4; p++) {
-			snprintf(v, sizeof(v), "PLAYER %d", p + 1);
-			line(fb, w, h, y, p, v, a->pads[p] ? "+ PAD" : NULL); y += 12;
+			static const char *pl[4] = { "Player 1", "Player 2", "Player 3", "Player 4" };
+			ITEM(pl[p], a->pads[p] ? "keys + pad" : "keys");
 		}
-		line(fb, w, h, y, 4, "BACK", NULL); y += 20;
-		overlay_text(fb, w, h, 20, y, "PADS: STICK/DPAD, A ATTACK, B JUMP", 0x909090); y += 10;
-		overlay_text(fb, w, h, 20, y, "START, BACK COIN, GUIDE MENU", 0x909090);
+		ITEM("Back", NULL);
+		*help = "Pads: the stick or pad moves, A attacks, B jumps, Start starts, Back adds a coin, Guide opens this menu.";
 		break;
+	case PAGE_BIND: {
+		static char t[32];
+		snprintf(t, sizeof(t), "Player %d Keys", bind_player + 1);
+		*title = t;
+		static const char *bl[BTN_COUNT] = { "Up", "Down", "Left", "Right", "Attack", "Jump", "Start", "Coin" };
+		for (int b = 0; b < BTN_COUNT; b++) {
+			SDL_Scancode sc = s->keys[bind_player][b];
+			ITEM(bl[b], bind_button == b ? "press a key..." : (sc ? VAL("%s", SDL_GetScancodeName(sc)) : "-"));
+		}
+		ITEM("Back", NULL);
+		*help = "Enter: choose a new key  -  Left: clear it  -  Esc while waiting: keep the old one";
+		break;
+	}
 	case PAGE_REPLAYS:
-		overlay_text(fb, w, h, 40, 14, "REPLAYS", 0x60ff60);
-		line(fb, w, h, y, 0, replay_playing() ? "STOP THE REPLAY" : "SAVE THIS GAME", NULL); y += 14;
+		*title = "Replays";
+		ITEM(replay_playing() ? "Stop the Replay" : "Save This Game", NULL);
 		for (int i = 0; i < rep_count; i++) {
 			/* hook_YYYYMMDD_HHMMSS.rep -> YYYY-MM-DD HH:MM:SS */
 			const char *n = rep_names[i];
-			char t[40];
-			if (strlen(n) >= 20) snprintf(t, sizeof(t), "%.4s-%.2s-%.2s %.2s:%.2s:%.2s", n + 5, n + 9, n + 11, n + 14, n + 16, n + 18);
-			else snprintf(t, sizeof(t), "%.30s", n);
-			line(fb, w, h, y, 1 + i, t, NULL); y += 11;
+			if (strlen(n) >= 20) snprintf(rep_text[i], sizeof(rep_text[i]), "%.4s-%.2s-%.2s  %.2s:%.2s:%.2s", n + 5, n + 9, n + 11, n + 14, n + 16, n + 18);
+			else snprintf(rep_text[i], sizeof(rep_text[i]), "%.30s", n);
+			ITEM(rep_text[i], NULL);
 		}
-		line(fb, w, h, y, 1 + rep_count, "BACK", NULL); y += 16;
-		overlay_text(fb, w, h, 20, y, "GAMES ARE RECORDED FROM THE RESET", 0x909090); y += 10;
-		overlay_text(fb, w, h, 20, y, "(NOT AFTER A STATE IS LOADED)", 0x909090);
-		break;
-	case PAGE_BIND:
-		snprintf(v, sizeof(v), "PLAYER %d KEYS", bind_player + 1);
-		overlay_text(fb, w, h, 40, 14, v, 0x60ff60);
-		for (int b = 0; b < BTN_COUNT; b++) {
-			SDL_Scancode sc = s->keys[bind_player][b];
-			const char *name = (bind_button == b) ? "PRESS A KEY" : (sc ? SDL_GetScancodeName(sc) : "-");
-			line(fb, w, h, y, b, btn_label[b], name); y += 12;
-		}
-		line(fb, w, h, y, BTN_COUNT, "BACK", NULL); y += 20;
-		overlay_text(fb, w, h, 20, y, "ENTER: BIND  LEFT: CLEAR", 0x909090);
+		ITEM("Back", NULL);
+		*help = "Games are recorded from the start (not after a state is loaded). Choose one to watch it.";
 		break;
 	}
+#undef ITEM
+#undef VAL
+	return k;
+}
+
+void menu_draw(App *a, UiCanvas *c, double t)
+{
+	menu_app = a;
+	UiItem it[UI_MAX_ITEMS];
+	const char *title = "", *help = NULL;
+	int n = page_items(a, it, &title, &help);
+	if (sel >= n) sel = n - 1;
+	ui_dim(c, from_launcher || a->mode == MODE_LAUNCHER ? 40 : 165);
+	ui_page_title(c, title, t);
+	/* as big as the page allows between the title and the help */
+	int top = 190, bottom = help ? 770 : 840;
+	int step = (bottom - top) / (n > 0 ? n : 1);
+	if (step > 84) step = 84;
+	int ih = step - 8;
+	int y = top + ((bottom - top) - step * n) / 2;
+	ui_menu(c, UI_W / 2 - 300, y, 600, ih, 8, it, n, sel, t);
+	if (help) {
+		ui_band(c, 100, 784, UI_W - 200, 80, UI_RGBA(0, 0, 12, 150));
+		int w = ui_text_width(FONT_TEXT, 24, help);
+		if (w < UI_W - 300) ui_text(c, FONT_TEXT, 24, (UI_W - w) / 2, 810, help, UI_RGBA(205, 198, 220, 255));
+		else ui_wrap(c, FONT_TEXT, 24, 170, 792, UI_W - 340, help, UI_RGBA(205, 198, 220, 255));
+	}
+	if (page == PAGE_BIND && bind_button >= 0) ui_prompts(c, "A:Any key:Bind|B:Esc:Keep the old one");
+	else if (page == PAGE_MAIN && !from_launcher) ui_prompts(c, "+:Arrows:Move|A:Enter:Select|B:Esc:Resume");
+	else ui_prompts(c, "+:Arrows:Move|+:Left/Right:Change|A:Enter:Select|B:Esc:Back");
 }
 
 /* text at 2x, 3x...: titles and game codes */

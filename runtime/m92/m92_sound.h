@@ -63,6 +63,10 @@ typedef struct M92Sound {
 M92Sound *m92_sound_create(struct M92 *board, const uint8_t *rom, const uint8_t *samples, const uint8_t *decrypt);
 void m92_sound_reset(M92Sound *s);       /* the V35 reset line */
 void m92_sound_power_on(M92Sound *s);    /* the whole board */
+/* each write to the YM2151 (offset 0 address, 1 data), timed by s->dbg_samples (55,930 a second) */
+extern void (*m92_ym_log)(M92Sound *s, unsigned offset, uint8_t data);
+/* each write to the GA20 (register 0-31), timed the same way */
+extern void (*m92_ga20_log)(M92Sound *s, unsigned offset, uint8_t data);
 int64_t m92_sound_run(M92Sound *s, int64_t target);
 void m92_sound_idle(M92Sound *s, int64_t target);
 int64_t m92_sound_now(M92Sound *s);
@@ -84,7 +88,8 @@ uint8_t m92_soundlatch_read(struct M92 *m);
 void m92_soundlatch_ack(struct M92 *m);
 
 /* the ymfm glue (m92_ym.cpp) */
-void *ym2151_create(M92Sound *s);
+void *ym2151_create(M92Sound *s);   /* s null: a chip on its own (no board, no timers) */
+void ym2151_destroy(void *ym);
 void ym2151_reset(void *ym);
 void ym2151_write(void *ym, unsigned offset, uint8_t data);
 uint8_t ym2151_read(void *ym, unsigned offset);

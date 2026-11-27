@@ -83,8 +83,15 @@ add_executable(hook WIN32
 	ports/sdl2/hiscore.c
 	ports/sdl2/replay.c
 	ports/sdl2/launcher.c
+	ports/sdl2/theme.c
+	ports/sdl2/art.c
+	ports/sdl2/ui/gfx.c
+	ports/sdl2/ui/scene.c
+	ports/sdl2/ui/widgets.c
+	ports/sdl2/ui/music.c
 )
-target_include_directories(hook PRIVATE ports/sdl2)
+set(HOOK_UI_INCLUDES ports/sdl2 ports/sdl2/ui third_party/stb)
+target_include_directories(hook PRIVATE ${HOOK_UI_INCLUDES})
 target_link_libraries(hook PRIVATE hook_net hook_program hook_runtime)
 if(TARGET SDL2::SDL2main)
 	target_link_libraries(hook PRIVATE SDL2::SDL2main)
@@ -94,7 +101,7 @@ if(WIN32)
 	target_link_libraries(hook PRIVATE dbghelp comdlg32)
 	# a console build for tests and logs: hook_console.exe
 	add_executable(hook_console $<TARGET_PROPERTY:hook,SOURCES>)
-	target_include_directories(hook_console PRIVATE ports/sdl2)
+	target_include_directories(hook_console PRIVATE ${HOOK_UI_INCLUDES})
 	target_link_libraries(hook_console PRIVATE hook_net hook_program hook_runtime SDL2::SDL2 dbghelp comdlg32)
 	if(TARGET SDL2::SDL2main)
 		target_link_libraries(hook_console PRIVATE SDL2::SDL2main)
@@ -103,6 +110,9 @@ if(WIN32)
 	add_custom_command(TARGET hook POST_BUILD
 		COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:SDL2::SDL2> $<TARGET_FILE_DIR:hook>)
 endif()
+# the menu's fonts (and any title.png / music.ogg of your own) beside the program
+add_custom_command(TARGET hook POST_BUILD
+	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/assets $<TARGET_FILE_DIR:hook>/assets)
 
 # ---- tests ----------------------------------------------------------------------------
 add_executable(cpu_diff tests/cpu_diff.c)

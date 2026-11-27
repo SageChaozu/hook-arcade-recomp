@@ -5,6 +5,7 @@
  * 60.01 Hz, the display at whatever it is).
  */
 #include "app.h"
+#include "ui.h"
 #include <math.h>
 
 static double src_pos;        /* fractional read position */
@@ -26,6 +27,7 @@ bool audio_open(App *a)
 		return false;
 	}
 	a->audio_rate = have.freq;
+	music_init(a->base_dir, a->audio_rate);
 	SDL_PauseAudioDevice(a->audio, 0);
 	return true;
 }
@@ -72,5 +74,23 @@ void audio_push(App *a)
 	src_pos -= (double)n;
 	if (src_pos < 0) src_pos = 0;
 	last_sample = in_buf[n - 1];
+	music_mix(out_buf, (int)o, a->cfg.music_volume / 100.0f * vol, vol);   /* menu sounds over the game (and the music fading out) */
 	SDL_QueueAudio(a->audio, out_buf, (Uint32)(o * sizeof(float)));
+}
+
+/* a frame without the game's sound (the launcher, a paused game): keep the
+ * device's queue at the target with the menus' music and sounds */
+void audio_push_idle(App *a)
+{
+	if (!a->audio) return;
+	int q = audio_queued_ms(a);
+	int want = (a->cfg.audio_latency_ms - q) * a->audio_rate / 1000;
+	int frame = a->audio_rate / 60 + 1;
+	if (want < frame / 2) want = q > a->cfg.audio_latency_ms * 2 ? 0 : frame / 2;
+	if (want > frame * 3) want = frame * 3;
+	if (want <= 0) return;
+	memset(out_buf, 0, sizeof(float) * (size_t)want);
+	const float vol = a->cfg.volume / 100.0f;
+	music_mix(out_buf, want, a->cfg.music_volume / 100.0f * vol, vol);
+	SDL_QueueAudio(a->audio, out_buf, (Uint32)(want * sizeof(float)));
 }

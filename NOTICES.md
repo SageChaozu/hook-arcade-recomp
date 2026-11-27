@@ -51,3 +51,22 @@ The SDL2 library, downloaded at build time (not in the repository).
 ## The 5x7 font
 
 `ports/sdl2/overlay.c` uses the classic 5x7 "glcdfont" glyph table.
+
+## stb (public domain / MIT)
+
+`third_party/stb/` — Sean Barrett's `stb_truetype.h`, `stb_image.h` and
+`stb_vorbis.c` (fonts, the optional title picture and music). Public domain
+(or MIT, at your choice), see the end of each file.
+
+## Fonts (SIL Open Font License 1.1)
+
+`assets/fonts/` — the menus' fonts, each with its licence beside it:
+Pirata One (Rodrigo Fuenzalida, Nicolas Massi), IM FELL English SC (Igino
+Marini), Alegreya Sans SC (Huerta Tipográfica), Lilita One (Juan Montoreano).
+
+## The menus' art and music
+
+The title screen's drawn night, the menus, the pirate jig and the notes of
+the title theme are original to this project. The game's pictures, the
+chickens, and the instruments and samples the title theme is played with are
+taken from the user's own ROM set at run time and are not distributed.

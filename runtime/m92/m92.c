@@ -18,6 +18,7 @@
 enum { EV_DMA_DONE = 1, EV_SOUNDLATCH = 2, EV_SOUNDLATCH2 = 3, EV_PIC_UPDATE = 4 };
 
 int64_t m92_frame_attos(void) { return FRAME_ATTOS; }
+void (*m92_sound_log)(M92 *m, uint8_t command);
 
 static void abort_main_slice(M92 *m)
 {
@@ -375,6 +376,7 @@ static void main_out16(void *ctx, uint32_t port, uint16_t data, uint16_t mask)
 		if (mask & 0x00ff) {
 			/* generic_latch_8::write -> synchronize(): seen at the end of this slice */
 			add_event(m, main_now(m), EV_SOUNDLATCH, data & 0xff);
+			if (m92_sound_log) m92_sound_log(m, (uint8_t)data);
 			abort_main_slice(m);
 		}
 		return;
@@ -476,6 +478,7 @@ void m92_reset(M92 *m)
 	m->nevents = 0;
 	m->frame_number = 0;
 	m->last_rendered_line = 0;
+	m->main_held = false;
 	m92_video_reset(m);
 	v33_reset(&m->main);
 	m92_sound_power_on(m->snd);
@@ -571,8 +574,10 @@ void m92_run_frame(M92 *m)
 			if (target >= FRAME_ATTOS) break;
 			continue;
 		}
-		/* the main CPU */
-		if (m->main_time < target) {
+		/* the main CPU (not while the jukebox plays) */
+		if (m->main_held) {
+			if (m->main_time < target) m->main_time = target;
+		} else if (m->main_time < target) {
 			int64_t cycles = (target - m->main_time) / MAIN_ATTOS_PER_CYCLE;
 			if (cycles > 0) {
 				int ran = v33_run(&m->main, (int)cycles);
@@ -601,6 +606,11 @@ void m92_run_frame(M92 *m)
 		m->events[i].when -= FRAME_ATTOS;
 	m->scanline = 0;
 	m->frame_number++;
+}
+
+void m92_sound_command(M92 *m, uint8_t command)
+{
+	add_event(m, m->frame_time, EV_SOUNDLATCH, command);
 }
 
 /* ---- save states ------------------------------------------------------------------- */

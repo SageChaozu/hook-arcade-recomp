@@ -68,6 +68,24 @@ void m92_palette_write(M92 *m, unsigned offset, uint16_t data, uint16_t mask)
 /* the ROM set's graphics changed (another set was loaded into the same buffers) */
 void m92_video_invalidate_gfx(void) { decoded_from = NULL; }
 
+/* one sprite (numcols x numrows tiles of 16x16, as the sprite list lays them out)
+ * into 0xAARRGGBB with the palette as it is now; pen 0 is clear */
+void m92_sprite_image(M92 *m, unsigned code, int numcols, int numrows, int flipx, unsigned color, uint32_t *out)
+{
+	decode_gfx(m);   /* once: the graphics, one pen a byte */
+	const int w = 16 * numcols;
+	for (int col = 0; col < numcols; col++)
+		for (int row = 0; row < numrows; row++) {
+			const uint8_t *gfx = &sprite_pix[((code + 8u * col + row) & 0x7fff) * 256];
+			int dc = flipx ? numcols - 1 - col : col;
+			for (int yy = 0; yy < 16; yy++)
+				for (int xx = 0; xx < 16; xx++) {
+					uint8_t pen = gfx[yy * 16 + (flipx ? 15 - xx : xx)];
+					out[(row * 16 + yy) * w + dc * 16 + xx] = pen ? (m->pen_rgb[((color << 4) + pen) & 0x1fff] | 0xff000000u) : 0;
+				}
+		}
+}
+
 void m92_video_reset(M92 *m)
 {
 	decode_gfx(m);

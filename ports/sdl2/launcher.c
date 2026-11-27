@@ -1,20 +1,21 @@
 /*
  * launcher.c - the screens before the game: the ROM set (what it is, in
  * words people can compare), playing alone, settings, replays, and online
- * play by game code. The attract mode runs dimmed behind it.
+ * play by game code. Drawn on the high-resolution UI over the title scene;
+ * the game itself does not run until it is started.
  */
 #include "app.h"
+#include "ui.h"
 #include <stdio.h>
 #include <string.h>
 #include <ctype.h>
+#include <math.h>
 
 #ifdef _WIN32
 #include <windows.h>
 #include <commdlg.h>
 #include <SDL_syswm.h>
 #endif
-
-void overlay_text_scaled(uint32_t *fb, int w, int h, int x, int y, const char *s, uint32_t color, int scale);
 
 enum { L_MAIN, L_SETTINGS, L_ONLINE, L_HOST, L_JOIN_CODE, L_JOIN, L_ENDED, L_NEED_ROM };
 static uint32_t auto_browse_at;   /* first run without a ROM set: open the file browser by itself */
@@ -23,15 +24,8 @@ static char lmsg[256];
 static uint32_t lmsg_until;
 static bool editing;            /* typing into a text field */
 static char edit_buf[40];
-static int edit_target;         /* 0 name, 1 join code */
+static int edit_target;         /* 0 name, 1 join code, 2 a friend's join-back code */
 static char ended_text[256];
-
-#define WHITE 0xffffff
-#define GREY 0x9090a0
-#define YELLOW 0xffff40
-#define GREEN 0x60ff60
-#define RED 0xff7070
-#define CYAN 0x60e0ff
 
 void launcher_open(App *a, const char *message)
 {
@@ -51,55 +45,70 @@ void launcher_open(App *a, const char *message)
 static void flash(const char *m)
 {
 	snprintf(lmsg, sizeof(lmsg), "%s", m);
-	lmsg_until = SDL_GetTicks() + 3000;
+	lmsg_until = SDL_GetTicks() + 3500;
 }
 
-/* text wrapped at `cols` characters on word boundaries; returns the y after it */
-static int wrap(uint32_t *fb, int w, int h, int x, int y, int cols, const char *text, uint32_t color)
+/* ---- the buttons of each page ----------------------------------------------------------- */
+static char val_name[48], val_delay[32], val_cabinet[32];
+
+static int page_items(App *a, UiItem *it)
 {
-	const char *p = text;
-	while (*p) {
-		int n = (int)strlen(p);
-		if (n > cols) {
-			n = cols;
-			while (n > 0 && p[n] != ' ') n--;
-			if (n == 0) n = cols;
-		}
-		char line[64];
-		snprintf(line, sizeof(line), "%.*s", n, p);
-		overlay_text(fb, w, h, x, y, line, color);
-		y += 10;
-		p += n;
-		while (*p == ' ') p++;
+	Netplay *n = a->np;
+	int k = 0;
+	switch (lpage) {
+	case L_MAIN:
+		it[k++] = (UiItem){ "Play", NULL, a->have_rom };
+		it[k++] = (UiItem){ "Play Online", NULL, a->have_rom };
+		it[k++] = (UiItem){ a->have_rom ? "Change ROM Set..." : "Choose ROM Set...", NULL, true };
+		it[k++] = (UiItem){ "Settings", NULL, true };
+		it[k++] = (UiItem){ "Replays", NULL, a->have_rom };
+		it[k++] = (UiItem){ "Quit", NULL, true };
+		break;
+	case L_SETTINGS:
+		it[k++] = (UiItem){ "Video", NULL, true };
+		it[k++] = (UiItem){ "Audio & Music", NULL, true };
+		it[k++] = (UiItem){ "Game Rules", NULL, true };
+		it[k++] = (UiItem){ "Controls", NULL, true };
+		it[k++] = (UiItem){ "Back", NULL, true };
+		break;
+	case L_ONLINE:
+		if (editing && edit_target == 0) snprintf(val_name, sizeof(val_name), "%s%s", edit_buf, (SDL_GetTicks() / 400) & 1 ? "_" : " ");
+		else snprintf(val_name, sizeof(val_name), "%s", a->cfg.player_name);
+		snprintf(val_delay, sizeof(val_delay), "%d frame%s", a->cfg.net_delay, a->cfg.net_delay > 1 ? "s" : "");
+		it[k++] = (UiItem){ "Your Name", val_name, true };
+		it[k++] = (UiItem){ "Host a Game", NULL, true };
+		it[k++] = (UiItem){ "Join with a Code", NULL, true };
+		it[k++] = (UiItem){ "Input Delay", val_delay, true };
+		it[k++] = (UiItem){ "Back", NULL, true };
+		break;
+	case L_HOST:
+		if (n->phase != NP_HOST_LOBBY) { it[k++] = (UiItem){ "Cancel", NULL, true }; break; }
+		snprintf(val_cabinet, sizeof(val_cabinet), "%d players", n->max_players);
+		it[k++] = (UiItem){ "Cabinet", val_cabinet, true };
+		it[k++] = (UiItem){ "Game Rules", NULL, true };
+		it[k++] = (UiItem){ "Start the Game", NULL, np_player_count(n) >= 2 };
+		it[k++] = (UiItem){ "Add a Join-Back Code", NULL, true };
+		it[k++] = (UiItem){ "Close the Game", NULL, true };
+		break;
+	case L_JOIN: it[k++] = (UiItem){ "Leave", NULL, true }; break;
+	case L_ENDED: it[k++] = (UiItem){ "OK", NULL, true }; break;
+	case L_NEED_ROM:
+		it[k++] = (UiItem){ "Browse for the ROM Set...", NULL, true };
+		it[k++] = (UiItem){ "Settings", NULL, true };
+		it[k++] = (UiItem){ "Quit", NULL, true };
+		break;
+	default: it[k++] = (UiItem){ "Back", NULL, true }; break;
 	}
-	return y;
-}
-
-static int item(uint32_t *fb, int w, int h, int y, int idx, const char *label, const char *value, bool enabled)
-{
-	char t[64];
-	if (value) snprintf(t, sizeof(t), "%-20s %s", label, value);
-	else snprintf(t, sizeof(t), "%s", label);
-	uint32_t c = !enabled ? 0x606070 : (idx == lsel ? YELLOW : WHITE);
-	overlay_text(fb, w, h, 34, y, t, c);
-	if (idx == lsel) overlay_text(fb, w, h, 24, y, ">", YELLOW);
-	return y + 12;
+	return k;
 }
 
 static int items_on(App *a)
 {
-	switch (lpage) {
-	case L_MAIN: return 6;
-	case L_SETTINGS: return 5;
-	case L_ONLINE: return 5;
-	case L_HOST: return a->np && a->np->phase == NP_HOST_LOBBY ? 5 : 1;
-	case L_JOIN: return 1;
-	case L_ENDED: return 1;
-	case L_NEED_ROM: return 3;
-	}
-	return 1;
+	UiItem it[UI_MAX_ITEMS];
+	return page_items(a, it);
 }
 
+/* ---- actions ---------------------------------------------------------------------------- */
 static void choose_rom_file(App *a)
 {
 #ifdef _WIN32
@@ -116,11 +125,11 @@ static void choose_rom_file(App *a)
 	o.lpstrTitle = "Find your Hook ROM set: MAME's hook.zip (or a file in a folder of its unzipped ROMs)";
 	o.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER;
 	if (GetOpenFileNameA(&o)) {
-		if (app_load_rom(a, file)) { lpage = L_MAIN; lsel = 0; flash("ROM SET FOUND: YOU ARE READY TO PLAY"); }
-		else flash("THAT IS NOT A HOOK ROM SET: SEE THE REASON ABOVE");
+		if (app_load_rom(a, file)) { lpage = L_MAIN; lsel = 0; flash("ROM set found: you are ready to play"); sfx_select(); }
+		else flash("That is not a Hook ROM set: see the reason on the screen");
 	}
 #else
-	flash("DROP HOOK.ZIP ON THE WINDOW");
+	flash("Drop hook.zip on the window");
 	(void)a;
 #endif
 }
@@ -137,7 +146,8 @@ static void finish_edit(App *a, bool accept)
 {
 	editing = false;
 	SDL_StopTextInput();
-	if (!accept) return;
+	if (!accept) { sfx_back(); return; }
+	sfx_select();
 	if (edit_target == 0) {
 		/* the name: letters, digits and a few signs */
 		char clean[16];
@@ -147,7 +157,7 @@ static void finish_edit(App *a, bool accept)
 		clean[n] = 0;
 		if (n) snprintf(a->cfg.player_name, sizeof(a->cfg.player_name), "%s", clean);
 	} else if (edit_target == 2) {
-		if (edit_buf[0]) { if (np_add_friend_code(a->np, edit_buf)) flash("SENDING TO YOUR FRIEND: KEEP THEIR JOIN SCREEN OPEN"); else flash(a->np->status); }
+		if (edit_buf[0]) { if (np_add_friend_code(a->np, edit_buf)) flash("Sending to your friend: keep their join screen open"); else flash(a->np->status); }
 	} else {
 		if (!edit_buf[0]) return;
 		snprintf(a->cfg.last_code, sizeof(a->cfg.last_code), "%.31s", edit_buf);
@@ -170,18 +180,28 @@ static void host_game(App *a)
 	else flash(a->np->status);
 }
 
+static void need_rom(void) { flash("Choose your ROM set first"); sfx_back(); }
+
 static void activate(App *a, int dir)
 {
 	Netplay *n = a->np;
+	UiItem it[UI_MAX_ITEMS];
+	int count = page_items(a, it);
+	if (lsel < count && !it[lsel].enabled && !dir) {
+		if (lpage == L_MAIN) need_rom();
+		else if (lpage == L_HOST) { flash("Waiting for at least one more player"); sfx_back(); }
+		return;
+	}
+	if (!dir || (lsel < count && it[lsel].value)) sfx_select();
 	switch (lpage) {
 	case L_MAIN:
 		if (dir) return;
 		switch (lsel) {
-		case 0: if (a->have_rom) app_start_local(a); else flash("CHOOSE YOUR ROM SET FIRST"); break;
-		case 1: if (a->have_rom) { lpage = L_ONLINE; lsel = 0; } else flash("CHOOSE YOUR ROM SET FIRST"); break;
+		case 0: app_start_local(a); break;
+		case 1: lpage = L_ONLINE; lsel = 0; break;
 		case 2: choose_rom_file(a); break;
 		case 3: lpage = L_SETTINGS; lsel = 0; break;
-		case 4: if (a->have_rom) menu_open_page(a, 4); else flash("CHOOSE YOUR ROM SET FIRST"); break;
+		case 4: menu_open_page(a, 4); break;
 		case 5: a->running = false; break;
 		}
 		break;
@@ -205,7 +225,7 @@ static void activate(App *a, int dir)
 		case 0: {
 			int want = n->max_players == 2 ? 4 : 2;
 			np_set_cabinet(n, want);
-			if (n->max_players != want) flash("PLAYERS 3 AND 4 ARE IN THE GAME: STAYS AT 4");
+			if (n->max_players != want) flash("Players 3 and 4 are in the game: it stays at 4");
 			a->cfg.four_players = n->max_players == 4;
 			break;
 		}
@@ -214,7 +234,7 @@ static void activate(App *a, int dir)
 			if (dir) break;
 			n->set.dsw = (uint16_t)a->cfg.dsw;
 			n->set.delay = (uint8_t)a->cfg.net_delay;
-			if (!np_start(n)) flash("WAITING FOR AT LEAST ONE MORE PLAYER");
+			if (!np_start(n)) flash("Waiting for at least one more player");
 			break;
 		case 3: if (!dir) start_edit(2, ""); break;
 		case 4: if (!dir) { np_leave(n); lpage = L_ONLINE; lsel = 1; } break;
@@ -237,6 +257,7 @@ static void activate(App *a, int dir)
 
 static void back(App *a)
 {
+	if (lpage != L_MAIN && lpage != L_NEED_ROM) sfx_back();
 	switch (lpage) {
 	case L_MAIN: break;
 	case L_SETTINGS: lpage = a->have_rom ? L_MAIN : L_NEED_ROM; lsel = a->have_rom ? 3 : 1; break;
@@ -252,11 +273,20 @@ static void copy_code(App *a)
 {
 	if (lpage == L_HOST && a->np->code[0]) {
 		SDL_SetClipboardText(a->np->code);
-		flash("GAME CODE COPIED: PASTE IT TO YOUR FRIENDS");
+		flash("Game code copied: paste it to your friends");
+		sfx_select();
 	} else if (lpage == L_JOIN && a->np->my_code[0]) {
 		SDL_SetClipboardText(a->np->my_code);
-		flash("JOIN-BACK CODE COPIED: SEND IT TO THE HOST");
+		flash("Join-back code copied: send it to the host");
+		sfx_select();
 	}
+}
+
+static void move_sel(App *a, int d)
+{
+	int n = items_on(a);
+	lsel = (lsel + n + d) % n;
+	sfx_move();
 }
 
 bool launcher_event(App *a, const SDL_Event *e)
@@ -287,13 +317,13 @@ bool launcher_event(App *a, const SDL_Event *e)
 			return true;
 		}
 		if (e->type == SDL_CONTROLLERBUTTONDOWN && e->cbutton.button == SDL_CONTROLLER_BUTTON_B) { finish_edit(a, false); return true; }
-		return e->type == SDL_KEYUP;
+		if (e->type == SDL_MOUSEBUTTONDOWN && e->button.button == SDL_BUTTON_RIGHT) { finish_edit(a, false); return true; }
+		return e->type == SDL_KEYUP || e->type == SDL_MOUSEBUTTONDOWN;
 	}
-	int n = items_on(a);
 	if (e->type == SDL_KEYDOWN) {
 		switch (e->key.keysym.sym) {
-		case SDLK_UP: lsel = (lsel + n - 1) % n; return true;
-		case SDLK_DOWN: lsel = (lsel + 1) % n; return true;
+		case SDLK_UP: move_sel(a, -1); return true;
+		case SDLK_DOWN: move_sel(a, 1); return true;
 		case SDLK_LEFT: activate(a, -1); return true;
 		case SDLK_RIGHT: activate(a, 1); return true;
 		case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_z: activate(a, 0); return true;
@@ -305,14 +335,32 @@ bool launcher_event(App *a, const SDL_Event *e)
 	}
 	if (e->type == SDL_CONTROLLERBUTTONDOWN) {
 		switch (e->cbutton.button) {
-		case SDL_CONTROLLER_BUTTON_DPAD_UP: lsel = (lsel + n - 1) % n; return true;
-		case SDL_CONTROLLER_BUTTON_DPAD_DOWN: lsel = (lsel + 1) % n; return true;
+		case SDL_CONTROLLER_BUTTON_DPAD_UP: move_sel(a, -1); return true;
+		case SDL_CONTROLLER_BUTTON_DPAD_DOWN: move_sel(a, 1); return true;
 		case SDL_CONTROLLER_BUTTON_DPAD_LEFT: activate(a, -1); return true;
 		case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: activate(a, 1); return true;
 		case SDL_CONTROLLER_BUTTON_A: case SDL_CONTROLLER_BUTTON_START: activate(a, 0); return true;
 		case SDL_CONTROLLER_BUTTON_B: back(a); return true;
 		case SDL_CONTROLLER_BUTTON_Y: copy_code(a); return true;
 		}
+		return true;
+	}
+	/* the mouse: point at a button, click it; the right button goes back */
+	if (e->type == SDL_MOUSEMOTION) {
+		int i = ui_hit(e->motion.x * UI_W / M92_SCREEN_W, e->motion.y * UI_H / M92_SCREEN_H);
+		if (i >= 0 && i != lsel && i < items_on(a)) { lsel = i; sfx_move(); }
+		return true;
+	}
+	if (e->type == SDL_MOUSEBUTTONDOWN) {
+		int x = e->button.x * UI_W / M92_SCREEN_W, y = e->button.y * UI_H / M92_SCREEN_H;
+		if (e->button.button == SDL_BUTTON_RIGHT) { back(a); return true; }
+		if (e->button.button != SDL_BUTTON_LEFT) return true;
+		int i = ui_hit(x, y);
+		if (i >= 0 && i < items_on(a)) { lsel = i; activate(a, ui_hit_side(x, i)); }
+		return true;
+	}
+	if (e->type == SDL_MOUSEWHEEL) {
+		if (e->wheel.y) move_sel(a, e->wheel.y > 0 ? -1 : 1);
 		return true;
 	}
 	return false;
@@ -339,167 +387,237 @@ void launcher_update(App *a)
 			lsel = 0;
 		}
 	}
+	int count = items_on(a);
+	if (lsel >= count) lsel = count - 1;
 }
 
-static void players_list(App *a, uint32_t *fb, int w, int h, int y)
+/* ---- drawing ---------------------------------------------------------------------------- */
+#define COL_X 120
+#define COL_W 520
+#define BTN_H 70
+#define BTN_GAP 8
+#define INFO_X 720
+#define INFO_W 490
+
+#define P_MAIN "+:Arrows:Move|A:Enter:Select|B:Esc:Back"
+#define P_SET "+:Arrows:Move|+:Left/Right:Change|A:Enter:Select|B:Esc:Back"
+
+static int heading(UiCanvas *c, int x, int y, const char *s)
+{
+	char up[96];
+	size_t i = 0;
+	for (; s[i] && i < sizeof(up) - 1; i++) up[i] = (s[i] >= 'a' && s[i] <= 'z') ? (char)(s[i] - 32) : s[i];
+	up[i] = 0;
+	ui_text_ex(c, FONT_ARCADE, 36, x, y, up, UI_RGBA(255, 232, 160, 255), UI_RGBA(240, 160, 60, 255), UI_RGBA(40, 14, 4, 255), 3,
+		UI_RGBA(0, 0, 0, 150));
+	return y + 52;
+}
+
+static int body(UiCanvas *c, int x, int y, int w, const char *s, uint32_t col)
+{
+	return ui_wrap(c, FONT_TEXT, 27, x, y, w, s, col) + 8;
+}
+
+static int players_list(App *a, UiCanvas *c, int x, int y)
 {
 	Netplay *n = a->np;
-	char t[64];
-	snprintf(t, sizeof(t), "PLAYERS %d OF %d", np_player_count(n), n->max_players);
-	overlay_text(fb, w, h, 24, y, t, CYAN);
-	y += 11;
+	char t[96];
+	snprintf(t, sizeof(t), "Players %d of %d", np_player_count(n), n->max_players);
+	y = heading(c, x, y, t);
 	for (int s = 0; s < n->max_players; s++) {
+		bool me = s == n->my_slot;
+		if (me) ui_band(c, x - 20, y - 2, INFO_W - 20, 44, UI_RGBA(120, 30, 14, 150));
+		snprintf(t, sizeof(t), "%dP", s + 1);
+		static const uint32_t pc[4] = { UI_RGBA(255, 90, 80, 255), UI_RGBA(90, 160, 255, 255), UI_RGBA(110, 220, 110, 255), UI_RGBA(255, 210, 70, 255) };
+		ui_text_ex(c, FONT_ARCADE, 34, x, y, t, pc[s], pc[s], UI_RGBA(20, 10, 6, 255), 3, 0);
 		if (n->slot_used[s]) {
-			snprintf(t, sizeof(t), "%dP  %-15s%s%s", s + 1, n->slot_name[s], s == 0 ? " (HOST)" : "", s == n->my_slot ? " (YOU)" : "");
-			overlay_text(fb, w, h, 30, y, t, s == n->my_slot ? YELLOW : WHITE);
+			snprintf(t, sizeof(t), "%s%s%s", n->slot_name[s], s == 0 ? "  (host)" : "", me ? "  (you)" : "");
+			ui_text(c, FONT_TEXT_BOLD, 28, x + 70, y + 3, t, me ? UI_CREAM : UI_RGBA(220, 214, 230, 255));
 		} else {
-			snprintf(t, sizeof(t), "%dP  WAITING...", s + 1);
-			overlay_text(fb, w, h, 30, y, t, 0x606070);
+			ui_text(c, FONT_TEXT, 28, x + 70, y + 3, "waiting...", UI_RGBA(130, 124, 150, 255));
 		}
-		y += 10;
+		y += 48;
 	}
+	return y;
 }
 
-static void rom_box(App *a, uint32_t *fb, int w, int h, int y)
+static void rom_line(App *a, UiCanvas *c, int y)
 {
-	char t[96];
+	char t[200];
 	if (a->have_rom) {
-		snprintf(t, sizeof(t), "ROM SET: %s  [%s]", a->roms.info.title, a->roms.info.set);
-		overlay_text(fb, w, h, 24, y, t, WHITE);
-		snprintf(t, sizeof(t), "CHECK WORDS: %s", a->roms.info.words);
-		overlay_text(fb, w, h, 24, y + 10, t, GREEN);
-		snprintf(t, sizeof(t), "ID %s  - VERIFIED", a->roms.info.id_text);
-		overlay_text(fb, w, h, 24, y + 20, t, GREY);
-	} else {
-		overlay_text(fb, w, h, 24, y, "NO ROM SET YET: DROP HOOK.ZIP ON THIS WINDOW", YELLOW);
-		if (a->rom_error[0]) wrap(fb, w, h, 24, y + 12, 46, a->rom_error, RED);
+		snprintf(t, sizeof(t), "%s  [%s]   -   %s   -   verified", a->roms.info.title, a->roms.info.set, a->roms.info.words);
+		int w = ui_text_width(FONT_TEXT_BOLD, 26, t);
+		ui_band(c, UI_W / 2 - w / 2 - 120, y - 6, w + 240, 44, UI_RGBA(0, 0, 10, 150));
+		ui_text(c, FONT_TEXT_BOLD, 26, UI_W / 2 - w / 2, y, t, UI_RGBA(170, 235, 175, 255));
 	}
 }
 
-void launcher_draw(App *a, uint32_t *fb, int w, int h)
+static void code_box(UiCanvas *c, int x, int y, int w, const char *code)
 {
-	/* the attract mode, dimmed */
-	for (int i = 0; i < w * h; i++) {
-		uint32_t p = fb[i];
-		fb[i] = ((p >> 2) & 0x3f3f3f) + 0x0a0610;
-	}
+	ui_band(c, x - 30, y, w + 60, 86, UI_RGBA(90, 26, 10, 200));
+	ui_band(c, x - 30, y, w + 60, 3, UI_RGBA(255, 210, 120, 220));
+	ui_band(c, x - 30, y + 83, w + 60, 3, UI_RGBA(255, 210, 120, 220));
+	int tw = ui_text_width(FONT_ARCADE, 54, code);
+	ui_text_ex(c, FONT_ARCADE, 54, x + (w - tw) / 2, y + 12, code, UI_RGBA(255, 250, 220, 255), UI_RGBA(255, 180, 50, 255),
+		UI_RGBA(50, 14, 4, 255), 4, UI_RGBA(0, 0, 0, 160));
+}
+
+static const char *settings_help[] = {
+	"Window size, fullscreen, sharp or smooth pixels, scanlines and the frame counter.",
+	"How loud the game is, how loud this music is, and the sound's latency.",
+	"The arcade's own switches: lives, difficulty, coins, demo sounds, two or four players.",
+	"Choose each player's keys. Game pads work by themselves.",
+	"Back to the main menu.",
+};
+
+void launcher_draw(App *a, UiCanvas *c, double t)
+{
 	Netplay *n = a->np;
-	char t[96];
+	UiItem it[UI_MAX_ITEMS];
+	int count = page_items(a, it);
+	char s[256];
 	int y;
+	bool sub = lpage != L_MAIN && lpage != L_NEED_ROM;
+	const UiArt *art = a->have_rom ? ui_get_art() : NULL;
+	if (art && !art->logo.px) art = NULL;
+	ui_scene_draw(c, t, sub ? 130 : 0);
+	const char *prompts = P_MAIN;
 	switch (lpage) {
 	case L_MAIN:
-		overlay_text_scaled(fb, w, h, 24, 12, "HOOK", 0xffd040, 4);
-		overlay_text(fb, w, h, 150, 30, "RECOMPILED " HOOK_VERSION, WHITE);
-		overlay_text(fb, w, h, 150, 40, "IREM 1992 - NATIVE PORT", GREY);
-		rom_box(a, fb, w, h, 58);
-		y = 120;
-		y = item(fb, w, h, y, 0, "PLAY", NULL, a->have_rom);
-		y = item(fb, w, h, y, 1, "PLAY ONLINE", NULL, a->have_rom);
-		y = item(fb, w, h, y, 2, a->have_rom ? "CHANGE ROM SET..." : "CHOOSE ROM SET...", NULL, true);
-		y = item(fb, w, h, y, 3, "SETTINGS", NULL, true);
-		y = item(fb, w, h, y, 4, "REPLAYS", NULL, a->have_rom);
-		y = item(fb, w, h, y, 5, "QUIT", NULL, true);
-		overlay_text(fb, w, h, 24, 222, "ARROWS / PAD: MOVE   ENTER / A: CHOOSE", GREY);
-		break;
-	case L_SETTINGS:
-		overlay_text_scaled(fb, w, h, 24, 14, "SETTINGS", GREEN, 2);
-		y = 50;
-		y = item(fb, w, h, y, 0, "VIDEO", NULL, true);
-		y = item(fb, w, h, y, 1, "AUDIO", NULL, true);
-		y = item(fb, w, h, y, 2, "GAME (LIVES, DIFFICULTY, COINS)", NULL, true);
-		y = item(fb, w, h, y, 3, "CONTROLS", NULL, true);
-		y = item(fb, w, h, y, 4, "BACK", NULL, true);
-		break;
-	case L_ONLINE: {
-		overlay_text_scaled(fb, w, h, 24, 14, "PLAY ONLINE", GREEN, 2);
-		y = 44;
-		y = item(fb, w, h, y, 0, "YOUR NAME", editing && edit_target == 0 ? edit_buf : a->cfg.player_name, true);
-		y = item(fb, w, h, y, 1, "HOST A GAME", NULL, true);
-		y = item(fb, w, h, y, 2, "JOIN WITH A GAME CODE", NULL, true);
-		snprintf(t, sizeof(t), "< %d FRAME%s >", a->cfg.net_delay, a->cfg.net_delay > 1 ? "S" : "");
-		y = item(fb, w, h, y, 3, "INPUT DELAY", t, true);
-		y = item(fb, w, h, y, 4, "BACK", NULL, true);
-		y += 8;
-		y = wrap(fb, w, h, 24, y, 46, "HOST: YOU GET A GAME CODE TO SEND YOUR FRIENDS. JOIN: PASTE A FRIEND'S CODE. "
-			"NO ACCOUNTS AND NO SERVER: THE CODE TELLS THE GAME WHERE THE HOST IS, AND YOUR ROUTER IS ASKED TO OPEN "
-			"THE WAY BY ITSELF. FRIENDS ON YOUR OWN NETWORK ARE FOUND TOO.", GREY);
-		y += 4;
-		snprintf(t, sizeof(t), "EVERYONE NEEDS THE SAME ROM SET: %s", a->roms.info.words);
-		wrap(fb, w, h, 24, y, 46, t, GREEN);
-		if (editing && edit_target == 0) overlay_text(fb, w, h, 24, 222, "TYPE YOUR NAME, ENTER TO KEEP, ESC TO CANCEL", YELLOW);
-		break;
-	}
-	case L_HOST:
-		overlay_text_scaled(fb, w, h, 24, 10, "HOSTING", GREEN, 2);
-		if (n->phase == NP_HOST_SETUP) {
-			overlay_text(fb, w, h, 24, 50, "GETTING READY...", WHITE);
-			wrap(fb, w, h, 24, 64, 46, n->status, GREY);
-			item(fb, w, h, 200, 0, "CANCEL", NULL, true);
-			break;
+		if (art) {
+			/* Captain Hook's own hook, rising from the corner */
+			if (art->hook.px) {
+				float hs = 2.0f, bob = 6.0f * sinf((float)t * 1.1f);
+				ui_blit_scaled(c, &art->hook, UI_W - art->hook.w * hs + 40, UI_H - art->hook.h * hs + 60 + bob, hs, 255, false);
+			}
+			/* the game's logo, as big as fits above the menu */
+			float ls = 250.0f / art->logo.h;
+			if (ls * art->logo.w > 640) ls = 640.0f / art->logo.w;
+			if (ls > 2.0f && ls < 2.4f) ls = 2.0f;   /* whole pixels when it is close */
+			float lx = UI_W / 2 - art->logo.w * ls / 2;
+			if (art->logo_shadow.px) ui_blit_scaled(c, &art->logo_shadow, lx - 8 * ls + 6, 12 - 8 * ls + 10, ls, 255, true);
+			ui_blit_scaled(c, &art->logo, lx, 12, ls, 255, ls != 2.0f);
+		} else {
+			ui_logo(c, UI_W / 2, 10, 250, t);
 		}
-		overlay_text(fb, w, h, 24, 34, "GAME CODE (C / PAD Y: COPY)", GREY);
-		overlay_text_scaled(fb, w, h, 24, 46, n->code, YELLOW, 2);
-		y = wrap(fb, w, h, 24, 66, 46, n->status, n->upnp_ok ? GREEN : YELLOW);
-		players_list(a, fb, w, h, y + 4);
-		y = 134;
-		y = item(fb, w, h, y, 0, "CABINET", n->max_players == 4 ? "< 4 PLAYERS >" : "< 2 PLAYERS >", true);
-		y = item(fb, w, h, y, 1, "GAME SETTINGS", NULL, true);
-		y = item(fb, w, h, y, 2, "START THE GAME", NULL, np_player_count(n) >= 2);
-		y = item(fb, w, h, y, 3, "ADD A FRIEND'S JOIN-BACK CODE", NULL, true);
-		y = item(fb, w, h, y, 4, "CLOSE THE GAME", NULL, true);
-		snprintf(t, sizeof(t), "ROM: %s - %s", a->roms.info.title, a->roms.info.words);
-		wrap(fb, w, h, 24, 204, 46, t, GREY);
-		break;
-	case L_JOIN:
-		overlay_text_scaled(fb, w, h, 24, 10, "JOINING", GREEN, 2);
-		wrap(fb, w, h, 24, 36, 46, n->status, WHITE);
-		if (n->phase == NP_JOIN_LOBBY || n->phase == NP_STARTING) {
-			bool same = !strcmp(n->host_rom_words, a->roms.info.words);
-			snprintf(t, sizeof(t), "HOST'S ROM: %s %s", n->host_rom_words, same ? "- SAME AS YOURS" : "");
-			overlay_text(fb, w, h, 24, 60, t, same ? GREEN : RED);
-			snprintf(t, sizeof(t), "CABINET: %d PLAYERS", n->max_players);
-			overlay_text(fb, w, h, 24, 72, t, GREY);
-			players_list(a, fb, w, h, 88);
-			overlay_text(fb, w, h, 24, 150, "THE HOST STARTS THE GAME", GREY);
-		}
-		if (n->phase == NP_JOINING && net_ms() - n->join_started > 4000 && n->my_code[0]) {
-			overlay_text(fb, w, h, 24, 100, "NOT CONNECTING? SEND THE HOST THIS CODE:", YELLOW);
-			overlay_text_scaled(fb, w, h, 24, 112, n->my_code, YELLOW, 2);
-			wrap(fb, w, h, 24, 134, 46, "THEY CHOOSE ADD A FRIEND'S JOIN-BACK CODE AND TYPE IT. KEEP THIS SCREEN OPEN. "
-				"(C OR PAD Y COPIES IT)", GREY);
-		}
-		item(fb, w, h, 200, 0, "LEAVE", NULL, true);
+		ui_text_ex(c, FONT_FANCY, 34, UI_W / 2 - ui_text_width(FONT_FANCY, 34, "Recompiled for PC   -   Irem, 1992") / 2, 280,
+			"Recompiled for PC   -   Irem, 1992", UI_CREAM, UI_RGBA(230, 210, 170, 255), UI_RGBA(10, 6, 20, 200), 2, 0);
+		ui_menu(c, UI_W / 2 - 260, 336, 520, BTN_H, BTN_GAP, it, count, lsel, t);
+		rom_line(a, c, 830);
 		break;
 	case L_NEED_ROM:
-		overlay_text_scaled(fb, w, h, 24, 12, "HOOK", 0xffd040, 4);
-		overlay_text(fb, w, h, 150, 30, "RECOMPILED " HOOK_VERSION, WHITE);
-		overlay_text(fb, w, h, 24, 56, "WELCOME! THIS NEEDS YOUR OWN COPY OF THE GAME:", WHITE);
-		y = wrap(fb, w, h, 24, 70, 46, "MAME'S ROM SET HOOK.ZIP (HOOK, WORLD VERSION). "
-			"FIND IT WITH THE BROWSER, OR DROP IT ON THIS WINDOW. A FOLDER OF ITS UNZIPPED ROMS WORKS TOO: "
-			"PICK ANY FILE IN IT. IT IS ONLY READ, NEVER CHANGED, AND REMEMBERED FOR NEXT TIME.", GREY);
-		if (a->rom_error[0]) y = wrap(fb, w, h, 24, y + 6, 46, a->rom_error, RED);
-		y = y + 10 > 150 ? y + 10 : 150;
-		y = item(fb, w, h, y, 0, "BROWSE FOR THE ROM SET...", NULL, true);
-		y = item(fb, w, h, y, 1, "SETTINGS", NULL, true);
-		y = item(fb, w, h, y, 2, "QUIT", NULL, true);
-		overlay_text(fb, w, h, 24, 222, "ENTER / A: CHOOSE    OR DROP HOOK.ZIP HERE", GREY);
+		ui_logo(c, UI_W / 2, 6, 200, t);
+		ui_band(c, 80, 250, UI_W - 160, 330, UI_RGBA(0, 0, 12, 170));
+		y = heading(c, 200, 272, "Welcome aboard, matey!");
+		y = body(c, 200, y, UI_W - 400, "This needs your own copy of the arcade game: MAME's ROM set hook.zip "
+			"(Hook, World version). Find it with the browser, or drop it on this window. A folder of its unzipped "
+			"ROMs works too: pick any file in it. It is only read, never changed, and remembered for next time.", UI_CREAM);
+		if (a->rom_error[0]) body(c, 200, y + 2, UI_W - 400, a->rom_error, UI_RED);
+		ui_menu(c, UI_W / 2 - 300, 610, 600, BTN_H, BTN_GAP, it, count, lsel, t);
+		break;
+	case L_SETTINGS:
+		ui_page_title(c, "Settings", t);
+		ui_menu(c, UI_W / 2 - 280, 220, 560, BTN_H + 6, 12, it, count, lsel, t);
+		ui_band(c, 140, 700, UI_W - 280, 100, UI_RGBA(0, 0, 12, 150));
+		{
+			const char *h = settings_help[lsel < 5 ? lsel : 4];
+			int w = ui_text_width(FONT_TEXT, 28, h);
+			if (w < UI_W - 360) ui_text(c, FONT_TEXT, 28, (UI_W - w) / 2, 734, h, UI_CREAM);
+			else body(c, 200, 716, UI_W - 400, h, UI_CREAM);
+		}
+		break;
+	case L_ONLINE:
+		ui_page_title(c, "Play Online", t);
+		ui_menu(c, COL_X, 230, COL_W, BTN_H, BTN_GAP + 6, it, count, lsel, t);
+		ui_band(c, INFO_X - 40, 210, INFO_W + 80, 600, UI_RGBA(0, 0, 12, 160));
+		y = heading(c, INFO_X, 232, "No accounts, no server");
+		y = body(c, INFO_X, y, INFO_W - 20, "Host: you get a game code to send your friends. Join: paste a friend's code. "
+			"Your router is asked to open the way by itself, and friends on your own network are found too.", UI_CREAM);
+		y = heading(c, INFO_X, y + 14, "Same game for all");
+		y = body(c, INFO_X, y, INFO_W - 20, "Everyone needs the same ROM set. Compare these words:", UI_CREAM);
+		ui_text_ex(c, FONT_ARCADE, 38, INFO_X, y + 2, a->roms.info.words, UI_RGBA(190, 255, 190, 255), UI_RGBA(90, 210, 100, 255),
+			UI_RGBA(6, 30, 10, 255), 3, 0);
+		if (art) {
+			/* the Lost Boys, as the character select shows them */
+			int px = COL_X + 10;
+			for (int i = 0; i < ART_PORTRAITS; i++) {
+				const UiCanvas *p = &art->portrait[i];
+				if (!p->px) continue;
+				ui_blit_scaled(c, p, (float)px, 640, 2.0f, 255, false);
+				px += p->w * 2 + 14;
+			}
+		}
+		if (editing && edit_target == 0) prompts = "A:Enter:Keep|B:Esc:Cancel";
+		else prompts = P_SET;
+		break;
+	case L_HOST:
+		ui_page_title(c, "Hosting", t);
+		ui_menu(c, COL_X, 230, COL_W, BTN_H, BTN_GAP + 6, it, count, lsel, t);
+		ui_band(c, INFO_X - 40, 200, INFO_W + 80, 640, UI_RGBA(0, 0, 12, 160));
+		if (n->phase == NP_HOST_SETUP) {
+			y = heading(c, INFO_X, 226, "Getting ready...");
+			body(c, INFO_X, y, INFO_W - 20, n->status, UI_CREAM);
+			break;
+		}
+		y = heading(c, INFO_X, 218, "Your game code");
+		code_box(c, INFO_X, y, INFO_W - 20, n->code);
+		y += 100;
+		y = body(c, INFO_X, y, INFO_W - 20, n->status, n->upnp_ok ? UI_GREEN : UI_RGBA(255, 220, 120, 255));
+		players_list(a, c, INFO_X, y + 4);
+		prompts = "+:Arrows:Move|A:Enter:Select|Y:C:Copy Code|B:Esc:Close";
+		break;
+	case L_JOIN:
+		ui_page_title(c, "Joining", t);
+		ui_menu(c, COL_X, 230, COL_W, BTN_H, BTN_GAP, it, count, lsel, t);
+		ui_band(c, INFO_X - 40, 200, INFO_W + 80, 640, UI_RGBA(0, 0, 12, 160));
+		y = body(c, INFO_X, 226, INFO_W - 20, n->status, UI_CREAM);
+		if (n->phase == NP_JOIN_LOBBY || n->phase == NP_STARTING) {
+			bool same = !strcmp(n->host_rom_words, a->roms.info.words);
+			y = heading(c, INFO_X, y + 6, "The host's ROM set");
+			ui_text_ex(c, FONT_ARCADE, 36, INFO_X, y, n->host_rom_words, same ? UI_GREEN : UI_RED, same ? UI_GREEN : UI_RED,
+				UI_RGBA(10, 10, 10, 255), 3, 0);
+			y += 46;
+			ui_text(c, FONT_TEXT_BOLD, 26, INFO_X, y, same ? "The same as yours" : "Different from yours!", same ? UI_GREEN : UI_RED);
+			y += 40;
+			snprintf(s, sizeof(s), "Cabinet: %d players", n->max_players);
+			ui_text(c, FONT_TEXT, 26, INFO_X, y, s, UI_DIM);
+			y = players_list(a, c, INFO_X, y + 44);
+			ui_text(c, FONT_TEXT, 26, INFO_X, y + 6, "The host starts the game", UI_DIM);
+		}
+		if (n->phase == NP_JOINING && net_ms() - n->join_started > 4000 && n->my_code[0]) {
+			y = heading(c, INFO_X, y + 10, "Not connecting?");
+			y = body(c, INFO_X, y, INFO_W - 20, "Send the host this join-back code. They choose Add a Join-Back Code "
+				"and type it. Keep this screen open.", UI_CREAM);
+			code_box(c, INFO_X, y + 4, INFO_W - 20, n->my_code);
+		}
+		prompts = "A:Enter:Leave|Y:C:Copy Code";
 		break;
 	case L_ENDED:
-		overlay_text_scaled(fb, w, h, 24, 14, "ONLINE", GREEN, 2);
-		wrap(fb, w, h, 24, 50, 46, ended_text, WHITE);
-		item(fb, w, h, 200, 0, "OK", NULL, true);
+		ui_page_title(c, "Online", t);
+		ui_band(c, 80, 250, UI_W - 160, 300, UI_RGBA(0, 0, 12, 170));
+		body(c, 200, 290, UI_W - 400, ended_text, UI_CREAM);
+		ui_menu(c, UI_W / 2 - 200, 600, 400, BTN_H, BTN_GAP, it, count, lsel, t);
+		prompts = "A:Enter:OK";
 		break;
 	}
+	if (lpage == L_MAIN || lpage == L_NEED_ROM)
+		ui_text(c, FONT_TEXT, 22, UI_W - 30 - ui_text_width(FONT_TEXT, 22, "v" HOOK_VERSION), 14, "v" HOOK_VERSION, UI_DIM);
 	if (editing && (edit_target == 1 || edit_target == 2)) {
-		/* the code entry box over everything */
-		for (int yy = 80; yy < 160; yy++)
-			for (int xx = 16; xx < w - 16; xx++) fb[yy * w + xx] = 0x101828;
-		overlay_text(fb, w, h, 24, 88, edit_target == 2 ? "ENTER YOUR FRIEND'S JOIN-BACK CODE" : "ENTER THE GAME CODE", WHITE);
-		overlay_text(fb, w, h, 24, 98, edit_target == 2 ? "(SHOWN ON THEIR JOIN SCREEN)" : "(OR AN ADDRESS, LIKE 192.168.1.5)", GREY);
-		snprintf(t, sizeof(t), "%s%s", edit_buf, (SDL_GetTicks() / 400) & 1 ? "_" : " ");
-		overlay_text_scaled(fb, w, h, 24, 114, t, YELLOW, 2);
-		overlay_text(fb, w, h, 24, 140, "CTRL+V: PASTE   ENTER: JOIN   ESC: BACK", GREY);
+		/* the code entry over everything */
+		ui_dim(c, 170);
+		int by = 280;
+		const char *title = edit_target == 2 ? "Join-back code" : "Enter the game code";
+		int tw = ui_text_width(FONT_TITLE, 90, title);
+		ui_text_ex(c, FONT_TITLE, 90, (UI_W - tw) / 2, by, title, UI_RGBA(255, 244, 196, 255), UI_RGBA(222, 138, 40, 255),
+			UI_RGBA(48, 18, 6, 255), 4, UI_RGBA(0, 0, 0, 200));
+		const char *hint = edit_target == 2 ? "Shown on your friend's join screen" : "Or an address, like 192.168.1.5";
+		ui_text(c, FONT_TEXT, 28, (UI_W - ui_text_width(FONT_TEXT, 28, hint)) / 2, by + 120, hint, UI_DIM);
+		snprintf(s, sizeof(s), "%s%s", edit_buf, (SDL_GetTicks() / 400) & 1 ? "_" : " ");
+		code_box(c, 200, by + 180, UI_W - 400, s);
+		prompts = "A:Enter:Join|X:Ctrl+V:Paste|B:Esc:Back";
+		ui_hits_clear();
 	}
-	if (lmsg[0] && SDL_GetTicks() < lmsg_until)
-		overlay_text(fb, w, h, 8, 230, lmsg, YELLOW);
+	if (!editing) ui_chickens(c, t);
+	ui_prompts(c, prompts);
+	if (lmsg[0] && SDL_GetTicks() < lmsg_until) ui_toast(c, lmsg, UI_RGBA(255, 226, 140, 255));
 }

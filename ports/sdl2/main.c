@@ -2,11 +2,17 @@
  * main.c - Hook (Irem, 1992) recompiled: the SDL2 frontend.
  *
  *   hook [--rom PATH] [--interp] [--headless --frames N [--dump FILE.ppm]]
+ *   hook --music-wav FILE.wav [SECONDS]   (the menus' original theme, to listen to)
+ *   hook --jukebox-wav FILE.wav [SECONDS] [TUNE]   (a tune of the ROM set's sound board; 0b: stage 1 boss)
+ *   hook --title-wav FILE.wav   (the title screen's theme, played by the game's sound chips)
  *
  * The board (runtime/m92) runs the recompiled main and sound programs; this
  * file owns the window, the frame pacing and the hotkeys.
  */
 #include "app.h"
+#include "ui.h"
+#include "theme.h"
+#include "art.h"
 #include "cpu/v33.h"
 #include "cpu/v35.h"
 #include "hook_sound_decrypt.h"
@@ -14,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
+#include <math.h>
 
 #ifdef _WIN32
 #include <direct.h>
@@ -32,7 +39,13 @@ static void debug_keys(void)
 {
 	static const char *spec;
 	static int init;
-	if (!init) { init = 1; spec = SDL_getenv("HOOK_DEBUG_KEYS"); }
+	if (!init) {
+		/* a copy: on Windows SDL_getenv answers in one shared buffer */
+		static char copy[1024];
+		const char *e = SDL_getenv("HOOK_DEBUG_KEYS");
+		init = 1;
+		if (e) { snprintf(copy, sizeof(copy), "%s", e); spec = copy; }
+	}
 	if (!spec) return;
 	for (const char *p = spec; p && *p; ) {
 		unsigned long f = strtoul(p, NULL, 10);
@@ -46,6 +59,20 @@ static void debug_keys(void)
 			name[n] = 0;
 			SDL_Event e;
 			memset(&e, 0, sizeof(e));
+			if (!strncmp(name, "pad", 3)) {
+				/* "pada", "paddpdown", "padstart": a game pad's button (SDL's names) */
+				e.type = SDL_CONTROLLERBUTTONDOWN;
+				e.cbutton.button = (Uint8)SDL_GameControllerGetButtonFromString(name + 3);
+				e.cbutton.state = SDL_PRESSED;
+				SDL_PushEvent(&e);
+				printf("debug pad %s at frame %lu%c", name + 3, loop_count, 10);
+				fflush(stdout);
+				e.type = SDL_CONTROLLERBUTTONUP;
+				e.cbutton.state = SDL_RELEASED;
+				SDL_PushEvent(&e);
+				p = comma ? comma + 1 : NULL;
+				continue;
+			}
 			e.type = SDL_KEYDOWN;
 			e.key.keysym.sym = SDL_GetKeyFromName(name);
 			e.key.keysym.scancode = SDL_GetScancodeFromKey(e.key.keysym.sym);
@@ -136,30 +163,87 @@ static void recreate_texture(App *a)
 	SDL_RenderSetLogicalSize(a->ren, M92_SCREEN_W, M92_SCREEN_H);
 }
 
+/* the textures of this frame to the renderer: the game, then the UI over it */
+static void draw_layers(App *a, bool game, bool ui)
+{
+	SDL_SetRenderDrawColor(a->ren, 0, 0, 0, 255);
+	SDL_RenderClear(a->ren);
+	if (game) SDL_RenderCopy(a->ren, a->tex, NULL, NULL);
+	if (ui) SDL_RenderCopy(a->ren, a->ui_tex, NULL, NULL);
+}
+
+/* HOOK_DEBUG_SHOT=frame: what the renderer drew, read back, as debug_shot.bmp */
+static void debug_shot(App *a, bool game, bool ui)
+{
+	static long shot_at = -2;
+	if (shot_at == -2) { const char *e = SDL_getenv("HOOK_DEBUG_SHOT"); shot_at = e ? atol(e) : -1; }
+	if (shot_at < 0 || (long)loop_count < shot_at) return;
+	int ow, oh;
+	SDL_GetRendererOutputSize(a->ren, &ow, &oh);
+	/* draw this frame's picture again over the whole output and read it back */
+	SDL_RenderSetLogicalSize(a->ren, 0, 0);
+	SDL_RenderSetViewport(a->ren, NULL);
+	draw_layers(a, game, ui);
+	SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, ow, oh, 32, SDL_PIXELFORMAT_ARGB8888);
+	int ok = s && SDL_RenderReadPixels(a->ren, NULL, SDL_PIXELFORMAT_ARGB8888, s->pixels, s->pitch) == 0;
+	SDL_RenderSetLogicalSize(a->ren, M92_SCREEN_W, M92_SCREEN_H);
+	if (ok) {
+		char path[1100];
+		snprintf(path, sizeof(path), "%sdebug_shot.bmp", a->base_dir);
+		SDL_SaveBMP(s, path);
+		printf("debug shot %dx%d at frame %llu\n", ow, oh, (unsigned long long)a->frames_run);
+		fflush(stdout);
+	}
+	if (s) SDL_FreeSurface(s);
+	shot_at = -1;
+	draw_layers(a, game, ui);
+}
+
 static void present(App *a)
 {
+	const double t = SDL_GetTicks() / 1000.0;
+	UiCanvas *c = ui_canvas();
+	const bool launcher = a->mode == MODE_LAUNCHER;
+	const bool toast = a->message[0] && SDL_GetTicks() < a->message_until;
+	bool ui = false;
+	/* the high-resolution layer: the launcher, the menu, messages */
+	if (launcher) {
+		if (a->menu_open) { ui_scene_draw(c, t, 120); menu_draw(a, c, t); }
+		else launcher_draw(a, c, t);
+		if (toast && a->menu_open) ui_toast(c, a->message, UI_RGBA(255, 226, 140, 255));
+		ui = true;
+	} else if (a->menu_open || toast) {
+		ui_clear(c, 0);
+		if (a->menu_open) menu_draw(a, c, t);
+		if (toast) ui_toast(c, a->message, UI_RGBA(255, 226, 140, 255));
+		ui = true;
+	}
+	if (ui) SDL_UpdateTexture(a->ui_tex, NULL, c->px, UI_W * 4);
+	if (launcher) {
+		/* the game is not running: only the title screen and its menus */
+		draw_layers(a, false, true);
+		debug_shot(a, false, true);
+		SDL_RenderPresent(a->ren);
+		return;
+	}
 	if (a->m) memcpy(screen_buf, a->m->frame_rgb, sizeof(screen_buf));
 	else memset(screen_buf, 0, sizeof(screen_buf));
-	if (a->mode == MODE_LAUNCHER) launcher_draw(a, screen_buf, M92_SCREEN_W, M92_SCREEN_H);
 	if (a->mode == MODE_NETGAME) {
-		char t[48];
-		snprintf(t, sizeof(t), "%dP  %dMS", a->np->my_slot + 1, np_ping(a->np));
-		overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, M92_SCREEN_W - 6 * (int)strlen(t) - 2, M92_SCREEN_H - 10, t, 0x80ff80);
+		char t2[48];
+		snprintf(t2, sizeof(t2), "%dP  %dMS", a->np->my_slot + 1, np_ping(a->np));
+		overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, M92_SCREEN_W - 6 * (int)strlen(t2) - 2, M92_SCREEN_H - 10, t2, 0x80ff80);
 		if (a->np->desynced)
 			overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, 2, 12, "OUT OF SYNC WITH THE OTHERS: LEAVE AND HOST AGAIN", 0xff6060);
 	}
 	if (a->cfg.show_fps) {
-		char t[32];
-		snprintf(t, sizeof(t), "%2.0f FPS", a->fps);
-		overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, 2, 2, t, 0xffffff);
+		char t2[32];
+		snprintf(t2, sizeof(t2), "%2.0f FPS", a->fps);
+		overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, 2, 2, t2, 0xffffff);
 	}
 	if (a->fast_forward) overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, M92_SCREEN_W - 26, 2, ">>", 0xffff40);
 	if (a->rewinding) overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, M92_SCREEN_W - 26, 2, "<<", 0x40ffff);
 	if (replay_playing() && ((SDL_GetTicks() / 500) & 1)) overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, 2, M92_SCREEN_H - 20, "REPLAY", 0xff6060);
 	if (a->paused && !a->menu_open) overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, 136, 112, "PAUSED", 0xffffff);
-	if (a->message[0] && SDL_GetTicks() < a->message_until)
-		overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, 2, M92_SCREEN_H - 10, a->message, 0xffffff);
-	if (a->menu_open) menu_draw(a, screen_buf, M92_SCREEN_W, M92_SCREEN_H);
 	const uint32_t *src = screen_buf;
 	int h = M92_SCREEN_H;
 	if (a->cfg.scanlines) {
@@ -177,34 +261,8 @@ static void present(App *a)
 		h *= 2;
 	}
 	SDL_UpdateTexture(a->tex, NULL, src, M92_SCREEN_W * 4);
-	SDL_SetRenderDrawColor(a->ren, 0, 0, 0, 255);
-	SDL_RenderClear(a->ren);
-	SDL_RenderCopy(a->ren, a->tex, NULL, NULL);
-	/* HOOK_DEBUG_SHOT=frame: what the renderer drew, read back, as debug_shot.bmp */
-	static long shot_at = -2;
-	if (shot_at == -2) { const char *e = SDL_getenv("HOOK_DEBUG_SHOT"); shot_at = e ? atol(e) : -1; }
-	if (shot_at >= 0 && (long)loop_count >= shot_at) {
-		int ow, oh;
-		SDL_GetRendererOutputSize(a->ren, &ow, &oh);
-		/* read the whole output: without the logical size, the viewport is the window */
-		/* draw this frame's picture again over the whole output and read it back */
-		SDL_RenderSetLogicalSize(a->ren, 0, 0);
-		SDL_RenderSetViewport(a->ren, NULL);
-		SDL_RenderClear(a->ren);
-		SDL_RenderCopy(a->ren, a->tex, NULL, NULL);
-		SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, ow, oh, 32, SDL_PIXELFORMAT_ARGB8888);
-		int ok = s && SDL_RenderReadPixels(a->ren, NULL, SDL_PIXELFORMAT_ARGB8888, s->pixels, s->pitch) == 0;
-		SDL_RenderSetLogicalSize(a->ren, M92_SCREEN_W, M92_SCREEN_H);
-		if (ok) {
-			char path[1100];
-			snprintf(path, sizeof(path), "%sdebug_shot.bmp", a->base_dir);
-			SDL_SaveBMP(s, path);
-			printf("debug shot %dx%d at frame %llu\n", ow, oh, (unsigned long long)a->frames_run);
-			fflush(stdout);
-		}
-		if (s) SDL_FreeSurface(s);
-		shot_at = -1;
-	}
+	draw_layers(a, true, ui);
+	debug_shot(a, true, ui);
 	SDL_RenderPresent(a->ren);
 	(void)h;
 }
@@ -243,10 +301,80 @@ static void hotkey(App *a, SDL_Keycode k, bool shift)
 	}
 }
 
+/* ---- menus with a pad: the left stick acts as the D-pad, and a held direction repeats ---- */
+static int nav_button = -1;          /* the D-pad button held (or the stick's direction) */
+static uint32_t nav_next;            /* when it repeats */
+static SDL_JoystickID nav_pad = -1;
+
+static bool menus_up(App *a) { return a->mode == MODE_LAUNCHER || a->menu_open; }
+
+static void nav_press(int button, SDL_JoystickID which)
+{
+	SDL_Event e;
+	SDL_zero(e);
+	e.type = SDL_CONTROLLERBUTTONDOWN;
+	e.cbutton.which = which;
+	e.cbutton.button = (Uint8)button;
+	e.cbutton.state = SDL_PRESSED;
+	SDL_PushEvent(&e);
+}
+
+/* a stick event to a D-pad press, once per push past the threshold */
+static void nav_stick(App *a, const SDL_Event *e)
+{
+	if (e->caxis.axis != SDL_CONTROLLER_AXIS_LEFTX && e->caxis.axis != SDL_CONTROLLER_AXIS_LEFTY) return;
+	SDL_GameController *gc = SDL_GameControllerFromInstanceID(e->caxis.which);
+	if (!gc) return;
+	int x = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTX);
+	int y = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTY);
+	int dir = -1;
+	const int on = 20000, off = 12000;
+	if (abs(y) >= abs(x)) { if (y < -on) dir = SDL_CONTROLLER_BUTTON_DPAD_UP; else if (y > on) dir = SDL_CONTROLLER_BUTTON_DPAD_DOWN; }
+	else { if (x < -on) dir = SDL_CONTROLLER_BUTTON_DPAD_LEFT; else if (x > on) dir = SDL_CONTROLLER_BUTTON_DPAD_RIGHT; }
+	bool centred = abs(x) < off && abs(y) < off;
+	if (nav_pad == e->caxis.which && nav_button >= 100) {
+		if (centred) nav_button = -1;                 /* let go */
+		else if (dir >= 0 && dir + 100 != nav_button) { nav_button = dir + 100; nav_next = SDL_GetTicks() + 380; nav_press(dir, e->caxis.which); }
+		return;
+	}
+	if (dir >= 0 && menus_up(a)) {
+		nav_button = dir + 100;   /* 100+: from the stick */
+		nav_pad = e->caxis.which;
+		nav_next = SDL_GetTicks() + 380;
+		nav_press(dir, e->caxis.which);
+	}
+}
+
+static void nav_repeat(App *a)
+{
+	if (nav_button < 0) return;
+	if (!menus_up(a)) { nav_button = -1; return; }
+	if (SDL_GetTicks() < nav_next) return;
+	nav_next = SDL_GetTicks() + 110;
+	nav_press(nav_button % 100, nav_pad);
+}
+
 static void handle_events(App *a)
 {
 	SDL_Event e;
+	nav_repeat(a);
 	while (SDL_PollEvent(&e)) {
+		if (e.type == SDL_CONTROLLERAXISMOTION) nav_stick(a, &e);
+		if (e.type == SDL_CONTROLLERBUTTONDOWN && menus_up(a) && e.cbutton.button >= SDL_CONTROLLER_BUTTON_DPAD_UP &&
+			e.cbutton.button <= SDL_CONTROLLER_BUTTON_DPAD_RIGHT && nav_button != e.cbutton.button + 100 && nav_button != e.cbutton.button) {
+			/* a real D-pad press: it repeats while held */
+			nav_button = e.cbutton.button;
+			nav_pad = e.cbutton.which;
+			nav_next = SDL_GetTicks() + 380;
+		}
+		if (e.type == SDL_CONTROLLERBUTTONUP && e.cbutton.button == nav_button) nav_button = -1;
+		/* Start and Back together: the menu (the Guide button is often taken by Windows) */
+		if (e.type == SDL_CONTROLLERBUTTONDOWN && a->mode != MODE_LAUNCHER && !a->menu_open &&
+			(e.cbutton.button == SDL_CONTROLLER_BUTTON_START || e.cbutton.button == SDL_CONTROLLER_BUTTON_BACK)) {
+			SDL_GameController *gc = SDL_GameControllerFromInstanceID(e.cbutton.which);
+			int other = e.cbutton.button == SDL_CONTROLLER_BUTTON_START ? SDL_CONTROLLER_BUTTON_BACK : SDL_CONTROLLER_BUTTON_START;
+			if (gc && SDL_GameControllerGetButton(gc, (SDL_GameControllerButton)other)) { menu_open(a); continue; }
+		}
 		if (e.type == SDL_QUIT) { a->running = false; continue; }
 		if (e.type == SDL_DROPFILE) {
 			char path[1024];
@@ -408,7 +536,7 @@ void app_to_launcher(App *a, const char *message)
 	a->mode = MODE_LAUNCHER;
 	a->paused = false;
 	if (a->m) {
-		m92_reset(a->m);   /* the attract mode behind the menus */
+		m92_reset(a->m);   /* the game stops; the title screen may play its tune */
 		hiscore_reset(a);
 		rewind_clear(a);
 	}
@@ -481,8 +609,192 @@ static void wav_header(FILE *f, uint32_t samples)
 static int headless_record;          /* --record: save a replay at the end */
 static const char *headless_play;    /* --play-replay NAME */
 
+/* the menus' music: the remix of the stage 1 boss tune (theme.c makes it from
+ * the ROM set the first time, a little each frame, then keeps it in
+ * title_music_cache.bin), or the original jig. True while the remix is still
+ * being made (the sound board is in use) */
+static bool menu_theme_update(App *a)
+{
+	bool want = a->have_rom && a->m && a->cfg.menu_theme == 0;
+	bool busy = want && title_music_update(a);
+	if (!want) title_music_abort(a);
+	music_use_remix(want);   /* the jig meanwhile */
+	return busy;
+}
+
+/* --title-video FILE SECONDS: the title screen as it looks and sounds, drawn
+ * frame by frame at 30 a second (not in real time, so nothing is dropped) and
+ * handed to ffmpeg with its sound (the music and the chickens). The pictures
+ * and the music come from their caches, made first if need be. */
+static int title_video(App *a, const char *path, double seconds)
+{
+	const int fps = 30, rate = 48000, per_frame = rate / fps;
+	const int frames = (int)(seconds * fps);
+	music_init(a->base_dir, rate);
+	launcher_open(a, NULL);
+	while (art_update(a, 600)) {}
+	if (!ui_get_art()) { fprintf(stderr, "no title pictures\n"); return 1; }
+	chicken_sounds_update(a);
+	while (title_music_update(a)) {}
+	music_use_remix(true);
+	if (!music_is_remix()) { fprintf(stderr, "no title music\n"); return 1; }
+	music_start_now();
+	char wav[1200], vid[1200], cmd[4000];
+	snprintf(wav, sizeof(wav), "%s.wav", path);
+	snprintf(vid, sizeof(vid), "%s.video.mkv", path);
+	FILE *fw = fopen(wav, "wb");
+	if (!fw) return 1;
+	{
+		uint8_t h[44] = { 'R', 'I', 'F', 'F' };
+		uint32_t bytes = (uint32_t)frames * per_frame * 2, v32;
+		uint16_t v16;
+		v32 = 36 + bytes; memcpy(h + 4, &v32, 4);
+		memcpy(h + 8, "WAVEfmt ", 8);
+		v32 = 16; memcpy(h + 16, &v32, 4);
+		v16 = 1; memcpy(h + 20, &v16, 2); memcpy(h + 22, &v16, 2);
+		v32 = (uint32_t)rate; memcpy(h + 24, &v32, 4);
+		v32 = (uint32_t)rate * 2; memcpy(h + 28, &v32, 4);
+		v16 = 2; memcpy(h + 32, &v16, 2);
+		v16 = 16; memcpy(h + 34, &v16, 2);
+		memcpy(h + 36, "data", 4); memcpy(h + 40, &bytes, 4);
+		fwrite(h, 1, 44, fw);
+	}
+	/* the pictures straight to ffmpeg (nearly lossless), the sound to the WAV; then the two together */
+	snprintf(cmd, sizeof(cmd), "ffmpeg -hide_banner -loglevel error -y -f rawvideo -pix_fmt bgra -s %dx%d -r %d -i - "
+		"-c:v libx264 -preset veryfast -crf 8 -pix_fmt yuv444p \"%s\"", UI_W, UI_H, fps, vid);
+	FILE *ff = _popen(cmd, "wb");
+	if (!ff) { fclose(fw); return 1; }
+	UiCanvas *c = ui_canvas();
+	static float mono[48000];
+	static int16_t pcm[48000];
+	for (int f = 0; f < frames; f++) {
+		double t = 1.0 + (double)f / fps;
+		launcher_draw(a, c, t);
+		/* half a second up from black at the start, two seconds down to it at the end */
+		float k = 1.0f;
+		if (f < fps / 2) k = (float)f / (fps / 2);
+		if (frames - f < 2 * fps) k = (float)(frames - f) / (2 * fps);
+		for (int i = 0; i < UI_W * UI_H; i++) {
+			uint32_t p = c->px[i];
+			if (k < 1.0f) p = (uint32_t)(((p >> 16) & 255) * k) << 16 | (uint32_t)(((p >> 8) & 255) * k) << 8 | (uint32_t)((p & 255) * k);
+			c->px[i] = p | 0xff000000u;
+		}
+		fwrite(c->px, 4, (size_t)UI_W * UI_H, ff);
+		memset(mono, 0, sizeof(float) * per_frame);
+		music_mix(mono, per_frame, 1.0f, 1.0f);
+		float ka = frames - f < 2 * fps ? (float)(frames - f) / (2 * fps) : 1.0f;
+		for (int i = 0; i < per_frame; i++) pcm[i] = (int16_t)(mono[i] * ka * 32767.0f);
+		fwrite(pcm, 2, (size_t)per_frame, fw);
+		if (f % (fps * 5) == 0) { printf("  %d s\n", f / fps); fflush(stdout); }
+	}
+	fclose(fw);
+	int rc = _pclose(ff);
+	if (rc == 0) {
+		snprintf(cmd, sizeof(cmd), "ffmpeg -hide_banner -loglevel error -y -i \"%s\" -i \"%s\" -c:v copy -c:a flac \"%s\"", vid, wav, path);
+		rc = system(cmd);
+	}
+	remove(wav);
+	remove(vid);
+	printf("title video: %.1f s to %s (ffmpeg %d)\n", frames / (double)fps, path, rc);
+	return rc == 0 ? 0 : 1;
+}
+
+/* --jukebox-wav: a tune of the sound board alone (remixed like the title screen's) to a WAV */
+static int jukebox_wav(App *a, const char *path, int seconds, int command)
+{
+	FILE *f = fopen(path, "wb");
+	if (!f) return 1;
+	const int rate = 48000;
+	music_init(a->base_dir, rate);
+	m92_reset(a->m);
+	a->m->main_held = true;
+	uint8_t hdr[44] = { 0 };
+	fwrite(hdr, 1, 44, f);
+	static float in[16384], out[16384];
+	double pos = 0;
+	uint32_t total = 0;
+	float peak = 0, sum2 = 0;
+	for (int fr = 0; fr < seconds * 60; fr++) {
+		theme_jukebox_frame(a->m, fr, command);
+		m92_run_frame(a->m);
+		size_t n = m92_sound_take(a->snd, in, 16384);
+		int o = 0;
+		while ((size_t)pos < n && o < 16384) {
+			size_t i = (size_t)pos;
+			double fr2 = pos - (double)i;
+			float s0 = in[i], s1 = i + 1 < n ? in[i + 1] : in[i];
+			out[o++] = (float)(s0 + (s1 - s0) * fr2);
+			pos += (double)M92_AUDIO_RATE / rate;
+		}
+		pos -= (double)n;
+		if (pos < 0) pos = 0;
+		for (int i = 0; i < o; i++) {
+			int16_t v = (int16_t)(out[i] * 32767.0f);
+			fwrite(&v, 2, 1, f);
+			if (fabsf(out[i]) > peak) peak = fabsf(out[i]);
+			sum2 += out[i] * out[i];
+		}
+		total += (uint32_t)o;
+	}
+	fseek(f, 0, SEEK_SET);
+	uint32_t bytes = total * 2, v32;
+	uint16_t v16;
+	memcpy(hdr, "RIFF", 4); v32 = 36 + bytes; memcpy(hdr + 4, &v32, 4); memcpy(hdr + 8, "WAVEfmt ", 8);
+	v32 = 16; memcpy(hdr + 16, &v32, 4); v16 = 1; memcpy(hdr + 20, &v16, 2); memcpy(hdr + 22, &v16, 2);
+	v32 = rate; memcpy(hdr + 24, &v32, 4); v32 = rate * 2; memcpy(hdr + 28, &v32, 4); v16 = 2; memcpy(hdr + 32, &v16, 2);
+	v16 = 16; memcpy(hdr + 34, &v16, 2); memcpy(hdr + 36, "data", 4); memcpy(hdr + 40, &bytes, 4);
+	fwrite(hdr, 1, 44, f);
+	fclose(f);
+	printf("jukebox: tune %02x, %d s to %s (peak %.2f, rms %.3f)\n", command, seconds, path, peak, sqrtf(sum2 / (total ? total : 1)));
+	return 0;
+}
+
+static void log_sound(M92 *m, uint8_t command)
+{
+	printf("sound %llu %02x\n", (unsigned long long)m->frame_number, command);
+}
+
+static int debug_layers = -1;
+static int sprites_frame = -1;            /* --sprites FRAME DIR: every sprite on screen then, as images */
+static const char *sprites_dir;
+
+static void dump_sprites(App *a)
+{
+	M92 *m = a->m;
+	char path[1200];
+	snprintf(path, sizeof(path), "%s/sprites.txt", sprites_dir);
+	FILE *list = fopen(path, "w");
+	static uint32_t img[128 * 128];
+	for (int offs = 0, k = 0; offs < 0x400; k++) {
+		const uint16_t *e = &m->spriteram_buffer[offs];
+		int numcols = 1 << ((e[0] >> 11) & 3), numrows = 1 << ((e[0] >> 9) & 3);
+		offs += 4 * numcols;
+		if (!e[1] && !(e[0] & 0x1ff)) continue;
+		unsigned color = e[2] & 0x7f;
+		m92_sprite_image(m, e[1], numcols, numrows, (e[2] >> 8) & 1, color, img);
+		snprintf(path, sizeof(path), "%s/spr_%03d.ppm", sprites_dir, k);
+		FILE *f = fopen(path, "wb");
+		if (f) {
+			fprintf(f, "P6\n%d %d\n255\n", 16 * numcols, 16 * numrows);
+			for (int i = 0; i < 256 * numcols * numrows; i++) { uint8_t rgb[3] = { (uint8_t)(img[i] >> 16), (uint8_t)(img[i] >> 8), (uint8_t)img[i] }; fwrite(rgb, 3, 1, f); }
+			fclose(f);
+		}
+		if (list) fprintf(list, "%03d code %04x color %02x size %dx%d x %d y %d flags %04x\n", k, e[1], color, numcols, numrows, e[3] & 0x1ff, e[0] & 0x1ff, e[2]);
+	}
+	if (list) {
+		/* the sprite palettes as the palette device holds them (xBGR 555), 16 a line */
+		for (int c = 0; c < 0x80; c++) {
+			fprintf(list, "pal %02x", c);
+			for (int k = 0; k < 16; k++) fprintf(list, " %04x", m->palette[c * 16 + k]);
+			fputc(10, list);
+		}
+		fclose(list);
+	}
+}
+
 static int run_headless(App *a, int frames, const char *dump)
 {
+	if (debug_layers >= 0) a->m->layer_mask = (uint32_t)debug_layers;
 	hiscore_init(a);
 	if (headless_play) {
 		if (!replay_play(a, headless_play)) { fprintf(stderr, "cannot play %s\n", headless_play); return 1; }
@@ -500,6 +812,7 @@ static int run_headless(App *a, int frames, const char *dump)
 		replay_frame(a);
 		m92_run_frame(a->m);
 		hiscore_update(a, false);
+		if (i + 1 == sprites_frame) dump_sprites(a);
 		for (int k = 0; k < ndump; k++)
 			if (dump_list[k] == i + 1) {
 				char path[1100];
@@ -540,6 +853,10 @@ int main(int argc, char **argv)
 {
 	App *a = &app;
 	int headless = 0, frames = 600;
+	const char *chip_dump = NULL, *video_path = NULL;
+	double video_secs = 0;
+	const char *juke_path = NULL, *title_path = NULL;
+	int juke_secs = 60, juke_cmd = 0x0b;
 	const char *dump = NULL;
 	char ini[1100];
 	settings_defaults(&a->cfg);
@@ -569,9 +886,56 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--wav") && i + 1 < argc) wav_path = argv[++i];
 		else if (!strcmp(argv[i], "--inputs") && i + 1 < argc) load_script(argv[++i]);
 		else if (!strcmp(argv[i], "--record")) headless_record = 1;
+		else if (!strcmp(argv[i], "--jukebox-wav") && i + 1 < argc) {
+			juke_path = argv[++i];
+			if (i + 1 < argc && argv[i + 1][0] != '-') juke_secs = atoi(argv[++i]);
+			if (i + 1 < argc && argv[i + 1][0] != '-') juke_cmd = (int)strtol(argv[++i], NULL, 16);
+		}
+		else if (!strcmp(argv[i], "--title-video") && i + 2 < argc) {   /* FILE.mkv SECONDS: the title screen, recorded */
+			video_path = argv[++i];
+			video_secs = atof(argv[++i]);
+		}
+		else if (!strcmp(argv[i], "--title-wav") && i + 1 < argc) {
+			title_path = argv[++i];
+		}
+		else if (!strcmp(argv[i], "--sprites") && i + 2 < argc) { sprites_frame = atoi(argv[++i]); sprites_dir = argv[++i]; }
+		else if (!strcmp(argv[i], "--layers") && i + 1 < argc) debug_layers = (int)strtol(argv[++i], NULL, 16);   /* bits 0-2 playfields, 3 sprites */
+		else if (!strcmp(argv[i], "--chip-dump") && i + 1 < argc) {   /* FILE [SECONDS] [TUNE]: the chips' writes, as text */
+			chip_dump = argv[++i];
+			if (i + 1 < argc && argv[i + 1][0] != '-') juke_secs = atoi(argv[++i]);
+			if (i + 1 < argc && argv[i + 1][0] != '-') juke_cmd = (int)strtol(argv[++i], NULL, 16);
+		}
+		else if (!strcmp(argv[i], "--log-sound")) m92_sound_log = log_sound;   /* each command to the sound board */
+		else if (!strcmp(argv[i], "--dsw") && i + 1 < argc) a->cfg.dsw = (int)strtol(argv[++i], NULL, 16) & 0xffff;   /* this run only */
 		else if (!strcmp(argv[i], "--play-replay") && i + 1 < argc) headless_play = argv[++i];
+		else if (!strcmp(argv[i], "--music-wav") && i + 1 < argc) {
+			const char *out = argv[++i];
+			int secs = i + 1 < argc && argv[i + 1][0] != '-' ? atoi(argv[++i]) : 70;
+			music_init(a->base_dir, 48000);
+			return music_render_wav(out, secs > 0 ? secs : 70) ? 0 : 1;
+		}
 	}
 	a->np = (Netplay *)calloc(1, sizeof(Netplay));
+	if (chip_dump) {
+		if (!find_rom(a)) { fprintf(stderr, "%s%c", a->rom_error, 10); return 1; }
+		ChipLog cl = { 0 };
+		if (!chip_capture_begin(a, juke_cmd, juke_secs, &cl)) return 1;
+		while (!chip_capture_step(a, 600)) {}
+		FILE *f = fopen(chip_dump, "w");
+		if (!f) return 1;
+		for (int k = 0; k < cl.n; k++) fprintf(f, "%u %d %02x %02x%c", cl.ev[k].t, cl.ev[k].chip, cl.ev[k].reg, cl.ev[k].data, 10);
+		fclose(f);
+		printf("%d writes%c", cl.n, 10);
+		return 0;
+	}
+	if (title_path) {
+		if (!find_rom(a)) { fprintf(stderr, "%s%c", a->rom_error, 10); return 1; }
+		return title_music_wav(a, title_path);
+	}
+	if (juke_path) {
+		if (!find_rom(a)) { fprintf(stderr, "%s\n", a->rom_error); return 1; }
+		return jukebox_wav(a, juke_path, juke_secs, juke_cmd);
+	}
 	if (headless) {
 		if (!find_rom(a)) { fprintf(stderr, "%s\n", a->rom_error); return 1; }
 		printf("ROM set: %s [%s] %s - %s (from %s)\n", a->roms.info.title, a->roms.info.set, a->roms.info.id_text, a->roms.info.words, a->cfg.rom_path);
@@ -590,6 +954,16 @@ int main(int argc, char **argv)
 	a->ren = SDL_CreateRenderer(a->win, -1, SDL_RENDERER_ACCELERATED | (a->cfg.vsync ? SDL_RENDERER_PRESENTVSYNC : 0));
 	if (!a->win || !a->ren) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
 	recreate_texture(a);
+	if (video_path) {
+		if (!find_rom(a)) { fprintf(stderr, "%s%c", a->rom_error, 10); return 1; }
+		ui_init(a->base_dir);
+		return title_video(a, video_path, video_secs);
+	}
+	if (!ui_init(a->base_dir))
+		fprintf(stderr, "the menu's fonts were not found: put the assets folder beside hook.exe\n");
+	a->ui_tex = SDL_CreateTexture(a->ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, UI_W, UI_H);
+	SDL_SetTextureBlendMode(a->ui_tex, SDL_BLENDMODE_BLEND);
+	SDL_SetTextureScaleMode(a->ui_tex, SDL_ScaleModeLinear);
 	apply_window_mode(a);
 
 	find_rom(a);
@@ -612,14 +986,19 @@ int main(int argc, char **argv)
 		loop_count++;
 		bool push_audio = false;
 		if (a->mode == MODE_LAUNCHER) {
+			/* the title screen and its menus: the game waits until it is started */
 			launcher_update(a);
-			if (a->mode == MODE_LAUNCHER && a->m) {
-				/* the attract mode behind the menus, silent */
-				uint8_t idle[4] = { 0, 0, 0, 0 };
-				input_to_board(a->m, idle);
-				a->m->in.dsw = (uint16_t)a->cfg.dsw;
-				m92_run_frame(a->m);
-				fps_frames++;
+			fps_frames++;
+			if (a->mode == MODE_LAUNCHER) {
+				chicken_sounds_update(a);
+				if (!menu_theme_update(a)) {
+					/* the board is free: the pictures, about 5 ms a frame */
+					const Uint64 t0 = SDL_GetPerformanceCounter(), budget = SDL_GetPerformanceFrequency() / 200;
+					while (art_update(a, 1) && SDL_GetPerformanceCounter() - t0 < budget) {}
+				}
+			} else {
+				title_music_abort(a);
+				art_abort(a);
 			}
 		} else if (a->mode == MODE_NETGAME) {
 			bool shown = np_tick(a->np, a->menu_open ? 0 : input_player_bits(a, 0));
@@ -636,7 +1015,7 @@ int main(int argc, char **argv)
 			int runs = 0;
 			if (a->rewinding) {
 				if (rewind_pop(a)) { runs = 1; replay_trim((uint32_t)a->m->frame_number); }
-			} else if (!a->paused || a->step_frame) {
+			} else if ((!a->paused && !a->menu_open) || a->step_frame) {
 				runs = a->fast_forward ? 6 : 1;
 			}
 			a->step_frame = false;
@@ -653,11 +1032,20 @@ int main(int argc, char **argv)
 			}
 			push_audio = runs && !a->fast_forward && !a->rewinding;
 		}
+		/* the menus' music plays on the title screen only, and fades */
+		music_set_playing(a->mode == MODE_LAUNCHER && a->cfg.music_volume > 0);
 		if (push_audio) audio_push(a);
-		else if (a->snd) {
-			float tmp[4096];
-			while (m92_sound_take(a->snd, tmp, 4096) > 0) {}
+		else {
+			if (a->snd) {
+				float tmp[4096];
+				while (m92_sound_take(a->snd, tmp, 4096) > 0) {}
+			}
+			audio_push_idle(a);
 		}
+		/* the pointer where it is useful */
+		static int cursor = -1;
+		int want_cursor = a->mode == MODE_LAUNCHER || a->menu_open;
+		if (want_cursor != cursor) { SDL_ShowCursor(want_cursor ? SDL_ENABLE : SDL_DISABLE); cursor = want_cursor; }
 		present(a);
 		/* pacing: the board's own frame rate (60.01 Hz), audio queue as the guide */
 		next += frame_secs;

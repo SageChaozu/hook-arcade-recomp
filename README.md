@@ -128,10 +128,46 @@ difficulty, demo sounds, 2/4-player cabinet, coinage, free play), autofire.
 
 ## The launcher
 
-The program opens on a launcher (the attract mode runs dimmed behind it): PLAY,
-PLAY ONLINE, CHOOSE / CHANGE ROM SET (a file dialog, or drop the zip anywhere on
-the window), SETTINGS, REPLAYS, QUIT. Esc in a game opens its menu, whose MAIN
-MENU item comes back here.
+The program opens on a title screen with arcade-style menus: PLAY, PLAY
+ONLINE, CHOOSE / CHANGE ROM SET (a file dialog, or drop the zip anywhere on the
+window), SETTINGS, REPLAYS, QUIT. Keyboard, game pad (D-pad or left stick, held
+directions repeat) and mouse all work. Esc in a game, or Start+Back on a pad,
+opens the in-game menu (the game pauses; online it can't). The game itself
+does not run until it is started.
+
+The title screen's pictures and music come from **your** ROM set, at run time,
+the first time the menu opens (about half a minute in the background), and are
+kept beside the program in `art_cache.bin` and `title_music_cache.bin`:
+
+- the backdrop goes round a drawn, pixel-art Neverland night and the game's
+  own stages (its board renders the attract mode with only some video layers
+  on: no score bar, nobody in them), with the game's logo (its ragged edges
+  torn and singed to sit on them) and Captain Hook's hook from the title;
+- the stage 1 boss's chickens now and then run across the menus (the first
+  flies past the logo as the title comes up), clucking; sometimes one stops,
+  hops up and crows. Their voices are the samples the boss tune plays;
+- the music is a title theme written for this port, inspired by the stage 1
+  boss tune (the Butcher and his chickens) and played by the game's own sound
+  chips with the game's own instruments. The notes are in
+  `ports/sdl2/theme.c`: a fanfare the chickens answer, a heroic theme in G
+  minor over the boss tune's walking bass riff, a bridge in the boss tune's
+  manner (a plucked lead trading bars with the chickens), and the theme again
+  in harmony. The sounds come from the ROM set: the board's sound CPU plays a
+  few seconds of three tunes unheard while its writes to the YM2151 are taken
+  down, and the instruments are read out of that (the title tune's brass and
+  strings, the boss tune's bass and plucked lead, the select tune's hi-hats);
+  the drums, timpani and chickens are samples the GA20 plays. A YM2151 (ymfm)
+  and a GA20 of its own then play the piece. SETTINGS > AUDIO & MUSIC can
+  switch to an original pirate jig instead, or turn the music off.
+
+None of the game's pictures or music is in the repository or in the program.
+An `assets/title.png` or `assets/music.ogg` of your own replaces the backdrop
+or the music. Debugging: `--music-wav` (the jig), `--title-wav FILE` (the
+title theme; `HOOK_TITLE_SOLO=mask` for some of its parts only), `--title-video
+FILE.mkv SECONDS` (the title screen recorded with its sound, frame by frame;
+`HOOK_VIDEO_CHICKENS=seconds` sends a crowing flock that often), `--jukebox-wav
+FILE SECONDS TUNE`, `--chip-dump FILE SECONDS TUNE` (a tune's chip writes as
+text), `--log-sound`, `--sprites FRAME DIR`, `--layers MASK`, `--dsw HEX`.
 
 ### Which ROM set you have, in words
 

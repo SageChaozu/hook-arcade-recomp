@@ -112,12 +112,16 @@ typedef struct M92 {
 	uint32_t pen_rgb[0x2000];
 	bool frame_ready;
 	uint32_t layer_mask;            /* debug: bit 0-2 playfields, bit 3 sprites */
+	bool main_held;                 /* the jukebox: the main CPU stands still, the sound board plays */
 } M92;
 
 /* the board */
 void m92_init(M92 *m, const uint8_t *maincpu, const uint8_t *gfx1, const uint8_t *gfx2);
 void m92_reset(M92 *m);
 void m92_run_frame(M92 *m);
+/* the jukebox: after m92_reset, hold the main CPU and give the sound board
+ * commands as the game would (a tune or a sound by its number) */
+void m92_sound_command(M92 *m, uint8_t command);
 
 /* save states: the region of M92 between `main` and `frame_number` */
 size_t m92_state_size(void);
@@ -127,6 +131,7 @@ void m92_state_load(M92 *m, const uint8_t *in);
 /* video (m92_video.c) */
 void m92_video_reset(M92 *m);
 void m92_video_invalidate_gfx(void);
+void m92_sprite_image(M92 *m, unsigned code, int numcols, int numrows, int flipx, unsigned color, uint32_t *out);   /* 16*numcols wide */
 void m92_render_lines(M92 *m, int y0, int y1);   /* bitmap rows [y0, y1) */
 void m92_finish_frame(M92 *m);
 void m92_palette_write(M92 *m, unsigned offset, uint16_t data, uint16_t mask);
@@ -134,6 +139,7 @@ void m92_palette_write(M92 *m, unsigned offset, uint16_t data, uint16_t mask);
 /* internals shared with the sound side */
 void m92_pic_set_irq(M92 *m, int irq, int state);
 void m92_sync_soundlatch2(M92 *m, uint8_t data);   /* written by the sound CPU */
+extern void (*m92_sound_log)(M92 *m, uint8_t command);   /* debugging: each command to the sound board */
 int64_t m92_frame_attos(void);
 
 #ifdef __cplusplus

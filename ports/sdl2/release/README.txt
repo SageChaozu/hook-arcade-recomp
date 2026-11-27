@@ -27,13 +27,23 @@ CONTROLS            Player 1        Player 2        Gamepad
   Players 3 and 4: keypad and 3/7, 4/8 (bindable in the menu).
 
 HOTKEYS
-  Esc / pad Guide   menu (states, replays, video, audio, game settings,
-                    controls, reset, quit)
+  Esc, pad Guide or menu (the game pauses): states, replays, video, audio,
+  Start+Back        game settings, controls, reset, quit. The mouse works too.
   F5 / F7 / F6      save state / load state / next slot
   Tab (hold)        fast forward        Backspace (hold)  rewind
   P / F8            pause / one frame   F3                reset
   F11, Alt+Enter    fullscreen          F12               screenshot
   F2 (hold)         test mode           9                 service coin
+
+THE TITLE SCREEN
+  The first time the menu opens it takes its pictures and its music from
+  your ROM set (a minute or so, while you look around), and keeps them in
+  art_cache.bin and title_music_cache.bin. The music, "Title Theme", is a
+  new piece inspired by the stage 1 boss tune, played by the game's own
+  sound chips with the game's own instruments (and chickens);
+  SETTINGS > AUDIO & MUSIC can switch it to an original pirate jig or turn
+  it off. Keep the assets folder
+  beside hook.exe (the menus' fonts).
 
 FILES (beside the program)
   hook.ini          settings, DIP switches, key bindings

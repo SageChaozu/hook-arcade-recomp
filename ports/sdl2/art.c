@@ -1,0 +1,325 @@
+/*
+ * art.c - the title screen's pictures, taken from the user's own ROM set: the
+ * board plays its attract mode with nobody watching, and at chosen frames
+ * the video draws only some of its layers: the game's logo without its text,
+ * Captain Hook's hook as it slashes the logo, the stages' backgrounds without
+ * the score bar or anyone in them, and the Lost Boys' portraits from the
+ * character select. Like the menu's music, none of it is in this program;
+ * it is made from the ROM set at run time and kept in art_cache.bin.
+ */
+#include "app.h"
+#include "art.h"
+#include "ui.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+
+/* what to take, and when: frames after a reset of the board, with no one at the controls */
+typedef struct { int frame; uint32_t layers; int kind; int index; int crop_y1; } Shot;
+enum { K_BG, K_LOGO, K_HOOK, K_PORTRAIT };
+static const Shot shots[] = {
+	{ 2700, 0xe, K_LOGO, 0, 240 },        /* the logo: playfields 2-3 and the sprites, not the text */
+	{ 3300, 0x1, K_HOOK, 0, 240 },        /* the hook, alone on the top playfield */
+	{ 3600, 0x2, K_PORTRAIT, 0, 120 },    /* Peter Pan */
+	{ 3900, 0x2, K_PORTRAIT, 1, 120 },    /* Rufio */
+	{ 4200, 0x2, K_PORTRAIT, 2, 120 },    /* Ace */
+	{ 4500, 0x2, K_PORTRAIT, 3, 120 },    /* Pockets */
+	{ 4800, 0x2, K_PORTRAIT, 4, 120 },    /* Thudbutt */
+	{ 5400, 0x6, K_BG, 0, 240 },          /* the docks */
+	{ 6600, 0x6, K_BG, 1, 240 },          /* the jungle */
+	{ 9300, 0x6, K_BG, 2, 240 },          /* in the ship */
+	{ 10500, 0x6, K_BG, 3, 240 },         /* on deck */
+};
+#define NSHOTS ((int)(sizeof(shots) / sizeof(shots[0])))
+#define LAST_FRAME 10500
+
+static UiArt art;
+static int frame = -1, next_shot;
+static bool ready;
+static uint32_t art_rom;
+
+static void free_img(UiCanvas *c) { free(c->px); c->px = NULL; c->w = c->h = 0; }
+
+static void free_art(void)
+{
+	for (int i = 0; i < ART_BGS; i++) free_img(&art.bg[i]);
+	free_img(&art.logo);
+	free_img(&art.hook);
+	free_img(&art.logo_shadow);
+	for (int i = 0; i < ART_PORTRAITS; i++) free_img(&art.portrait[i]);
+	for (int i = 0; i < ART_CHICKENS; i++) free_img(&art.chicken[i]);
+	ready = false;
+}
+
+/* the board's picture: opaque, or cut out (what no layer drew is clear) and cropped to what was drawn */
+static void take(M92 *m, const Shot *s)
+{
+	UiCanvas *dst = s->kind == K_BG ? &art.bg[s->index] : s->kind == K_LOGO ? &art.logo : s->kind == K_HOOK ? &art.hook : &art.portrait[s->index];
+	free_img(dst);
+	const int W = M92_SCREEN_W, H = M92_SCREEN_H;
+	if (s->kind == K_BG) {
+		dst->px = (uint32_t *)malloc(sizeof(uint32_t) * W * H);
+		dst->w = W;
+		dst->h = H;
+		for (int i = 0; i < W * H; i++) dst->px[i] = m->frame_rgb[i] | 0xff000000u;
+		return;
+	}
+	int x0 = W, y0 = H, x1 = -1, y1 = -1;
+	for (int y = 0; y < s->crop_y1 && y < H; y++)
+		for (int x = 0; x < W; x++)
+			if (m->frame_index[y * W + x]) {
+				if (x < x0) x0 = x;
+				if (x > x1) x1 = x;
+				if (y < y0) y0 = y;
+				if (y > y1) y1 = y;
+			}
+	if (x1 < 0) return;
+	dst->w = x1 - x0 + 1;
+	dst->h = y1 - y0 + 1;
+	dst->px = (uint32_t *)malloc(sizeof(uint32_t) * (size_t)dst->w * dst->h);
+	for (int y = 0; y < dst->h; y++)
+		for (int x = 0; x < dst->w; x++) {
+			int i = (y0 + y) * W + x0 + x;
+			dst->px[y * dst->w + x] = m->frame_index[i] ? (m->frame_rgb[i] | 0xff000000u) : 0;
+		}
+}
+
+/* the logo was drawn for a black screen: its ragged edges carry black. What is
+ * black and touches the outside becomes clear, the edge is softened, and a
+ * shadow is made to set it on the stages */
+static void clean_logo(void)
+{
+	UiCanvas *l = &art.logo;
+	if (!l->px) return;
+	const int w = l->w, h = l->h;
+	uint8_t *seen = (uint8_t *)calloc((size_t)w * h, 1);
+	int *stack = (int *)malloc(sizeof(int) * ((size_t)w * h * 4 + 2 * ((size_t)w + h)));
+	int sp = 0;
+#define DARK(p) (!((p) >> 24) || ((((p) >> 16) & 255) < 56 && (((p) >> 8) & 255) < 56 && ((p) & 255) < 56))
+	for (int x = 0; x < w; x++) { stack[sp++] = x; stack[sp++] = (h - 1) * w + x; }
+	for (int y = 0; y < h; y++) { stack[sp++] = y * w; stack[sp++] = y * w + w - 1; }
+	while (sp) {
+		int i = stack[--sp];
+		if (seen[i] || !DARK(l->px[i])) continue;
+		seen[i] = 1;
+		l->px[i] = 0;
+		int x = i % w, y = i / w;
+		if (x > 0) stack[sp++] = i - 1;
+		if (x < w - 1) stack[sp++] = i + 1;
+		if (y > 0) stack[sp++] = i - w;
+		if (y < h - 1) stack[sp++] = i + w;
+	}
+#undef DARK
+	/* the screen's edges cut it straight: tear it all round, a little singed */
+	{
+		uint32_t seed = 0x7a11c0deu;
+		float prof[4][1024];
+		for (int e = 0; e < 4; e++) {
+			float v = 0, target = 0;
+			for (int i = 0; i < 1024; i++) {
+				if (i % 5 == 0) { seed = seed * 1664525u + 1013904223u; target = 2.0f + 7.0f * ((seed >> 8) & 0xffff) / 65536.0f; }
+				v += (target - v) * 0.35f;
+				seed = seed * 1664525u + 1013904223u;
+				prof[e][i] = v + 1.5f * (((seed >> 8) & 0xff) / 255.0f - 0.5f);
+			}
+		}
+		for (int y = 0; y < h; y++)
+			for (int x = 0; x < w; x++) {
+				uint32_t *p = &l->px[y * w + x];
+				if (!(*p >> 24)) continue;
+				float d = fminf(fminf(y - prof[0][x & 1023], (h - 1 - y) - prof[1][x & 1023]),
+					fminf(x - prof[2][y & 1023], (w - 1 - x) - prof[3][y & 1023]));
+				if (d < 0) { *p = 0; continue; }
+				if (d < 5) {
+					/* singed: browner toward the tear */
+					float k = 1.0f - d / 5.0f;
+					int r = (int)(((*p >> 16) & 255) * (1 - 0.55f * k) + 60 * 0.55f * k);
+					int g = (int)(((*p >> 8) & 255) * (1 - 0.65f * k) + 30 * 0.65f * k);
+					int b = (int)((*p & 255) * (1 - 0.7f * k) + 10 * 0.7f * k);
+					*p = (*p & 0xff000000u) | ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
+				}
+			}
+	}
+	/* the edge: half-clear where it meets the outside */
+	for (int y = 0; y < h; y++)
+		for (int x = 0; x < w; x++) {
+			int i = y * w + x;
+			if (!(l->px[i] >> 24)) continue;
+			int clear = (x == 0 || !(l->px[i - 1] >> 24)) + (x == w - 1 || !(l->px[i + 1] >> 24)) +
+				(y == 0 || !(l->px[i - w] >> 24)) + (y == h - 1 || !(l->px[i + w] >> 24));
+			if (clear) seen[i] = 2;
+		}
+	for (int i = 0; i < w * h; i++) if (seen[i] == 2) l->px[i] = (l->px[i] & 0xffffff) | 0xb0000000u;
+	free(stack);
+	free(seen);
+	/* the shadow: the shape, blurred */
+	const int pad = 8, sw = w + 2 * pad, sh = h + 2 * pad;
+	float *a = (float *)calloc((size_t)sw * sh, sizeof(float)), *b = (float *)calloc((size_t)sw * sh, sizeof(float));
+	for (int y = 0; y < h; y++)
+		for (int x = 0; x < w; x++) a[(y + pad) * sw + x + pad] = (l->px[y * w + x] >> 24) / 255.0f;
+	for (int pass = 0; pass < 3; pass++) {
+		for (int y = 0; y < sh; y++)
+			for (int x = 0; x < sw; x++) {
+				float s = 0; int n = 0;
+				for (int d = -3; d <= 3; d++) { int q = x + d; if (q >= 0 && q < sw) { s += a[y * sw + q]; n++; } }
+				b[y * sw + x] = s / n;
+			}
+		for (int y = 0; y < sh; y++)
+			for (int x = 0; x < sw; x++) {
+				float s = 0; int n = 0;
+				for (int d = -3; d <= 3; d++) { int q = y + d; if (q >= 0 && q < sh) { s += b[q * sw + x]; n++; } }
+				a[y * sw + x] = s / n;
+			}
+	}
+	free_img(&art.logo_shadow);
+	art.logo_shadow.w = sw;
+	art.logo_shadow.h = sh;
+	art.logo_shadow.px = (uint32_t *)malloc(sizeof(uint32_t) * (size_t)sw * sh);
+	for (int i = 0; i < sw * sh; i++) art.logo_shadow.px[i] = ((uint32_t)(a[i] * 200.0f) << 24) | 0x060410u;
+	free(a);
+	free(b);
+}
+
+/* the Butcher's chickens: two columns of the sprite list each, three steps of
+ * their run. Their 16 colours are where the program keeps them (it copies them
+ * to palette 0x2a for the fight); they are put there just to draw them */
+#define CHICKEN_PALETTE_ROM 0x25ba3
+static void make_chickens(App *a)
+{
+	M92 *m = a->m;
+	static const unsigned codes[ART_CHICKENS] = { 0x5c6, 0x5ca, 0x5ce };
+	uint32_t half[16 * 32];
+	const uint8_t *src = a->roms.maincpu + CHICKEN_PALETTE_ROM;
+	uint16_t saved[16];
+	for (int k = 0; k < 16; k++) {
+		saved[k] = m->palette[0x2a0 + k];
+		m92_palette_write(m, 0x2a0 + k, (uint16_t)(src[2 * k] | src[2 * k + 1] << 8), 0xffff);
+	}
+	for (int k = 0; k < ART_CHICKENS; k++) {
+		UiCanvas *c = &art.chicken[k];
+		free_img(c);
+		c->w = 32;
+		c->h = 32;
+		c->px = (uint32_t *)calloc(32 * 32, sizeof(uint32_t));
+		for (int col = 0; col < 2; col++) {
+			m92_sprite_image(m, codes[k] + 2u * col, 1, 2, 0, 0x2a, half);
+			for (int y = 0; y < 32; y++)
+				for (int x = 0; x < 16; x++) c->px[y * 32 + col * 16 + x] = half[y * 16 + x];
+		}
+	}
+	for (int k = 0; k < 16; k++) m92_palette_write(m, 0x2a0 + k, saved[k], 0xffff);
+}
+
+/* ---- the cache ------------------------------------------------------------------------------ */
+#define ART_MAGIC 0x33545248u   /* "HRT3" */
+
+static void put_img(FILE *f, const UiCanvas *c)
+{
+	int32_t wh[2] = { c->w, c->h };
+	fwrite(wh, sizeof(wh), 1, f);
+	if (c->px) fwrite(c->px, 4, (size_t)c->w * c->h, f);
+}
+
+static bool get_img(FILE *f, UiCanvas *c)
+{
+	int32_t wh[2];
+	if (fread(wh, sizeof(wh), 1, f) != 1 || wh[0] < 0 || wh[1] < 0 || wh[0] > 1024 || wh[1] > 1024) return false;
+	c->w = wh[0];
+	c->h = wh[1];
+	if (!c->w || !c->h) { c->px = NULL; return true; }
+	c->px = (uint32_t *)malloc(4 * (size_t)c->w * c->h);
+	return fread(c->px, 4, (size_t)c->w * c->h, f) == (size_t)c->w * c->h;
+}
+
+static void cache_path(App *a, char *out, size_t n) { snprintf(out, n, "%sart_cache.bin", a->base_dir); }
+
+static void save_cache(App *a)
+{
+	char p[1100];
+	cache_path(a, p, sizeof(p));
+	FILE *f = fopen(p, "wb");
+	if (!f) return;
+	uint32_t hdr[2] = { ART_MAGIC, a->roms.info.id };
+	fwrite(hdr, sizeof(hdr), 1, f);
+	for (int i = 0; i < ART_BGS; i++) put_img(f, &art.bg[i]);
+	put_img(f, &art.logo);
+	put_img(f, &art.hook);
+	put_img(f, &art.logo_shadow);
+	for (int i = 0; i < ART_PORTRAITS; i++) put_img(f, &art.portrait[i]);
+	for (int i = 0; i < ART_CHICKENS; i++) put_img(f, &art.chicken[i]);
+	fclose(f);
+}
+
+static bool load_cache(App *a)
+{
+	char p[1100];
+	cache_path(a, p, sizeof(p));
+	FILE *f = fopen(p, "rb");
+	if (!f) return false;
+	uint32_t hdr[2];
+	bool ok = fread(hdr, sizeof(hdr), 1, f) == 1 && hdr[0] == ART_MAGIC && hdr[1] == a->roms.info.id;
+	for (int i = 0; ok && i < ART_BGS; i++) ok = get_img(f, &art.bg[i]);
+	ok = ok && get_img(f, &art.logo) && get_img(f, &art.hook) && get_img(f, &art.logo_shadow);
+	for (int i = 0; ok && i < ART_PORTRAITS; i++) ok = get_img(f, &art.portrait[i]);
+	for (int i = 0; ok && i < ART_CHICKENS; i++) ok = get_img(f, &art.chicken[i]);
+	fclose(f);
+	if (!ok) free_art();
+	return ok;
+}
+
+/* ---- a little each frame -------------------------------------------------------------------- */
+bool art_busy(void) { return frame >= 0; }
+
+void art_abort(App *a)
+{
+	if (frame < 0) return;
+	frame = -1;
+	if (a->m) { a->m->layer_mask = 0xf; m92_reset(a->m); }
+}
+
+bool art_update(App *a, int frames_per_call)
+{
+	if (!a->have_rom || !a->m) return false;
+	if (ready && art_rom == a->roms.info.id) return false;
+	if (frame < 0) {
+		free_art();
+		ui_set_art(NULL);
+		if (load_cache(a)) {
+			ready = true;
+			art_rom = a->roms.info.id;
+			ui_set_art(&art);
+			return false;
+		}
+		m92_reset(a->m);
+		a->m->in.dsw = 0xffbf;   /* MAME's defaults: the attract mode's timing does not depend on the user's */
+		a->m->in.p1_p2 = a->m->in.p3_p4 = 0xffff;   /* nobody at the controls */
+		a->m->in.coins = 0x7f;
+		a->m->in.dsw3 = 0xff;
+		frame = 0;
+		next_shot = 0;
+	}
+	float sink[4096];
+	for (int k = 0; k < frames_per_call && frame <= LAST_FRAME; k++, frame++) {
+		const Shot *s = next_shot < NSHOTS && shots[next_shot].frame == frame ? &shots[next_shot] : NULL;
+		a->m->layer_mask = s ? s->layers : 0xf;
+		m92_run_frame(a->m);
+		while (m92_sound_take(a->snd, sink, 4096) > 0) {}
+		if (s) {
+			take(a->m, s);
+			if (s->kind == K_LOGO) clean_logo();
+			if (s->kind == K_BG && s->index == 0) make_chickens(a);
+			next_shot++;
+		}
+	}
+	a->m->layer_mask = 0xf;
+	if (frame <= LAST_FRAME) return true;
+	frame = -1;
+	m92_reset(a->m);
+	ready = art.logo.px && art.bg[0].px;
+	art_rom = a->roms.info.id;
+	if (ready) { save_cache(a); ui_set_art(&art); }
+	return false;
+}
+
+const UiArt *art_get(void) { return ready ? &art : NULL; }

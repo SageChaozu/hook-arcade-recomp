@@ -97,6 +97,7 @@ static void ga20_write(M92Sound *s, unsigned offset, uint8_t data)
 {
 	m92_sound_flush(s, m92_sound_now(s));
 	offset &= 0x1f;
+	if (m92_ga20_log) m92_ga20_log(s, offset, data);
 	s->ga20_regs[offset] = data;
 	int ch = offset >> 3;
 	switch (offset & 7) {
@@ -198,6 +199,7 @@ static void snd_write16(void *ctx, uint32_t a, uint16_t data, uint16_t mask)
 		m92_sound_flush(s, m92_sound_now(s));
 		s->dbg_writes = s->dbg_writes * 1000003u + (uint64_t)((a << 8) | (data & 0xff)) * 31u + (s->dbg_samples - s->dbg_base);
 		ym2151_write(s->ym, (a - 0xa8040) >> 1, (uint8_t)data);
+		if (m92_ym_log) m92_ym_log(s, (a - 0xa8040) >> 1, (uint8_t)data);
 		return;
 	}
 	if (a == 0xa8044) { m92_soundlatch_ack(s->board); return; }
@@ -333,6 +335,9 @@ static void sound_power_on(M92Sound *s)
 }
 
 void m92_sound_power_on(M92Sound *s) { sound_power_on(s); }
+
+void (*m92_ym_log)(M92Sound *s, unsigned offset, uint8_t data);
+void (*m92_ga20_log)(M92Sound *s, unsigned offset, uint8_t data);
 
 size_t m92_sound_state_size(void) { return STATE_END - STATE_BEGIN; }
 
