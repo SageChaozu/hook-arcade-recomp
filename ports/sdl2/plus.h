@@ -22,10 +22,11 @@ typedef struct PlusRules {
 	uint8_t moves;          /* 1: the new moves and longer combos */
 	uint8_t team;           /* 1: team moves */
 	uint8_t boss_rush;      /* 1: the boss rush instead of the game's stages */
-	uint8_t reserved[7];
+	uint8_t levels;         /* 1: new and updated levels (longer scenes: see plus_levels.h) */
+	uint8_t reserved[6];
 } PlusRules;
 
-enum { PLUS_TURBO, PLUS_ENEMY_HEALTH, PLUS_ENEMY_DAMAGE, PLUS_ENEMY_HASTE, PLUS_PLAYER_POWER, PLUS_MOVES, PLUS_BOSS_RUSH, PLUS_OPTIONS };   /* (the team move is switched off for now: its place in the rules is kept, at 0) */
+enum { PLUS_TURBO, PLUS_ENEMY_HEALTH, PLUS_ENEMY_DAMAGE, PLUS_ENEMY_HASTE, PLUS_PLAYER_POWER, PLUS_MOVES, PLUS_LEVELS, PLUS_BOSS_RUSH, PLUS_OPTIONS };   /* (the team move is switched off for now: its place in the rules is kept, at 0) */
 
 void plus_defaults(PlusRules *r);
 void plus_clamp(PlusRules *r);                               /* whatever came from a file or the net, made valid */
@@ -47,6 +48,7 @@ int plus_rally(const M92 *m, int *players);
 /* the super bar of a player: 0 to PLUS_BAR_FULL, built by landing hits */
 #define PLUS_BAR_FULL 96
 int plus_bar(const M92 *m, int player);
+void plus_bar_fill(M92 *m, int player);   /* (for the scripted player and tests: the bar as if it had been built) */
 int plus_super(const M92 *m);          /* frames of a super desperation still to run (0: none); PLUS_SUPER_FRAMES as it begins */
 int plus_super_player(const M92 *m);   /* whose (0-3; -1: none) */
 #define PLUS_SUPER_FRAMES 150

@@ -202,8 +202,9 @@ int main(int argc, char **argv)
 	if (argc < 2) { fprintf(stderr, "usage: net_test hook.zip [players|punch] [frames] [latency] [loss] [plus [turbo]]\n"); return 2; }
 	plus_on = argc > 6 && !strcmp(argv[6], "plus");
 	plus_turbo = argc > 7 ? atoi(argv[7]) : 0;
-	int punch_test = argc > 2 && !strcmp(argv[2], "punch");
-	int players = punch_test ? 2 : (argc > 2 ? atoi(argv[2]) : 2);
+	/* "punch": two players; "punch3", "punch4": that many, every joiner brought in by its own join-back code */
+	int punch_test = argc > 2 && !strncmp(argv[2], "punch", 5);
+	int players = punch_test ? (argv[2][5] ? atoi(argv[2] + 5) : 2) : (argc > 2 ? atoi(argv[2]) : 2);
 	int frames = argc > 3 ? atoi(argv[3]) : 1800;
 	int latency = argc > 4 ? atoi(argv[4]) : 60;
 	int loss = argc > 5 ? atoi(argv[5]) : 5;
@@ -237,6 +238,7 @@ int main(int argc, char **argv)
 		memset(&r, 0, sizeof(r));
 		r.on = 1;
 		r.moves = 1;
+		r.levels = 1;
 		r.turbo = (uint8_t)plus_turbo;
 		memcpy(set.plus, &r, sizeof(r));
 	}
@@ -249,19 +251,23 @@ int main(int argc, char **argv)
 	char addr[32];
 	snprintf(addr, sizeof(addr), "127.0.0.1:%u", peers[0].np.sock.port);
 	if (punch_test) {
-		/* the joiner is given a code that leads nowhere (its broadcasts use a
-		 * port nobody listens on); only the host's punch can bring them together */
+		/* each joiner is given a code that leads nowhere (its broadcasts use a port nobody listens on); only
+		 * the host's punch, with the joiner's own join-back code, can bring them together */
 		GameCode bad = { 0x0affff01, 9, 9 };
 		char code[GAMECODE_LEN + 1];
 		gamecode_encode(&bad, code);
-		np_join(&peers[1].np, code);
-		while (peers[1].np.phase == NP_JOIN_SETUP) { np_tick(&peers[1].np, 0); sleep_ms(10); }
-		GameCode back = { 0x7f000001, peers[1].np.sock.port, peers[1].np.sock.port };
-		char bcode[GAMECODE_LEN + 1];
-		gamecode_encode(&back, bcode);
-		for (int t = 0; t < 100; t++) { np_tick(&peers[0].np, 0); np_tick(&peers[1].np, 0); sleep_ms(10); }
-		printf("before the punch: %d player(s) in the host's lobby; joiner's own code %s\n", np_player_count(&peers[0].np), peers[1].np.my_code);
-		np_add_friend_code(&peers[0].np, bcode);
+		for (int j = 1; j < players; j++) np_join(&peers[j].np, code);
+		for (int j = 1; j < players; j++)
+			while (peers[j].np.phase == NP_JOIN_SETUP) { np_tick(&peers[j].np, 0); sleep_ms(10); }
+		for (int t = 0; t < 100; t++) { for (int j = 0; j < players; j++) np_tick(&peers[j].np, 0); sleep_ms(10); }
+		printf("before the punch: %d player(s) in the host's lobby\n", np_player_count(&peers[0].np));
+		for (int j = 1; j < players; j++) {
+			GameCode back = { 0x7f000001, peers[j].np.sock.port, peers[j].np.sock.port };
+			char bcode[GAMECODE_LEN + 1];
+			gamecode_encode(&back, bcode);
+			np_add_friend_code(&peers[0].np, bcode);
+			printf("  join-back code of joiner %d added (its own code as it sees it: %s)\n", j, peers[j].np.my_code);
+		}
 	} else
 	for (int i = 1; i < players; i++) np_join(&peers[i].np, addr);
 	/* the lobby */

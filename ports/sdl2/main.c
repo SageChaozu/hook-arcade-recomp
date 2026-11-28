@@ -1315,13 +1315,13 @@ int main(int argc, char **argv)
 			if (sscanf(argv[++i], "%x=%x@%d", &ad, &v, &fr) >= 2) { pokes[npokes].addr = ad; pokes[npokes].val = (uint8_t)v; pokes[npokes].frame = fr; npokes++; }
 		}
 		else if (!strcmp(argv[i], "--plus") && i + 1 < argc) {
-			/* the Plus rules for a headless run: "turbo,health,damage,haste,power,moves,team,rush" (numbers) */
-			int v[8] = { 0 };
-			sscanf(argv[++i], "%d,%d,%d,%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]);
+			/* the Plus rules for a headless run: "turbo,health,damage,haste,power,moves,team,rush,levels" (numbers) */
+			int v[9] = { 0 };
+			sscanf(argv[++i], "%d,%d,%d,%d,%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8]);
 			PlusRules *r = &a->sess.plus;
 			memset(r, 0, sizeof(*r));
 			r->on = 1; r->turbo = (uint8_t)v[0]; r->enemy_health = (uint8_t)v[1]; r->enemy_damage = (uint8_t)v[2]; r->enemy_haste = (uint8_t)v[3];
-			r->player_power = (uint8_t)v[4]; r->moves = (uint8_t)v[5]; r->team = (uint8_t)v[6]; r->boss_rush = (uint8_t)v[7];
+			r->player_power = (uint8_t)v[4]; r->moves = (uint8_t)v[5]; r->team = (uint8_t)v[6]; r->boss_rush = (uint8_t)v[7]; r->levels = (uint8_t)v[8];
 			plus_clamp(r);
 		}
 		else if (!strcmp(argv[i], "--train")) { a->sess.training = true; a->cfg.train_health = a->cfg.train_lives = a->cfg.train_time = 1; }

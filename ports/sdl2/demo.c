@@ -20,6 +20,9 @@
  *   wait N           nothing for N frames
  *   join             the second player walks up beside the first
  *   both KEYS N      both players hold KEYS for N frames
+ *   sweep N          for N frames: on through the stage, beating whoever comes (they are left one point of health)
+ *   bar              the first player's super bar is full (Plus)
+ *   tough N          every enemy on the screen has N of health from now
  *   calm 0|1         the enemies' hits pass through the players, or not
  *   dummies 0|1      the enemies cannot be beaten (their health is topped up), or can
  *   place DX DY ...  the nearest enemies put where the next move wants them: the first at DX dots ahead of the
@@ -195,6 +198,12 @@ void demo_frame(App *a, int frame)
 		not_yet:;
 		}
 		else if (!strcmp(s->op, "reach")) { near_reach = atoi(s->text); next = true; }
+		else if (!strcmp(s->op, "bar")) { plus_bar_fill(a->m, 0); next = true; }
+		else if (!strcmp(s->op, "tough")) {
+			for (int i = 0; i < n; i++)
+				if (act[i].player < 0 && act[i].health > 0) { a->m->ram[(act[i].obj + 0x6e) & 0xffff] = (uint8_t)atoi(s->text); a->m->ram[(act[i].obj + 0x6f) & 0xffff] = (uint8_t)(atoi(s->text) >> 8); }
+			next = true;
+		}
 		else if (!strcmp(s->op, "label")) { printf("label %d %s\n", rec_frames, s->text); next = true; }
 		else if (!strcmp(s->op, "wait")) next = step_frame >= s->n;
 		else if (!strcmp(s->op, "keys")) { p[0] = key_bits(s->text, side, face, &third, 0); next = step_frame >= s->n; }
@@ -226,6 +235,37 @@ void demo_frame(App *a, int frame)
 				}
 				if (held || step_frame > 420) next = true;
 			}
+		} else if (!strcmp(s->op, "sweep")) {
+			/* through the stage: whoever comes is left one point of health, walked up to and hit; nobody: on to the right */
+			for (int i = 0; i < n; i++)
+				if (act[i].player < 0 && act[i].health > 1) { a->m->ram[(act[i].obj + 0x6e) & 0xffff] = 1; a->m->ram[(act[i].obj + 0x6f) & 0xffff] = 0; }
+			if (!me || !en) {
+				/* nobody in reach. The screen is held for a fight: back to its middle, so that who hangs about its edge
+				 * comes in; else on to the right */
+				const uint8_t *ram = a->m->ram;
+				const bool held = (ram[0xa8] | ram[0xa9]) && ram[0x64] == ram[0xa5da] && ram[0x65] == ram[0xa5db];
+				static int last_x, last_scroll, still, around;
+				if (!me || !held) {
+					/* (walking into a wall: round it by the front of the floor) */
+					const int scroll = ram[0x64] | (ram[0x65] << 8);
+					if (me && me->x == last_x && scroll == last_scroll) still++; else still = 0;
+					if (still > 40) { around = 90; still = 0; }
+					if (me) { last_x = me->x; last_scroll = scroll; }
+					p[0] |= 0x01;
+					if (around > 0) { around--; p[0] |= 0x04; }
+				}
+				else if (me->x > 262) p[0] |= 0x02;
+				else if (me->x < 250) p[0] |= 0x01;
+			} else {
+				const int want = en->x - side * near_reach, dx = want - me->x, dy = en->y - me->y;
+				if (dx > 4) p[0] |= 0x01; else if (dx < -4) p[0] |= 0x02;
+				if (dy > 2) p[0] |= 0x08; else if (dy < -2) p[0] |= 0x04;
+				if (abs(dx) < 12 && abs(dy) < 6) {
+					if (me->left != (side < 0) && !(p[0] & 0x03)) p[0] |= side > 0 ? 0x01 : 0x02;
+					if (step_frame % 12 < 2) p[0] |= 0x80;
+				}
+			}
+			next = step_frame >= atoi(s->text);
 		} else if (!strcmp(s->op, "home")) {
 			/* back to the middle of the screen (what follows is better seen there) */
 			if (!me) next = true;

@@ -78,6 +78,18 @@ void m92_sprite_tile_put(M92 *m, unsigned code, const uint8_t *pens)
 }
 
 /* the ROM set's graphics changed (another set was loaded into the same buffers) */
+const uint8_t *m92_tile(M92 *m, unsigned code)
+{
+	decode_gfx(m);
+	return &tile_pix[(code & 0x7fff) * 64];
+}
+
+void m92_tile_put(M92 *m, unsigned code, const uint8_t *pens)
+{
+	decode_gfx(m);
+	memcpy(&tile_pix[(code & 0x7fff) * 64], pens, 64);
+}
+
 void m92_video_invalidate_gfx(void) { decoded_from = NULL; }
 
 /* one sprite (numcols x numrows tiles of 16x16, as the sprite list lays them out)

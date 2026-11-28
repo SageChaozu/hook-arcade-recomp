@@ -17,7 +17,7 @@
 #define NP_STATES 16             /* frames of save states kept for rollback */
 #define NP_MAX_ROLLBACK 12       /* the most frames a peer may run ahead of confirmed input */
 #define NP_DEFAULT_PORT 7845
-#define NP_PROTOCOL 4
+#define NP_PROTOCOL 5
 #define NP_LOOK 34               /* bytes of how a player looks (the frontend's: the colours taken): not part of the game */
 
 /* a player's input for one frame: what each arcade player's controls do */

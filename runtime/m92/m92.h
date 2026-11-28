@@ -158,6 +158,9 @@ void m92_palette_write(M92 *m, unsigned offset, uint16_t data, uint16_t mask);
  * changes, until m92_video_invalidate_gfx() (for pictures made at run time in tiles the game leaves empty) */
 const uint8_t *m92_sprite_tile(M92 *m, unsigned code);
 void m92_sprite_tile_put(M92 *m, unsigned code, const uint8_t *pens);
+/* a playfield tile: its 8 x 8 pens; and one given new pens (a tile of the frontend's own, in a place the game leaves empty) */
+const uint8_t *m92_tile(M92 *m, unsigned code);
+void m92_tile_put(M92 *m, unsigned code, const uint8_t *pens);
 int m92_playfield_image(M92 *m, int layer, uint32_t *out);   /* out: 1024x512 at most; returns the width (512 or 1024) */
 
 /* debugging: tell of every write (and, with reads, read) of work RAM in

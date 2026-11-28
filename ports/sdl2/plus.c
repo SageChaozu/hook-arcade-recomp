@@ -47,6 +47,7 @@
 #include "plus.h"
 #include "game.h"
 #include "plus_art.h"
+#include "plus_levels.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -54,7 +55,7 @@
 static uint8_t program[0x100000];   /* the private copy */
 
 /* ---- the options --------------------------------------------------------------------------------- */
-static const int choices[PLUS_OPTIONS] = { 4, 4, 3, 3, 4, 2, 2 };
+static const int choices[PLUS_OPTIONS] = { 4, 4, 3, 3, 4, 2, 2, 2 };
 static const int health_pct[4] = { 100, 150, 200, 300 };
 static const int damage_pct[3] = { 100, 150, 200 };
 static const int power_pct[4] = { 100, 125, 150, 75 };
@@ -68,6 +69,7 @@ static uint8_t *field(PlusRules *r, int option)
 	case PLUS_ENEMY_HASTE: return &r->enemy_haste;
 	case PLUS_PLAYER_POWER: return &r->player_power;
 	case PLUS_MOVES: return &r->moves;
+	case PLUS_LEVELS: return &r->levels;
 	default: return &r->boss_rush;
 	}
 }
@@ -80,6 +82,7 @@ void plus_defaults(PlusRules *r)
 	r->enemy_health = 1;
 	r->enemy_haste = 1;
 	r->moves = 1;
+	r->levels = 1;
 	r->team = 0;
 }
 
@@ -91,12 +94,12 @@ void plus_clamp(PlusRules *r)
 		if (*f >= choices[o]) *f = 0;
 	}
 	r->team = 0;   /* (the team move, the rally, is switched off for now: see plus_frame) */
-	memset(r->reserved, 0, sizeof(r->reserved));
+	memset(r->reserved, 0, sizeof(r->reserved));   /* (levels is one of the options: clamped above) */
 }
 
 const char *plus_option_name(int option)
 {
-	static const char *names[PLUS_OPTIONS] = { "Game Speed", "Enemy Health", "Enemy Damage", "Enemy Haste", "Player Power", "New Moves", "Stages" };
+	static const char *names[PLUS_OPTIONS] = { "Game Speed", "Enemy Health", "Enemy Damage", "Enemy Haste", "Player Power", "New Moves", "New and Updated Levels", "Stages" };
 	return names[option];
 }
 
@@ -127,6 +130,7 @@ const char *plus_option_help(int option)
 		"How long they stand about before they make their next move.",
 		"How much each of your hits takes from them.",
 		"Hold forward at the combo's end: three more hits and a launcher. Special: desperation; forward + Special: the roll; hold Special with a full bar: super.",
+		"Stage 1 is twice as long: more of the pirate town and its tavern, with new fights.",
 		"The game's own stages, or the bosses one after another.",
 	};
 	return help[option];
@@ -145,6 +149,7 @@ void plus_summary(const PlusRules *r, char *out, size_t n)
 	for (int o = 0; o < PLUS_OPTIONS && k < n; o++) {
 		if (!*field((PlusRules *)r, o)) continue;
 		if (o == PLUS_MOVES) k += (size_t)snprintf(out + k, n - k, ", new moves");
+		else if (o == PLUS_LEVELS) k += (size_t)snprintf(out + k, n - k, ", new levels");
 		else if (o == PLUS_BOSS_RUSH) k += (size_t)snprintf(out + k, n - k, ", boss rush");
 		else if (o == PLUS_TURBO) k += (size_t)snprintf(out + k, n - k, ", turbo %d", r->turbo);
 		else k += (size_t)snprintf(out + k, n - k, ", %s %s", plus_option_name(o), plus_option_value(r, o));
@@ -377,7 +382,7 @@ static void rush_health(uint8_t *p, const uint8_t *rom)
 void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 {
 	memset(m->mod, 0, sizeof(m->mod));
-	if (!r->on) { plus_art_reset(); m92_set_program(m, rom); m92_set_sound_clock(m, 1, 1); return; }
+	if (!r->on) { plus_art_reset(); plus_levels_reset(); m92_set_program(m, rom); m92_set_sound_clock(m, 1, 1); return; }
 	{
 		/* Turbo is more of the game's frames to a second. The sound board is not to go faster with it (its music
 		 * would be quicker and higher): its clock is slowed against the main board's by as much as the game is
@@ -420,6 +425,8 @@ void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 				fprintf(stderr, "plus: character %d: heavy %04x, flurry %04x, combo table %04x:%04x\n", ch, heavy_script[ch], flurry_script[ch],
 					rd16(program, COMBO_TABLES + 4u * (unsigned)ch + 2), rd16(program, COMBO_TABLES + 4u * (unsigned)ch));
 	}
+	plus_levels_reset();
+	if (r->levels && !r->boss_rush) plus_levels_install(m, program, rom);   /* (the boss rush is the stages' last scenes only) */
 	m92_set_program(m, program);
 	if (r->moves) m92_set_program_extra(m, program + ((uint32_t)PLUS_ART_SEG << 4));   /* (the new scripts: see plus_art.h) */
 }
@@ -476,7 +483,7 @@ void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 #define JUG_FLOOR_FRAMES 64     /* how long one on the floor can still be hit */
 #define JUG_REACH 32            /* in the air, it is kept this far ahead of who is fighting it there */
 #define SUPER_BLAST_AT 26        /* frames into the super desperation at which everyone on the screen is thrown */
-#define SUPER_BLAST_DAMAGE 14
+#define SUPER_BLAST_DAMAGE 24     /* what the blast takes from everyone on the screen: more than twice what a desperation move's blow takes (7 to 10) */
 #define DRAW_TO 30              /* one of our hits draws the player on to this far from who is ahead */
 #define DRAW_STEP 2             /* ... by at most this many dots a frame, for its first frames */
 #define DRAW_FRAMES 10
@@ -488,6 +495,7 @@ void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 #define RALLY_REACH_Y 32
 
 int plus_bar(const M92 *m, int player) { return player >= 0 && player < GAME_PLAYERS ? m->mod[MOD_BAR + player] : 0; }
+void plus_bar_fill(M92 *m, int player) { if (player >= 0 && player < GAME_PLAYERS) m->mod[MOD_BAR + player] = PLUS_BAR_FULL; }
 int plus_super(const M92 *m)
 {
 	int most = 0;
@@ -566,18 +574,19 @@ static int jug_for(M92 *m, int s)
 	return k;
 }
 /* thrown across the screen, the way `left` says */
-static void fly(M92 *m, int s, uint32_t obj, uint32_t by, bool left)
+static bool fly(M92 *m, int s, uint32_t obj, uint32_t by, bool left)
 {
 	const int k = jug_for(m, s);
-	if (k < 0) return;
+	if (k < 0) return false;
 	const int h = (int16_t)r16(m, obj + 0x2a) - (int16_t)r16(m, 0x74);
-	if (!launch(m, obj, by, true, 0x480)) return;
+	if (!launch(m, obj, by, true, 0x480)) return false;
 	if (h < 10) w16(m, obj + 0x2a, (uint16_t)((int16_t)r16(m, 0x74) + 10));
 	uint8_t *e = &m->mod[MOD_FLY + 4 * k];
 	e[0] = (uint8_t)(s + 1);
 	e[1] = FLY_FRAMES;
 	e[2] = left ? 1 : 0;
 	e[3] = 0;
+	return true;
 }
 /* let go of for good: thrown down (or, from the floor, a little up) and along; it lands as the game lands one
  * thrown, and until it is on its feet it is not to be hit */
@@ -620,6 +629,7 @@ static void pop(M92 *m, int s, uint32_t obj, int p, bool left, int vz, int vx, b
 void plus_frame(M92 *m, const PlusRules *r)
 {
 	if (!r->on) return;
+	if (r->levels && game_running(m)) plus_levels_frame(m);
 	if (r->boss_rush && game_running(m) && !memcmp(&m->ram[0x0a], "TSRAET", 6)) {
 		/* the map before a stage ("STARTE"): the scene to come is the stage's last */
 		static const uint8_t last_of[15] = { 1, 1, 3, 3, 6, 6, 6, 8, 8, 11, 11, 11, 14, 14, 14 };
@@ -660,7 +670,9 @@ void plus_frame(M92 *m, const PlusRules *r)
 	 *                      the same rule; standing, or as any hit lands
 	 *   special held       with the super bar full (it builds as hits land, twice as fast when health is
 	 *                      low): the desperation move becomes the super desperation, and the bar is spent:
-	 *                      everyone on the screen thrown outward, hits three times as hard while it lasts
+	 *                      everyone on the screen thrown outward and hurt (more than twice what the
+	 *                      desperation move's blow takes), and hits three times as hard while it lasts; who
+	 *                      that finishes is thrown and done for as it lands
 	 *
 	 * Presses are remembered for a moment (made a little before a hit lands, they still count), and the
 	 * buttons are read as the board is given them this frame (the game reads them a frame later). */
@@ -885,7 +897,13 @@ void plus_frame(M92 *m, const PlusRules *r)
 		if (hit && power != 100 && now > 0) {
 			const int took = before - now, should = took * power / 100;
 			now = before - (should < 1 ? 1 : should);
-			if (now < 1) now = 1;
+			if (now < 1) {
+				/* More than it had left. The game has already begun its reeling from a blow it lived through, so
+				 * it is left the last of its health for the next blow to take; but a blow of the super
+				 * desperation throws it across the screen, to be finished as it lands. */
+				const int sp = plus_super_player(m);
+				now = sp >= 0 && fly(m, s, obj, 0x8500u + 0x100u * (unsigned)sp, (int16_t)r16(m, obj + 0x22) < (int16_t)r16(m, 0x8522u + 0x100u * (unsigned)sp)) ? 0 : 1;
+			}
 			w16(m, obj + 0x6e, (uint16_t)now);
 		}
 		if (hit) dropped += before - now > 40 ? 40 : before - now;
@@ -949,9 +967,12 @@ void plus_frame(M92 *m, const PlusRules *r)
 				const uint32_t by = 0x8500u + 0x100u * (unsigned)p;
 				const int ex = (int16_t)r16(m, obj + 0x22);
 				if (ex < 88 || ex > 424) break;   /* (not on the screen) */
-				now = now > SUPER_BLAST_DAMAGE ? now - SUPER_BLAST_DAMAGE : 1;
+				/* (one it would finish is finished as it lands, as the game finishes one thrown; one that cannot be
+				 * thrown, a boss, is left the last of its health for a blow to take) */
+				const bool thrown = fly(m, s, obj, by, ex < (int16_t)r16(m, by + 0x22));
+				const int blast = SUPER_BLAST_DAMAGE * power_pct[r->player_power & 3] / 100;
+				now = now > blast ? now - blast : thrown ? 0 : 1;
 				w16(m, obj + 0x6e, (uint16_t)now);
-				fly(m, s, obj, by, ex < (int16_t)r16(m, by + 0x22));
 				break;
 			}
 		}
