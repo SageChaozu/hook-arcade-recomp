@@ -80,7 +80,7 @@ typedef struct App {
 	Netplay *np;
 	Session sess;
 	uint32_t tick;          /* display frames, for the turbo's extra ones */
-	double audio_speed;     /* the game's sound is played this much faster (turbo) */
+	double audio_speed;     /* how much faster the game is played (turbo); its sound keeps its own speed */
 } App;
 
 /* main.c */

@@ -116,6 +116,7 @@ typedef struct M92 {
 	bool frame_ready;
 	uint32_t layer_mask;            /* debug: bit 0-2 playfields, bit 3 sprites */
 	bool main_held;                 /* the jukebox: the main CPU stands still, the sound board plays */
+	uint32_t sound_num, sound_den;  /* the sound board's clock against the main board's (m92_set_sound_clock); 0: the same */
 	bool no_tunes;                  /* recordings: the game's commands to play a tune (1-0x1F) never reach the sound board: effects only */
 } M92;
 
@@ -129,6 +130,11 @@ void m92_set_program(M92 *m, const uint8_t *rom);
  * there; this one never does). They can be given other bytes to read: room for scripts and tables that have none in
  * the program itself. NULL: the mirror again (as m92_set_program leaves it). */
 void m92_set_program_extra(M92 *m, const uint8_t *block);
+/* The sound board's clock as num/den of the main board's (1/1 on the real board). A game played faster than it was
+ * made (more of its frames to a second) gives the sound board num/den = one over that rate: then the sound board
+ * still runs at its own speed against the listener's clock, and the music has its tempo and pitch. The two boards
+ * talk through their latches as ever; all that changes is how much each does between the other's words. */
+void m92_set_sound_clock(M92 *m, uint32_t num, uint32_t den);
 void m92_run_frame(M92 *m);
 /* the jukebox: after m92_reset, hold the main CPU and give the sound board
  * commands as the game would (a tune or a sound by its number) */

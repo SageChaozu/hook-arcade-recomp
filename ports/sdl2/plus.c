@@ -377,7 +377,14 @@ static void rush_health(uint8_t *p, const uint8_t *rom)
 void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 {
 	memset(m->mod, 0, sizeof(m->mod));
-	if (!r->on) { plus_art_reset(); m92_set_program(m, rom); return; }
+	if (!r->on) { plus_art_reset(); m92_set_program(m, rom); m92_set_sound_clock(m, 1, 1); return; }
+	{
+		/* Turbo is more of the game's frames to a second. The sound board is not to go faster with it (its music
+		 * would be quicker and higher): its clock is slowed against the main board's by as much as the game is
+		 * quickened, so against the listener's it runs as it always did. */
+		static const uint8_t slow[4][2] = { { 1, 1 }, { 8, 9 }, { 4, 5 }, { 2, 3 } };
+		m92_set_sound_clock(m, slow[r->turbo & 3][0], slow[r->turbo & 3][1]);
+	}
 	memcpy(program, rom, sizeof(program));
 	if (r->enemy_health) scale_enemy_health(program, rom, health_pct[r->enemy_health & 3]);
 	if (r->boss_rush) rush_health(program, rom);
@@ -1093,6 +1100,7 @@ int plus_frames(const PlusRules *r, uint32_t tick)
 	}
 }
 
+/* (how much faster the game goes; its sound does not: see plus_install) */
 double plus_speed(const PlusRules *r)
 {
 	static const double s[4] = { 1.0, 1.125, 1.25, 1.5 };

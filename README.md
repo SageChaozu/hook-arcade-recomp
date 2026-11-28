@@ -162,7 +162,7 @@ online like arcade ones. Its options (PLUS OPTIONS; the host's apply online):
 
 | Option | |
 |---|---|
-| Game Speed | normal, or turbo: 9, 5 or 3 frames of the game to every 8, 4 or 2 of the display (+12%, +25%, +50%; the sound goes up with it) |
+| Game Speed | normal, or turbo: 9, 5 or 3 frames of the game to every 8, 4 or 2 of the display (+12%, +25%, +50%). The music and the effects keep their own tempo and pitch: the sound board's clock is slowed against the game's by as much as the game is quickened |
 | Enemy Health | 100%, 150%, 200%, 300% |
 | Enemy Damage | what their hits take: 100%, 150%, 200% |
 | Enemy Haste | how soon they decide on their next move: normal, quick, relentless |

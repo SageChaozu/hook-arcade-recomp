@@ -215,9 +215,28 @@ static void latch_set_written(M92 *m, M92Latch *l, int written)
 	}
 }
 
+/* a time of the main board's frame as the sound board counts it, and back (see m92_set_sound_clock): the way
+ * back rounds up, so that when the main board has come to that time the sound board's has come too */
+static inline int64_t to_sound(const M92 *m, int64_t t)
+{
+	return !m->sound_den || m->sound_num == m->sound_den ? t : t * (int64_t)m->sound_num / (int64_t)m->sound_den;
+}
+static inline int64_t from_sound(const M92 *m, int64_t s)
+{
+	if (!m->sound_den || m->sound_num == m->sound_den) return s;
+	if (s > INT64_MAX / 16) return INT64_MAX;   /* (never) */
+	return (s * (int64_t)m->sound_den + (int64_t)m->sound_num - 1) / (int64_t)m->sound_num;
+}
+
+void m92_set_sound_clock(M92 *m, uint32_t num, uint32_t den)
+{
+	m->sound_num = num;
+	m->sound_den = den;
+}
+
 void m92_sync_soundlatch2(M92 *m, uint8_t data)
 {
-	add_event(m, m92_sound_now(m->snd), EV_SOUNDLATCH2, data);
+	add_event(m, from_sound(m, m92_sound_now(m->snd)), EV_SOUNDLATCH2, data);
 	m92_sound_abort_slice(m->snd);
 }
 
@@ -585,7 +604,7 @@ static int64_t next_event_time(M92 *m)
 	for (int i = 0; i < m->nevents; i++)
 		if (m->events[i].when < t)
 			t = m->events[i].when;
-	int64_t st = m92_sound_next_event(m->snd);
+	int64_t st = from_sound(m, m92_sound_next_event(m->snd));
 	if (st < t)
 		t = st;
 	return t;
@@ -595,7 +614,7 @@ static int64_t next_event_time(M92 *m)
 static void fire_due(M92 *m, int64_t now)
 {
 	for (;;) {
-		m92_sound_fire_due(m->snd, now);
+		m92_sound_fire_due(m->snd, to_sound(m, now));
 		if (m->pic.update_pending)
 			pic_timer_tick(m);
 		int best = -1;
@@ -645,11 +664,14 @@ void m92_run_frame(M92 *m)
 		}
 		/* the sound CPU, up to the same time */
 		if (!m->sound_reset) {
-			int64_t t = m92_sound_run(m->snd, target);
-			if (t < target)
+			const int64_t want = to_sound(m, target);
+			int64_t t = m92_sound_run(m->snd, want);
+			if (t < want) {
+				t = from_sound(m, t);
 				target = t > m->frame_time ? t : m->frame_time;
+			}
 		} else {
-			m92_sound_idle(m->snd, target);
+			m92_sound_idle(m->snd, to_sound(m, target));
 		}
 		m->frame_time = target;
 	}
@@ -657,7 +679,7 @@ void m92_run_frame(M92 *m)
 	/* next frame: times relative to its start */
 	m->frame_time -= FRAME_ATTOS;
 	m->main_time -= FRAME_ATTOS;
-	m92_sound_rebase(m->snd, FRAME_ATTOS);
+	m92_sound_rebase(m->snd, to_sound(m, FRAME_ATTOS));
 	for (int i = 0; i < m->nevents; i++)
 		m->events[i].when -= FRAME_ATTOS;
 	m->scanline = 0;
