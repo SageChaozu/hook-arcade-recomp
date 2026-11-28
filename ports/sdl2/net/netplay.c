@@ -25,7 +25,7 @@
 #include <pthread.h>
 #endif
 
-enum { P_HELLO = 1, P_WELCOME, P_REJECT, P_LOBBY, P_KEEP, P_PONG, P_START, P_READY, P_GO, P_INPUT, P_HASH, P_BYE, P_PUNCH };
+enum { P_HELLO = 1, P_WELCOME, P_REJECT, P_LOBBY, P_KEEP, P_PONG, P_START, P_READY, P_GO, P_INPUT, P_HASH, P_BYE, P_PUNCH, P_LOOK };
 enum { R_ROM = 1, R_FULL, R_PROTO, R_STARTED };
 
 #define NEVER 0x3fffffff
@@ -335,6 +335,8 @@ static void begin_match(Netplay *n)
 	for (int i = 0; i < NP_STATES; i++) n->state_frame[i] = -1;
 	memset(n->input, 0, sizeof(n->input));
 	memset(n->used, 0, sizeof(n->used));
+	memset(n->look, 0, sizeof(n->look));
+	memset(n->look_serial, 0, sizeof(n->look_serial));
 	for (int s = 0; s < NP_MAX_PLAYERS; s++) {
 		for (int i = 0; i < NP_RING; i++) n->input_frame[s][i] = -1;
 		if (!n->slot_used[s]) { n->known[s] = NEVER; continue; }
@@ -458,6 +460,54 @@ static void hash_received(Netplay *n, int32_t f, uint32_t crc)
 	}
 }
 
+/* ---- how the players look (their colours): no part of the game, told round twice a second ------------------- */
+void np_set_look(Netplay *n, const uint8_t look[NP_LOOK])
+{
+	if (n->my_slot < 0 || n->my_slot >= NP_MAX_PLAYERS) return;
+	if (n->look_serial[n->my_slot] && !memcmp(n->look[n->my_slot], look, NP_LOOK)) return;
+	memcpy(n->look[n->my_slot], look, NP_LOOK);
+	if (!++n->look_serial[n->my_slot]) n->look_serial[n->my_slot] = 1;
+}
+const uint8_t *np_look(const Netplay *n, int slot, uint8_t *serial)
+{
+	if (slot < 0 || slot >= NP_MAX_PLAYERS) { if (serial) *serial = 0; return n->look[0]; }
+	if (serial) *serial = n->look_serial[slot];
+	return n->look[slot];
+}
+static void send_looks(Netplay *n)
+{
+	/* a joiner tells the host its own; the host tells everyone all of them */
+	Pkt p;
+	p_begin(&p, P_LOOK);
+	const int at = p.n;
+	int count = 0;
+	p_u8(&p, 0);
+	for (int s = 0; s < NP_MAX_PLAYERS; s++) {
+		if (!n->look_serial[s] || (!n->host && s != n->my_slot)) continue;
+		p_u8(&p, (unsigned)s);
+		p_u8(&p, n->look_serial[s]);
+		for (int i = 0; i < NP_LOOK; i++) p_u8(&p, n->look[s][i]);
+		count++;
+	}
+	if (!count) return;
+	p.b[at] = (uint8_t)count;
+	send_all(n, &p);
+}
+static void looks_received(Netplay *n, Rd *r, int from_slot)   /* from_slot: the joiner it came from (the host hears each of its own only), -1: from the host */
+{
+	const unsigned count = r_u8(r);
+	for (unsigned k = 0; k < count && !r->bad; k++) {
+		const unsigned s = r_u8(r), serial = r_u8(r);
+		uint8_t look[NP_LOOK];
+		for (int i = 0; i < NP_LOOK; i++) look[i] = (uint8_t)r_u8(r);
+		if (r->bad || s >= NP_MAX_PLAYERS || s == (unsigned)n->my_slot || !serial) continue;
+		if (from_slot >= 0 && (int)s != from_slot) continue;
+		if (n->look_serial[s] == serial) continue;
+		memcpy(n->look[s], look, NP_LOOK);
+		n->look_serial[s] = (uint8_t)serial;
+	}
+}
+
 /* ---- receiving ------------------------------------------------------------------------------ */
 static int peer_of(Netplay *n, const NetAddr *a)
 {
@@ -561,6 +611,9 @@ static void host_packet(Netplay *n, const NetAddr *from, Rd *r, int type)
 		break;
 	case P_HASH:
 		if (s >= 0) { int32_t f = (int32_t)r_u32(r); hash_received(n, f, r_u32(r)); }
+		break;
+	case P_LOOK:
+		if (s >= 0) looks_received(n, r, n->peers[s].slot);
 		break;
 	case P_BYE:
 		if (s < 0) return;
@@ -674,6 +727,7 @@ static void guest_packet(Netplay *n, const NetAddr *from, Rd *r, int type)
 		if (n->phase == NP_STARTING) { n->phase = NP_PLAYING; n->start_time = net_ms(); }
 		break;
 	case P_HASH: { int32_t f = (int32_t)r_u32(r); hash_received(n, f, r_u32(r)); break; }
+	case P_LOOK: looks_received(n, r, -1); break;
 	case P_BYE: end_match(n, n->phase == NP_PLAYING ? "THE HOST LEFT THE GAME" : "THE HOST CLOSED THE GAME"); break;
 	}
 }
@@ -846,6 +900,7 @@ bool np_tick(Netplay *n, uint8_t local_input)
 		send_all(n, &p);
 	}
 	keepalive(n);
+	if (net_ms() - n->last_look > 500) { n->last_look = net_ms(); send_looks(n); }
 	/* this peer's input, `delay` frames ahead */
 	if (n->local_next <= n->cur + n->set.delay) {
 		store_input(n, n->my_slot, n->local_next, local_input);

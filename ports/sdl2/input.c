@@ -1,5 +1,6 @@
 /* input.c - keyboards and game controllers to the board's input ports */
 #include "app.h"
+#include "colors.h"
 #include <string.h>
 
 void input_open_pads(App *a)
@@ -76,10 +77,23 @@ static void read_player(App *a, int p, int held[BTN_COUNT])
 	held[BTN_SPECIAL] = 0;
 }
 
+/* On the game's select screen the choice of a character's colours comes between the controls and the game (see
+ * colors.h): what a seat's controls are, and what the game is given of them. */
+static void colors_between(App *a, int seat, int held[BTN_COUNT])
+{
+	const uint8_t pressed = (uint8_t)((held[BTN_RIGHT] ? 0x01 : 0) | (held[BTN_LEFT] ? 0x02 : 0) | (held[BTN_DOWN] ? 0x04 : 0) | (held[BTN_UP] ? 0x08 : 0) |
+		(held[BTN_JUMP] ? 0x40 : 0) | (held[BTN_ATTACK] ? 0x80 : 0));
+	const uint8_t given = colors_controls(a, seat, pressed);
+	if (given == pressed) return;
+	held[BTN_RIGHT] = (given & 0x01) != 0; held[BTN_LEFT] = (given & 0x02) != 0; held[BTN_DOWN] = (given & 0x04) != 0; held[BTN_UP] = (given & 0x08) != 0;
+	held[BTN_JUMP] = (given & 0x40) != 0; held[BTN_ATTACK] = (given & 0x80) != 0;
+}
+
 uint8_t input_player_bits(App *a, int player)
 {
 	int h[BTN_COUNT];
 	read_player(a, player, h);
+	colors_between(a, a->mode == MODE_NETGAME && a->np ? a->np->my_slot : player, h);
 	uint8_t v = 0;
 	if (h[BTN_UP]) v |= NPB_UP;
 	if (h[BTN_DOWN]) v |= NPB_DOWN;
@@ -138,7 +152,7 @@ static uint8_t joy_bits(const int h[BTN_COUNT])
 void input_apply(App *a)
 {
 	int h[4][BTN_COUNT];
-	for (int p = 0; p < 4; p++) read_player(a, p, h[p]);
+	for (int p = 0; p < 4; p++) { read_player(a, p, h[p]); colors_between(a, p, h[p]); }
 	M92Inputs *in = &a->m->in;
 	in->p1_p2 = (uint16_t)(joy_bits(h[0]) | (joy_bits(h[1]) << 8));
 	uint8_t p3 = joy_bits(h[2]), p4 = joy_bits(h[3]);

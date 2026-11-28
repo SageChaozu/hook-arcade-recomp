@@ -17,7 +17,8 @@
 #define NP_STATES 16             /* frames of save states kept for rollback */
 #define NP_MAX_ROLLBACK 12       /* the most frames a peer may run ahead of confirmed input */
 #define NP_DEFAULT_PORT 7845
-#define NP_PROTOCOL 3
+#define NP_PROTOCOL 4
+#define NP_LOOK 34               /* bytes of how a player looks (the frontend's: the colours taken): not part of the game */
 
 /* a player's input for one frame: what each arcade player's controls do */
 enum { NPB_UP = 1, NPB_DOWN = 2, NPB_LEFT = 4, NPB_RIGHT = 8, NPB_ATTACK = 16, NPB_JUMP = 32, NPB_START = 64, NPB_COIN = 128 };
@@ -126,6 +127,11 @@ typedef struct Netplay {
 	void *delayq;
 	int ndelayq;
 	uint32_t my_id;
+	/* how each player looks: sent round now and then while a match goes on (the host passes everyone's on). It is
+	 * no part of the simulation: late or lost, the game is the same */
+	uint8_t look[NP_MAX_PLAYERS][NP_LOOK];
+	uint8_t look_serial[NP_MAX_PLAYERS];   /* (counts each change: 0, nothing said yet) */
+	uint32_t last_look;
 } Netplay;
 
 void np_init(Netplay *n, const NpGame *game, uint32_t rom_crc, const char *name);
@@ -145,5 +151,7 @@ bool np_tick(Netplay *n, uint8_t local_input);
 bool np_active(const Netplay *n);             /* in a lobby or a match */
 bool np_playing(const Netplay *n);
 int np_ping(const Netplay *n);                /* the worst round trip, ms */
+void np_set_look(Netplay *n, const uint8_t look[NP_LOOK]);                 /* this player's, to be told to the others */
+const uint8_t *np_look(const Netplay *n, int slot, uint8_t *serial);       /* a player's, as last heard (serial 0: never) */
 
 #endif

@@ -26,6 +26,7 @@
  *                    player and DY deeper, the next at the next pair, and so on; the others out of the way behind
  */
 #include "app.h"
+#include "colors.h"
 #include "game.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,7 +34,7 @@
 
 typedef struct { char op[8]; char text[96]; int n, p; } Step;
 static Step steps[512];
-static int nsteps, at, step_frame, character, two_players;
+static int nsteps, at, step_frame, character, two_players, color_set = -1;
 static bool recording, calm, dummies;
 static int rec_frames;
 static int near_reach = 27;
@@ -51,6 +52,8 @@ bool demo_load(const char *path)
 		if (sscanf(line, "%7s %199[^\r\n]", s->op, rest) < 1 || s->op[0] == '#') continue;
 		if (!strcmp(s->op, "label") || !strcmp(s->op, "place")) snprintf(s->text, sizeof(s->text), "%s", rest);
 		else if (!strcmp(s->op, "char")) { character = atoi(rest); continue; }
+		else if (!strcmp(s->op, "color")) { color_set = atoi(rest); continue; }
+		else if (!strcmp(s->op, "film")) { recording = true; continue; }   /* recorded from the first frame: the select screen too */   /* the colours to take after the character: that many to the right */
 		else if (!strcmp(s->op, "two")) { two_players = 1; continue; }
 		else sscanf(rest, "%95s %d %d", s->text, &s->n, &s->p);
 		if (!strcmp(s->op, "wait") || !strcmp(s->op, "calm") || !strcmp(s->op, "dummies")) s->n = atoi(s->text);
@@ -119,6 +122,13 @@ void demo_frame(App *a, int frame)
 		for (int k = 0; k < character; k++)
 			if (frame >= 690 + 8 * k && frame < 694 + 8 * k) p[0] |= 0x01;
 		if ((frame >= 730 && frame < 738) || (frame >= 780 && frame < 788)) p[0] |= 0x80;
+		if (color_set >= 0) {
+			/* the button opened the choice of colours (colors.c): to the right as many times, a look, and the button */
+			for (int k = 0; k < color_set; k++)
+				if (frame >= 830 + 24 * k && frame < 834 + 24 * k) p[0] |= 0x01;
+			if (frame >= 870 + 24 * color_set && frame < 876 + 24 * color_set) p[0] |= 0x80;
+			p[0] = colors_controls(a, 0, p[0]);
+		}
 	} else if (at < nsteps) {
 		static GameActor act[GAME_MAX_ACTORS];
 		const int n = game_actors(a->m, act, GAME_MAX_ACTORS);

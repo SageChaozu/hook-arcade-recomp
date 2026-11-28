@@ -10,6 +10,7 @@
  * file owns the window, the frame pacing and the hotkeys.
  */
 #include "app.h"
+#include "colors.h"
 #include "game.h"
 #include "ui.h"
 #include "theme.h"
@@ -140,6 +141,7 @@ void app_reset(App *a)
 	m92_reset(a->m);
 	hiscore_reset(a);
 	rewind_clear(a);
+	colors_session(a);
 	replay_begin(a);
 	if (a->sess.training) replay_invalidate();   /* (held health: its inputs alone would not play it back) */
 	a->audio_speed = plus_speed(&a->sess.plus);
@@ -154,6 +156,7 @@ void app_game_frame(App *a)
 		game_training_apply(a->m, &t);
 	}
 	m92_run_frame(a->m);
+	colors_frame(a);   /* (the players' own colours: on the finished picture only) */
 }
 
 static void hard_reset(App *a)
@@ -270,6 +273,7 @@ static void present(App *a)
 		}
 		plus_marks(a, screen_buf, 25, 25, 80, M92_SCREEN_W / 2, 52, true);
 	}
+	if (a->m && a->mode != MODE_LAUNCHER) colors_draw(a, screen_buf);
 	const uint32_t *src = screen_buf;
 	int h = M92_SCREEN_H;
 	if (a->cfg.scanlines) {
@@ -466,6 +470,29 @@ static void net_run(void *ctx, const uint8_t inputs[NP_MAX_PLAYERS], bool presen
 	}
 }
 
+/* The colours in an online game: this player's are told to the others, and theirs put on as they are heard (a
+ * side channel of the net code: the game itself is the same with or without them). */
+static uint8_t looks_heard[NP_MAX_PLAYERS];
+static void net_looks(App *a)
+{
+	Netplay *n = a->np;
+	if (n->phase != NP_PLAYING) return;
+	uint8_t look[NP_LOOK];
+	uint16_t c[16];
+	int ch = 0;
+	memset(look, 0, sizeof(look));
+	if (colors_player_get(n->my_slot, &ch, c)) { look[0] = 1; look[1] = (uint8_t)ch; memcpy(look + 2, c, 32); }
+	np_set_look(n, look);
+	for (int s = 0; s < NP_MAX_PLAYERS; s++) {
+		uint8_t serial = 0;
+		const uint8_t *l = np_look(n, s, &serial);
+		if (s == n->my_slot || !serial || serial == looks_heard[s]) continue;
+		looks_heard[s] = serial;
+		memcpy(c, l + 2, 32);
+		colors_player(a, s, l[1] < COLOR_CHARS ? l[1] : 0, l[0] ? c : NULL);
+	}
+}
+
 static void net_start(void *ctx, const NpSettings *s)
 {
 	App *a = (App *)ctx;
@@ -479,6 +506,8 @@ static void net_start(void *ctx, const NpSettings *s)
 	a->audio_speed = plus_speed(&a->sess.plus);
 	m92_reset(a->m);
 	rewind_clear(a);
+	colors_session(a);
+	memset(looks_heard, 0, sizeof(looks_heard));
 	a->m->in.dsw = (uint16_t)((s->dsw & ~0x0200) | (s->four_players ? 0 : 0x0200));
 }
 
@@ -528,6 +557,7 @@ bool app_load_rom(App *a, const char *path)
 		np_set_rom_names(a->np, a->roms.info.title, a->roms.info.words);
 	}
 	a->have_rom = true;
+	colors_init(a);
 	snprintf(a->cfg.rom_path, sizeof(a->cfg.rom_path), "%s", path);
 	app_message(a, "ROM SET OK: %s", a->roms.info.words);
 	return true;
@@ -601,6 +631,7 @@ void app_start_session(App *a, bool plus, bool training)
 
 static int dump_list[4096], ndump;
 static const char *dump_dir = ".";
+static const char *dump_mem;   /* --dump-mem FILE: at the end of a headless run, the board's work RAM, video RAM, sprite RAM and palette */
 
 static const char *wav_path;
 
@@ -837,7 +868,38 @@ static int title_video(App *a, const char *path, double seconds)
 	const int rate = 48000, per_frame = rate / fps;
 	const int frames = (int)(seconds * fps);
 	music_init(a->base_dir, rate);
+	colors_keep_file();
 	launcher_open(a, NULL);
+	/* HOOK_UI_SCRIPT=file: keys pressed as it is recorded, a line each: "SECONDS KEY" (UP DOWN LEFT RIGHT ENTER
+	 * ESC), "SECONDS KEY xN EVERY" (N times, EVERY seconds apart) or "SECONDS TYPE text": the menus worked by
+	 * nobody, to show a page of them */
+	static struct { double at; int key; char text[24]; } keys[2000];
+	int nkeys = 0, next_key = 0;
+	if (getenv("HOOK_UI_SCRIPT")) {
+		FILE *sf = fopen(getenv("HOOK_UI_SCRIPT"), "r");
+		char line[200];
+		while (sf && fgets(line, sizeof(line), sf)) {
+			double at = 0, every = 0.12;
+			char name[32] = "", rest[64] = "";
+			int times = 1;
+			if (sscanf(line, "%lf %31s %63[^\n]", &at, name, rest) < 2) continue;
+			const int key = !strcmp(name, "UP") ? SDLK_UP : !strcmp(name, "DOWN") ? SDLK_DOWN : !strcmp(name, "LEFT") ? SDLK_LEFT : !strcmp(name, "RIGHT") ? SDLK_RIGHT :
+				!strcmp(name, "ENTER") ? SDLK_RETURN : !strcmp(name, "ESC") ? SDLK_ESCAPE : !strcmp(name, "BACKSPACE") ? SDLK_BACKSPACE : 0;
+			if (!strcmp(name, "TYPE")) {
+				if (nkeys < 2000) { keys[nkeys].at = at; keys[nkeys].key = 0; snprintf(keys[nkeys].text, sizeof(keys[nkeys].text), "%s", rest); nkeys++; }
+				continue;
+			}
+			if (!key) continue;
+			sscanf(rest, "x%d %lf", &times, &every);
+			for (int k = 0; k < times && nkeys < 2000; k++) { keys[nkeys].at = at + k * every; keys[nkeys].key = key; keys[nkeys].text[0] = 0; nkeys++; }
+		}
+		if (sf) fclose(sf);
+		/* (in the order of their times) */
+		for (int i = 1; i < nkeys; i++)
+			for (int j = i; j > 0 && keys[j].at < keys[j - 1].at; j--) { const double ta = keys[j].at; const int tk = keys[j].key; char tt[24]; memcpy(tt, keys[j].text, 24);
+				keys[j].at = keys[j - 1].at; keys[j].key = keys[j - 1].key; memcpy(keys[j].text, keys[j - 1].text, 24);
+				keys[j - 1].at = ta; keys[j - 1].key = tk; memcpy(keys[j - 1].text, tt, 24); }
+	}
 	while (art_update(a, 600)) {}
 	if (!ui_get_art()) { fprintf(stderr, "no title pictures\n"); return 1; }
 	chicken_sounds_update(a);
@@ -880,6 +942,14 @@ static int title_video(App *a, const char *path, double seconds)
 	for (int f = 0; f < frames; f++) {
 		double t = 1.0 + (double)f / fps;
 		const Uint64 d0 = SDL_GetPerformanceCounter();
+		if (nkeys && f < 4) intro_skip();   /* (the title's arrival begins with the first picture drawn) */
+		for (; next_key < nkeys && keys[next_key].at <= (double)f / fps; next_key++) {
+			SDL_Event e;
+			memset(&e, 0, sizeof(e));
+			if (keys[next_key].key) { e.type = SDL_KEYDOWN; e.key.keysym.sym = keys[next_key].key; }
+			else { e.type = SDL_TEXTINPUT; snprintf(e.text.text, sizeof(e.text.text), "%s", keys[next_key].text); }
+			launcher_event(a, &e);
+		}
 		launcher_draw(a, c, t);
 		if (dbg_dir[0])
 			printf("draw %.2f s: %.1f ms\n", (double)f / fps, 1000.0 * (double)(SDL_GetPerformanceCounter() - d0) / (double)SDL_GetPerformanceFrequency());
@@ -1029,6 +1099,7 @@ static void dump_sprites(App *a)
 
 static int run_headless(App *a, int frames, const char *dump)
 {
+	colors_keep_file();
 	if (debug_layers >= 0) a->m->layer_mask = (uint32_t)debug_layers;
 	if (watch_hi) m92_watch(a->m, watch_lo, watch_hi, watch_reads, on_watch);
 	a->m->no_tunes = headless_no_music != 0;
@@ -1117,6 +1188,7 @@ static int run_headless(App *a, int frames, const char *dump)
 			}
 			if (video_follow) plus_marks(a, shown, (int)follow_x + 6, FOLLOW_Y + 150, 70, (int)follow_x + FOLLOW_W / 2, FOLLOW_Y + 18, false);
 			else plus_marks(a, shown, 25, 25, 80, M92_SCREEN_W / 2, 52, true);
+			colors_draw(a, shown);
 			for (int q = 0; q < M92_SCREEN_W * M92_SCREEN_H; q++) shown[q] |= 0xff000000u;
 			if (video_follow) {
 				const int fx = (int)(follow_x + 0.5f);
@@ -1148,6 +1220,17 @@ static int run_headless(App *a, int frames, const char *dump)
 		(unsigned long long)a->m->main.total_cycles, (unsigned long long)a->m->main.interp_steps,
 		(unsigned long long)a->snd->cpu.total_cycles, (unsigned long long)a->snd->cpu.interp_steps);
 	if (dump) write_ppm(dump, a->m->frame_rgb, M92_SCREEN_W, M92_SCREEN_H);
+	if (dump_mem) {
+		FILE *f = fopen(dump_mem, "wb");
+		if (f) {
+			fwrite(a->m->ram, 1, sizeof(a->m->ram), f);
+			fwrite(a->m->vram, 1, sizeof(a->m->vram), f);
+			fwrite(a->m->spriteram, 1, sizeof(a->m->spriteram), f);
+			fwrite(a->m->palette, 1, sizeof(a->m->palette), f);
+			fwrite(a->m->mod, 1, sizeof(a->m->mod), f);
+			fclose(f);
+		}
+	}
 	if (headless_record) {
 		char name[64];
 		if (replay_save(a, name, sizeof(name))) printf("replay saved: replays/%s\n", name);
@@ -1190,6 +1273,7 @@ int main(int argc, char **argv)
 			else for (const char *q = spec; *q && ndump < 4096; ) { dump_list[ndump++] = atoi(q); q = strchr(q, ','); if (!q) break; q++; }
 		}
 		else if (!strcmp(argv[i], "--dump-dir") && i + 1 < argc) dump_dir = argv[++i];
+		else if (!strcmp(argv[i], "--dump-mem") && i + 1 < argc) dump_mem = argv[++i];
 		else if (!strcmp(argv[i], "--wav") && i + 1 < argc) wav_path = argv[++i];
 		else if (!strcmp(argv[i], "--inputs") && i + 1 < argc) load_script(argv[++i]);
 		else if (!strcmp(argv[i], "--record")) headless_record = 1;
@@ -1369,6 +1453,7 @@ int main(int argc, char **argv)
 			/* turbo: now and then a second frame of the game to this one of the display */
 			if (a->np->phase == NP_PLAYING && plus_frames(&a->sess.plus, a->tick++) > 1)
 				shown |= np_tick(a->np, a->menu_open ? 0 : input_player_bits(a, 0));
+			net_looks(a);
 			if (a->np->phase == NP_ENDED) {
 				char why[300];
 				snprintf(why, sizeof(why), "THE ONLINE GAME ENDED: %s", a->np->end_reason);

@@ -5,6 +5,7 @@
  * the game itself does not run until it is started.
  */
 #include "app.h"
+#include "colors.h"
 #include "ui.h"
 #include <stdio.h>
 #include <string.h>
@@ -17,7 +18,11 @@
 #include <SDL_syswm.h>
 #endif
 
-enum { L_MAIN, L_SETTINGS, L_ONLINE, L_HOST, L_JOIN_CODE, L_JOIN, L_ENDED, L_NEED_ROM, L_PLAY, L_PLUS, L_TRAINING, L_SCORES };
+enum { L_MAIN, L_SETTINGS, L_ONLINE, L_HOST, L_JOIN_CODE, L_JOIN, L_ENDED, L_NEED_ROM, L_PLAY, L_PLUS, L_TRAINING, L_SCORES, L_COLORS };
+/* the colour editor: the character, which of its sets, which of the sixteen colours, and whether a change to all
+ * of them leaves the skin alone */
+static int ed_ch, ed_set, ed_pen = 1, ed_clothes = 1;
+enum { EC_CHAR, EC_SET, EC_NEW, EC_NAME, EC_PART, EC_RED, EC_GREEN, EC_BLUE, EC_SCOPE, EC_HUE, EC_BRIGHT, EC_SAT, EC_DELETE, EC_BACK, EC_ITEMS };
 static int plus_from = L_PLAY;   /* where the Plus options were opened from */
 static int scores_plus;          /* the scores page: 0 the arcade game's tables, 1 Plus */
 static uint32_t auto_browse_at;   /* first run without a ROM set: open the file browser by itself */
@@ -68,6 +73,7 @@ static int page_items(App *a, UiItem *it)
 		it[k++] = (UiItem){ "Training", NULL, a->have_rom };
 		it[k++] = (UiItem){ "High Scores", NULL, a->have_rom };
 		it[k++] = (UiItem){ "Replays", NULL, a->have_rom };
+		it[k++] = (UiItem){ "Colors", NULL, a->have_rom };
 		it[k++] = (UiItem){ "Settings", NULL, true };
 		it[k++] = (UiItem){ "Quit", NULL, true };
 		break;
@@ -95,6 +101,32 @@ static int page_items(App *a, UiItem *it)
 		it[k++] = (UiItem){ "Plus Options", NULL, true };
 		it[k++] = (UiItem){ "Back", NULL, true };
 		break;
+	case L_COLORS: {
+		static char v_set[48], v_name[24], v_part[24], v_rgb[3][8];
+		if (ed_set >= colors_count(ed_ch)) ed_set = 0;
+		const ColorSet *cs = colors_at(ed_ch, ed_set);
+		const bool mine = colors_is_custom(ed_ch, ed_set);
+		snprintf(v_set, sizeof(v_set), "%s%s", cs ? cs->name : "?", mine ? "" : "  (built in)");
+		if (editing && edit_target == 3) snprintf(v_name, sizeof(v_name), "%s%s", edit_buf, (SDL_GetTicks() / 400) & 1 ? "_" : " ");
+		else snprintf(v_name, sizeof(v_name), "%s", cs ? cs->name : "");
+		snprintf(v_part, sizeof(v_part), "%d of 15", ed_pen);
+		for (int i = 0; i < 3; i++) snprintf(v_rgb[i], sizeof(v_rgb[i]), "%d", cs ? (cs->c[ed_pen] >> (5 * i)) & 31 : 0);
+		it[k++] = (UiItem){ "Character", colors_character(ed_ch), true };
+		it[k++] = (UiItem){ "Colours", v_set, true };
+		it[k++] = (UiItem){ mine ? "Copy As A New Set" : "Make My Own From These", NULL, colors_count(ed_ch) < COLOR_SETS };
+		it[k++] = (UiItem){ "Name", v_name, mine };
+		it[k++] = (UiItem){ "Part", v_part, mine };
+		it[k++] = (UiItem){ "Red", v_rgb[0], mine };
+		it[k++] = (UiItem){ "Green", v_rgb[1], mine };
+		it[k++] = (UiItem){ "Blue", v_rgb[2], mine };
+		it[k++] = (UiItem){ "Change All", ed_clothes ? "Clothes Only" : "Everything", mine };
+		it[k++] = (UiItem){ "Hue", "Turn", mine };
+		it[k++] = (UiItem){ "Brightness", "Darker / Lighter", mine };
+		it[k++] = (UiItem){ "Saturation", "Duller / Stronger", mine };
+		it[k++] = (UiItem){ "Delete This Set", NULL, mine };
+		it[k++] = (UiItem){ "Back", NULL, true };
+		break;
+	}
 	case L_SCORES:
 		it[k++] = (UiItem){ "Tables", scores_plus ? "Plus" : "Arcade", true };
 		it[k++] = (UiItem){ "Back", NULL, true };
@@ -186,6 +218,16 @@ static void finish_edit(App *a, bool accept)
 			if (isalnum((unsigned char)*p) || *p == ' ' || *p == '-' || *p == '.') clean[n++] = (char)toupper((unsigned char)*p);
 		clean[n] = 0;
 		if (n) snprintf(a->cfg.player_name, sizeof(a->cfg.player_name), "%s", clean);
+	} else if (edit_target == 3) {
+		/* a colour set's name */
+		ColorSet *mine = colors_edit(ed_ch, ed_set);
+		char clean[16];
+		int n = 0;
+		for (const char *p = edit_buf; *p && n < 12; p++)
+			if (isalnum((unsigned char)*p) || *p == ' ' || *p == '-') clean[n++] = (char)toupper((unsigned char)*p);
+		while (n && clean[n - 1] == ' ') n--;
+		clean[n] = 0;
+		if (mine && n) { snprintf(mine->name, sizeof(mine->name), "%s", clean); colors_save(a); }
 	} else if (edit_target == 2) {
 		if (edit_buf[0]) { if (np_add_friend_code(a->np, edit_buf)) flash("Sending to your friend: keep their join screen open"); else flash(a->np->status); }
 	} else {
@@ -232,15 +274,16 @@ static void activate(App *a, int dir)
 		case 2: lpage = L_TRAINING; lsel = 1; break;
 		case 3: lpage = L_SCORES; lsel = 0; scores_plus = a->cfg.play_plus; break;
 		case 4: menu_open_page(a, 4); break;
-		case 5: lpage = L_SETTINGS; lsel = 0; break;
-		case 6: a->running = false; break;
+		case 5: lpage = L_COLORS; lsel = EC_SET; break;
+		case 6: lpage = L_SETTINGS; lsel = 0; break;
+		case 7: a->running = false; break;
 		}
 		break;
 	case L_SETTINGS:
 		if (dir) return;
 		if (lsel < 4) menu_open_page(a, lsel);
 		else if (lsel == 4) choose_rom_file(a);
-		else { lpage = a->have_rom ? L_MAIN : L_NEED_ROM; lsel = a->have_rom ? 5 : 1; }
+		else { lpage = a->have_rom ? L_MAIN : L_NEED_ROM; lsel = a->have_rom ? 6 : 1; }
 		break;
 	case L_PLAY:
 		if (dir) return;
@@ -263,6 +306,49 @@ static void activate(App *a, int dir)
 		case 3: if (!dir) { lpage = L_MAIN; lsel = 2; } break;
 		}
 		break;
+	case L_COLORS: {
+		const int d = dir ? dir : 1;
+		ColorSet *mine = colors_edit(ed_ch, ed_set);
+		if (!mine && lsel >= EC_NAME && lsel <= EC_DELETE) {
+			flash("The built-in colours stay as they are: make your own from them");
+			break;
+		}
+		switch (lsel) {
+		case EC_CHAR: ed_ch = (ed_ch + d + COLOR_CHARS) % COLOR_CHARS; ed_set = 0; break;
+		case EC_SET: ed_set = (ed_set + d + colors_count(ed_ch)) % colors_count(ed_ch); break;
+		case EC_NEW:
+			if (dir) break;
+			{
+				const int made = colors_new(ed_ch, ed_set);
+				if (made < 0) { flash("No room for another: delete one of this character's first"); break; }
+				ed_set = made;
+				lsel = EC_PART;
+				colors_save(a);
+				flash("A set of your own: change it as you like");
+			}
+			break;
+		case EC_NAME: if (!dir) start_edit(3, mine->name); break;
+		case EC_PART: ed_pen = 1 + (ed_pen - 1 + d + 15) % 15; break;
+		case EC_RED: case EC_GREEN: case EC_BLUE: {
+			const int sh = 5 * (lsel - EC_RED);
+			int v = ((mine->c[ed_pen] >> sh) & 31) + d;
+			if (v < 0) v = 0;
+			if (v > 31) v = 31;
+			mine->c[ed_pen] = (uint16_t)((mine->c[ed_pen] & ~(31 << sh)) | (v << sh));
+			break;
+		}
+		case EC_SCOPE: ed_clothes = !ed_clothes; break;
+		case EC_HUE: case EC_BRIGHT: case EC_SAT: colors_shift(mine, lsel - EC_HUE, d, ed_clothes != 0); break;
+		case EC_DELETE:
+			if (dir) break;
+			ed_set = colors_delete(ed_ch, ed_set);
+			lsel = EC_SET;
+			colors_save(a);
+			break;
+		case EC_BACK: if (!dir) { colors_save(a); lpage = L_MAIN; lsel = 5; } break;
+		}
+		break;
+	}
 	case L_SCORES:
 		if (lsel == 0) scores_plus = !scores_plus;
 		else if (!dir) { lpage = L_MAIN; lsel = 3; }
@@ -319,7 +405,8 @@ static void back(App *a)
 	if (lpage != L_MAIN && lpage != L_NEED_ROM) sfx_back();
 	switch (lpage) {
 	case L_MAIN: break;
-	case L_SETTINGS: lpage = a->have_rom ? L_MAIN : L_NEED_ROM; lsel = a->have_rom ? 5 : 1; break;
+	case L_SETTINGS: lpage = a->have_rom ? L_MAIN : L_NEED_ROM; lsel = a->have_rom ? 6 : 1; break;
+	case L_COLORS: colors_save(a); lpage = L_MAIN; lsel = 5; break;
 	case L_PLAY: lpage = L_MAIN; lsel = 0; break;
 	case L_PLUS: lpage = plus_from; lsel = 2; break;
 	case L_TRAINING: lpage = L_MAIN; lsel = 2; break;
@@ -372,7 +459,7 @@ bool launcher_event(App *a, const SDL_Event *e)
 	if (editing) {
 		if (e->type == SDL_TEXTINPUT) {
 			size_t l = strlen(edit_buf);
-			int max = edit_target == 0 ? 15 : 31;   /* names 15, codes 31 */
+			int max = edit_target == 0 ? 15 : edit_target == 3 ? 12 : 31;   /* names 15, a colour set's 12, codes 31 */
 			for (const char *p = e->text.text; *p && (int)l < max; p++) edit_buf[l++] = (char)toupper((unsigned char)*p);
 			edit_buf[l] = 0;
 			return true;
@@ -637,7 +724,7 @@ static void draw_page(App *a, UiCanvas *c, double t)
 		}
 		ui_text_ex(c, FONT_FANCY, 34, UI_W / 2 - ui_text_width(FONT_FANCY, 34, "Recompiled for PC   -   Irem, 1992") / 2, 280,
 			"Recompiled for PC   -   Irem, 1992", UI_CREAM, UI_RGBA(230, 210, 170, 255), UI_RGBA(10, 6, 20, 200), 2, 0);
-		ui_menu(c, UI_W / 2 - 260, 328, 520, 62, 6, it, count, lsel, t);
+		ui_menu(c, UI_W / 2 - 260, 326, 520, 55, 6, it, count, lsel, t);
 		rom_line(a, c, 836);
 		break;
 	case L_NEED_ROM:
@@ -696,6 +783,46 @@ static void draw_page(App *a, UiCanvas *c, double t)
 		}
 		prompts = P_SET;
 		break;
+	case L_COLORS: {
+		ui_page_title(c, "Colors", t);
+		ui_menu(c, 60, 158, 590, 43, 5, it, count, lsel, t);
+		const ColorSet *cs = colors_at(ed_ch, ed_set);
+		const bool mine = colors_is_custom(ed_ch, ed_set);
+		const int px = 690, py = 158, pw = 540, ph = 668;
+		ui_round_rect(c, px, py, pw, ph, 18, UI_RGBA(30, 34, 66, 235), UI_RGBA(14, 16, 36, 235), UI_RGBA(240, 200, 110, 255), 3);
+		if (cs) {
+			/* the sixteen colours (the first is not drawn: fifteen), the one being changed marked */
+			for (int pen = 1; pen < 16; pen++) {
+				const int sx = px + 18 + (pen - 1) * 34, sy = py + 16;
+				const bool on = mine && pen == ed_pen;
+				ui_fill_rect(c, sx - (on ? 4 : 1), sy - (on ? 4 : 1), 30 + (on ? 8 : 2), 30 + (on ? 8 : 2), on ? UI_GOLD : UI_RGBA(0, 0, 0, 255));
+				ui_fill_rect(c, sx, sy, 30, 30, 0xff000000u | colors_rgb(cs->c[pen]));
+			}
+			/* the character in them: standing, and three of its moves. The colour being changed winks white, to
+			 * show what it is the colour of */
+			const int wink = mine && lsel >= EC_PART && lsel <= EC_BLUE && ((int)(t * 3.0) & 1) ? ed_pen : 0;
+			colors_draw_pose(a, c, ed_ch, 0, cs->c, px + 110, py + 400, 4, wink);
+			colors_draw_pose(a, c, ed_ch, 1, cs->c, px + 290, py + 400, 3, wink);
+			colors_draw_pose(a, c, ed_ch, 2, cs->c, px + 110, py + 640, 3, wink);
+			colors_draw_pose(a, c, ed_ch, 3, cs->c, px + 400, py + 648, 2, wink);
+			snprintf(s, sizeof(s), "%s  -  %s", colors_character(ed_ch), cs->name);
+			ui_text(c, FONT_TEXT_BOLD, 26, px + pw / 2 - ui_text_width(FONT_TEXT_BOLD, 26, s) / 2, py + 62, s, UI_CREAM);
+		}
+		ui_band(c, 60, 838, UI_W - 120, 64, UI_RGBA(0, 0, 12, 150));
+		{
+			static const char *const help[EC_ITEMS] = {
+				"Whose colours.", "The game's own, six made of them, and those you make. In a game: after you take a character, choose its colours.",
+				"A copy of the colours shown, yours to change.", "What your set is called.", "Which of the fifteen colours to change: it winks on the pictures.",
+				"How much red is in it (0 to 31, as the arcade board counts).", "How much green.", "How much blue.",
+				"Whether the three below change everything, or leave skin, hair and leather alone.",
+				"Turn the colours round the wheel.", "Darker or lighter.", "Duller or stronger.", "Throw this set away.", "Your sets are saved.",
+			};
+			const char *h = lsel < EC_ITEMS ? help[lsel] : "";
+			ui_text(c, FONT_TEXT, 24, (UI_W - ui_text_width(FONT_TEXT, 24, h)) / 2, 858, h, UI_CREAM);
+		}
+		prompts = P_SET;
+		break;
+	}
 	case L_SCORES:
 		ui_page_title(c, "High Scores", t);
 		ui_menu(c, 60, 250, 400, BTN_H, BTN_GAP + 6, it, count, lsel, t);

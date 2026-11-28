@@ -473,12 +473,13 @@ void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 #define JUG_MOST 10             /* the hits one can be kept up by before it is let go of */
 #define MOD_JCOUNT 0x28         /* [0x28..0x2f] ... and how many it has had */
 #define JUG_FRAMES 150          /* the longest one is kept in the air */
-#define JUG_FLOOR_FRAMES 44     /* how long one on the floor can still be hit */
+#define JUG_FLOOR_FRAMES 64     /* how long one on the floor can still be hit */
 #define JUG_REACH 32            /* in the air, it is kept this far ahead of who is fighting it there */
 #define SUPER_BLAST_AT 26        /* frames into the super desperation at which everyone on the screen is thrown */
 #define SUPER_BLAST_DAMAGE 14
 #define DRAW_TO 30              /* one of our hits draws the player on to this far from who is ahead */
-#define DRAW_STEP 4             /* ... by at most this many dots a frame, for its first frames */
+#define DRAW_STEP 2             /* ... by at most this many dots a frame, for its first frames */
+#define DRAW_FRAMES 10
 #define LOW_HEALTH 14           /* at or under this (of 50) the bar builds twice as fast */
 #define RALLY_ON 0              /* the team move is switched off for now (as it stood it made little sense: each who joined only did a desperation move) */
 #define RALLY_WINDOW 12
@@ -733,7 +734,7 @@ void plus_frame(M92 *m, const PlusRules *r)
 			if (weak && landed && !m->mod[MOD_LANDED + p] && m->mod[MOD_CHAIN + p] < 9) m->mod[MOD_CHAIN + p]++;
 			m->mod[MOD_LANDED + p] = weak && landed;
 			const int need = ch <= 4 ? combo_last[ch] + 1 : 99;   /* the hit before the game's ending */
-			if (mine == NEWMOVE_S3 && m->mod[MOD_MINE + p] >= 7 && m->mod[MOD_MINE + p] <= 14) swinging |= 1u << p;   /* the launcher's blow is out */
+			if (mine == NEWMOVE_S3 && m->mod[MOD_MINE + p] >= when->from + 2 && m->mod[MOD_MINE + p] <= when->to) swinging |= 1u << p;   /* the launcher's blow is out */
 			/* one of our blows is out (the frames its box is there): those in its way who are reeling, in the air or
 			 * on the floor by our doing can be hit by it */
 			if (mine >= 0 && m->mod[MOD_MINE + p] >= when->from && m->mod[MOD_MINE + p] <= when->to) striking |= 1u << p;
@@ -796,7 +797,7 @@ void plus_frame(M92 *m, const PlusRules *r)
 			/* One of our hits, in its first frames: the player is drawn on toward who is ahead (a few dots a frame,
 			 * no nearer than arm's length, and into their depth), so that the hit that follows the last finds
 			 * them where the last one left them. */
-			if (ours && m->mod[MOD_MINE + p] <= 6) {
+			if (ours && m->mod[MOD_MINE + p] <= DRAW_FRAMES) {
 				const bool left = (m->ram[obj + 0x16] & 2) != 0;
 				const int px = (int16_t)r16(m, obj + 0x22), py = (int16_t)r16(m, obj + 0x26);
 				int best = 9999, bdy = 0;

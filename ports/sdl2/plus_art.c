@@ -4,7 +4,7 @@
  * None of it is stored here. When a Plus game with the new moves begins, each
  * of the five characters' own pictures are read from the player's ROM set
  * (through the sprite definitions the game draws them from) and new ones are
- * made of them: turned, squeezed, stretched, lifted off the floor, with
+ * made of them: leaned, stretched, lifted off the floor, with
  * lines of movement drawn round them as the game draws its own (thin, from
  * white down through the character's greys). The new
  * pictures go into sprite tiles the game does not use, new sprite definitions
@@ -13,14 +13,12 @@
  * (there is no room for them in it: see plus_art.h). All of it is in the private
  * copies Plus plays from; the ROM set is not changed.
  *
- * The moves (light is the game's own attack and its combo; see plus.c for how they follow one another):
- *   the heavy  a hop forward and a kick: the character's jumping attack's picture, lifted, between two
- *              made of its standing one (down before, down after), a swing drawn before it
- *   the smash  up and down on them: the diving attack's picture, lines above it as it falls, the shock
- *              along the floor as it lands
- *   the air    three hits fought above the floor (rising, in the air, and down), and three low ones (a sweep, a
- *   and the    blow on who lies there, one that lifts them again): each of the five has its own, made of its own
- *   ground     pictures by a list of steps (see `recipes`): which picture, how high it is drawn, the lines round it
+ * The moves (see plus.c for how they follow one another): nine hits a character, in three routes of three (the
+ * rush, the air, the ground), each made of the character's own pictures by a list of steps (`recipes`): which
+ * picture, how high it is drawn, the lines round it, how long. A hit is at most four key pictures (drawn back,
+ * the blow with its path, the blow held, the way back) and the blow is held eight frames or more before the next
+ * hit may begin: shown shorter, with a new picture every other frame, a chain read as a figure flickering. One
+ * that goes up or comes down is the same tiles placed a little higher each two frames, along a curve.
  *   the roll   the roll a player comes back into the game with: the game's own pictures and box
  *   the clear  the desperation move: nothing of ours, the game's script
  *
@@ -102,20 +100,6 @@ static void render_def(M92 *m, const uint8_t *rom, unsigned defp, Frame *f)
 }
 
 /* ---- making new pictures of old ---------------------------------------------------------------------- */
-/* squeezed across (k from -1 to 1: below 0 it is mirrored), about the centre line */
-static void squeeze(const Frame *s, Frame *d, float k)
-{
-	memset(d, 0, sizeof(*d));
-	float a = fabsf(k) < 0.14f ? 0.14f : fabsf(k);
-	for (int h = -8; h < 150; h++)
-		for (int x = -100; x < 100; x++) {
-			int sx = (int)floorf((x + 0.5f) / a);
-			if (k < 0) sx = -1 - sx;
-			uint8_t pen = f_get(s, sx, h);
-			if (pen) f_put(d, x, h, pen);
-		}
-}
-
 /* stretched upward (from the feet) by k, and lifted by `up` */
 static void stretch(const Frame *s, Frame *d, float k, int up)
 {
@@ -124,23 +108,6 @@ static void stretch(const Frame *s, Frame *d, float k, int up)
 		for (int x = -100; x < 100; x++) {
 			uint8_t pen = f_get(s, x, (int)floorf((h + 0.5f) / k));
 			if (pen) f_put(d, x, h + up, pen);
-		}
-}
-
-/* turned by `deg` (anticlockwise) about the middle of what is drawn, its middle then put at (cx, ch) */
-static void turn(const Frame *s, Frame *d, float deg, int cx, int ch)
-{
-	int x0, x1, h0, h1;
-	memset(d, 0, sizeof(*d));
-	if (!f_bbox(s, &x0, &x1, &h0, &h1)) return;
-	const float mx = (x0 + x1 + 1) / 2.0f, mh = (h0 + h1 + 1) / 2.0f, r = deg * 3.14159265f / 180, cs = cosf(r), sn = sinf(r);
-	for (int h = ch - 90; h < ch + 90; h++)
-		for (int x = cx - 90; x < cx + 90; x++) {
-			const float dx = x + 0.5f - cx, dh = h + 0.5f - ch;
-			/* back to the old picture */
-			const float ox = dx * cs + dh * sn + mx, oh = -dx * sn + dh * cs + mh;
-			uint8_t pen = f_get(s, (int)floorf(ox), (int)floorf(oh));
-			if (pen) f_put(d, x, h, pen);
 		}
 }
 
@@ -304,7 +271,8 @@ static void path(Frame *f, int x0, int x1, int h0, int h1, int up, const Ramp *r
 }
 
 /* The game draws a shadow into the pictures of its hops (a dark grey, flat on the floor under the feet). A
- * picture drawn higher than it was made for has that taken out, and one put on the floor under it. */
+ * picture drawn higher than it was made for has that taken out, and one put on the floor under it (see
+ * shadow_body). */
 static uint8_t shadow_pen_of(const uint8_t *rom, uint32_t pal)
 {
 	int best = 0, least = 1 << 30;
@@ -326,18 +294,6 @@ static void strip_shadow(Frame *f, uint8_t pen)
 			x += n ? n : 1;
 		}
 }
-static void cast_shadow(Frame *f, int x0, int x1, int lift, uint8_t pen)
-{
-	const int cx = (x0 + x1) / 2;
-	int half = (x1 - x0) / 2 - lift / 6;
-	if (half > 22) half = 22;
-	if (half < 7) half = 7;
-	for (int h = -3; h <= 0; h++) {
-		const int w = (h == -3 || h == 0) ? half - 4 : half;
-		for (int x = cx - w; x <= cx + w; x++) if (!f_get(f, x, h)) f_put(f, x, h, pen);
-	}
-}
-
 /* a picture set down with its lowest dot `lift` over the floor */
 static void set_down(const Frame *s, Frame *d, int lift)
 {
@@ -357,8 +313,14 @@ static void set_down(const Frame *s, Frame *d, int lift)
 #define TILE_END 0x8000u
 static unsigned tile_next;
 static struct { uint32_t base; unsigned next, end; int odd; } def_area[3];
-static struct { uint32_t hash; uint16_t def; } made[512];
+static struct { uint32_t hash; uint16_t def; } made[1024];
 static int nmade;
+/* A picture's tiles are made once (a "body"), and a sprite definition places them: the same body drawn a few
+ * dots higher is another definition and no more tiles. That is how a figure goes up and comes down in small
+ * steps. */
+typedef struct { uint32_t hash; uint8_t n; uint8_t e[20][8]; int16_t x0, x1; } Body;
+static Body bodies[420];
+static int nbodies;
 
 static void alloc_reset(void)
 {
@@ -368,15 +330,16 @@ static void alloc_reset(void)
 	def_area[1].base = 0x70400; def_area[1].next = 0x8dc0; def_area[1].end = 0xabf0; def_area[1].odd = 1;
 	def_area[2].base = 0x70400; def_area[2].next = 0xdc00; def_area[2].end = 0xfbe0; def_area[2].odd = 1;
 	nmade = 0;
+	nbodies = 0;
 }
 
 /* a frame as tiles and a definition; 0: no room (or nothing in it) */
 static int dump_character, dump_count;   /* debug (HOOK_PLUS_ART_DUMP=dir): each picture made, as its pens */
 
-static uint16_t emit_frame(M92 *m, uint8_t *p, const Frame *f)
+static int emit_body(M92 *m, const Frame *f)
 {
 	int x0, x1, h0, h1;
-	if (!f_bbox(f, &x0, &x1, &h0, &h1)) return 0;
+	if (!f_bbox(f, &x0, &x1, &h0, &h1)) return -1;
 	if (getenv("HOOK_PLUS_ART_DUMP")) {
 		char path[700];
 		snprintf(path, sizeof(path), "%s/frame_%d_%02d.bin", getenv("HOOK_PLUS_ART_DUMP"), dump_character, dump_count++);
@@ -385,7 +348,8 @@ static uint16_t emit_frame(M92 *m, uint8_t *p, const Frame *f)
 	}
 	uint32_t hash = 2166136261u;
 	for (int r = 0; r < FH; r++) for (int c = 0; c < FW; c++) hash = (hash ^ f->px[r][c]) * 16777619u;
-	for (int i = 0; i < nmade; i++) if (made[i].hash == hash) return made[i].def;
+	for (int i = 0; i < nbodies; i++) if (bodies[i].hash == hash) return i;
+	if (nbodies >= 420) return -1;
 	/* strips 16 dots wide, each as tall as what is in it; a strip is sprites of 8, 4, 2 or 1 tiles */
 	uint8_t ent[256][8];
 	int nent = 0;
@@ -406,7 +370,7 @@ static uint16_t emit_frame(M92 *m, uint8_t *p, const Frame *f)
 				else if (++blank >= 20) break;
 			}
 			const int tiles = (run_hi - run_lo + 16) / 16;
-			if (tile_next + (unsigned)tiles > TILE_END) { tile_next = tile_start; return 0; }
+			if (tile_next + (unsigned)tiles > TILE_END) { tile_next = tile_start; return -1; }
 			const unsigned first = tile_next;
 			tile_next += (unsigned)tiles;
 			const int top = run_lo + 16 * tiles;   /* the height just above the run */
@@ -421,7 +385,7 @@ static uint16_t emit_frame(M92 *m, uint8_t *p, const Frame *f)
 			}
 			for (int t = 0; t < tiles; ) {
 				int rows = tiles - t >= 8 ? 8 : tiles - t >= 4 ? 4 : tiles - t >= 2 ? 2 : 1;
-				if (nent >= 255) { tile_next = tile_start; return 0; }
+				if (nent >= 20) { tile_next = tile_start; return -1; }
 				uint8_t *e = ent[nent++];
 				wr16(e, 0, (unsigned)(top - 16 * (t + rows)) & 0xffff);   /* the height of its foot */
 				wr16(e, 2, (unsigned)sx & 0xffff);
@@ -436,19 +400,42 @@ static uint16_t emit_frame(M92 *m, uint8_t *p, const Frame *f)
 			run_lo = next;
 		}
 	}
-	const unsigned need = 2 + 8u * (unsigned)nent;
+	Body *b = &bodies[nbodies];
+	b->hash = hash;
+	b->n = (uint8_t)nent;
+	memcpy(b->e, ent, 8u * (unsigned)nent);
+	b->x0 = (int16_t)x0;
+	b->x1 = (int16_t)x1;
+	return nbodies++;
+}
+
+/* a body set down `up` dots higher than it was drawn, with a second one (a shadow) under it, `sx` to the right;
+ * as a sprite definition: 0 if there is no room */
+static uint16_t emit_placed(uint8_t *p, int body, int up, int under, int sx)
+{
+	if (body < 0) return 0;
+	const uint32_t key = 0x9e3779b1u * (uint32_t)(body + 1) ^ ((uint32_t)(up & 0xff) << 20) ^ ((uint32_t)(under + 1) << 10) ^ (uint32_t)(sx & 0x3ff);
+	for (int i = 0; i < nmade; i++) if (made[i].hash == key) return made[i].def;
+	const Body *b = &bodies[body], *u = under >= 0 ? &bodies[under] : NULL;
+	const unsigned nent = b->n + (u ? u->n : 0u), need = 2 + 8u * nent;
 	for (int a = 0; a < 3; a++) {
 		if (def_area[a].next + need > def_area[a].end) continue;
 		const unsigned at = def_area[a].next;
 		def_area[a].next += (need + 1) & ~1u;
 		uint8_t *d = &p[def_area[a].base + at];
 		d[0] = d[1] = (uint8_t)nent;   /* (the count is read at the even or the odd address, by the segment) */
-		memcpy(d + 2, ent, 8u * (unsigned)nent);
+		for (unsigned i = 0; i < b->n; i++) {
+			memcpy(d + 2 + 8 * i, b->e[i], 8);
+			wr16(d + 2 + 8 * i, 0, (unsigned)((int16_t)rd16(b->e[i], 0) + up) & 0xffff);
+		}
+		for (unsigned i = 0; u && i < u->n; i++) {
+			memcpy(d + 2 + 8 * (b->n + i), u->e[i], 8);
+			wr16(d + 2 + 8 * (b->n + i), 2, (unsigned)((int16_t)rd16(u->e[i], 2) + sx) & 0xffff);
+		}
 		const uint16_t def = (uint16_t)(at | (unsigned)def_area[a].odd);
-		if (nmade < 512) { made[nmade].hash = hash; made[nmade].def = def; nmade++; }
+		if (nmade < 1024) { made[nmade].hash = key; made[nmade].def = def; nmade++; }
 		return def;
 	}
-	tile_next = tile_start;
 	return 0;
 }
 
@@ -535,7 +522,7 @@ static unsigned find_named(const uint8_t *rom, int ch, const char *four)
 }
 
 #define ALT_BASE (((uint32_t)PLUS_ART_SEG << 4))
-#define ALT_TO 0xe600u       /* (from PLUS_ART_FROM to here the real segment holds the scripts of things to pick up) */
+#define ALT_TO 0xed80u       /* (from PLUS_ART_FROM to here the real segment holds the scripts of things to pick up) */
 typedef struct { uint8_t *p; unsigned at, limit; bool full; } Out;
 static void o8(Out *o, unsigned v) { if (o->at + 1 > o->limit) { o->full = true; return; } o->p[ALT_BASE + o->at++] = (uint8_t)v; }
 static void o16(Out *o, unsigned v) { o8(o, v & 0xff); o8(o, v >> 8); }
@@ -560,203 +547,307 @@ static void o_pic(Out *o, int ch, int vx, bool safe, unsigned hurt, unsigned att
 void plus_art_reset(void) { m92_video_invalidate_gfx(); }
 
 /* ---- the aerial and the grounded routes: each character's, as steps ------------------------------------- */
-typedef struct { uint16_t def; int8_t lift, lean; int16_t turn; uint8_t tall, fx, ticks; int16_t vx; uint8_t flags; } Step;
-enum { FX_NONE, FX_SWISH, FX_SWISH2, FX_RISE, FX_FALL, FX_SHOCK, FX_SHOCK_BIG, FX_DUST, FX_ARC_UP, FX_ARC_DOWN, FX_ARC_LOW };
+typedef struct { uint16_t def; int8_t lift0, lift1; uint8_t ease; int8_t lean; uint8_t tall, fx, ticks; int16_t vx; uint8_t flags; } Step;
+enum { FX_NONE, FX_SWISH, FX_SWISH2, FX_RISE, FX_FALL, FX_SHOCK, FX_SHOCK_BIG, FX_DUST, FX_ARC_UP, FX_ARC_DOWN, FX_ARC_LOW, FX_SWING };
 #define ST_BOX 1       /* the move's box is out */
 #define ST_NEW 2       /* a new attack begins with this picture: it can hit who the move has hit already */
-#define ST_HOLD 4      /* the next hit may begin during this picture */
-/* (made by a script from each character's pictures by number: the definition each is drawn from, how high it is
- * drawn, how it leans, turns and is squashed, the lines round it, its ticks, its speed forward, its flags) */
-static const Step recipes[5][6][8] = {
+#define ST_HOLD 4      /* the next hit may begin from this picture on */
+/* (made by a script from each character's pictures by number. A step: the sprite definition it is drawn from (1: the
+ * standing one), how high it is drawn at its start and its end and how it gets from one to the other (0 evenly, 1
+ * slowing, 2 quickening), how it leans and how tall it is in percent, the lines round it, its ticks, its speed
+ * forward, its flags) */
+static const Step recipes[5][NEWMOVE_HITS][8] = {
 	{
-		{ { 0x8c05, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x8c2f, 12, 0, 0, 100, FX_RISE, 2, 0x100, ST_BOX },
-		  { 0x8c59, 28, 0, 0, 100, FX_RISE, 2, 0x080, ST_BOX },
-		  { 0x8c59, 44, 0, 0, 100, FX_NONE, 3, 0x000, ST_BOX },
-		  { 0x6c86, 46, 0, 0, 100, FX_NONE, 9, 0x000, ST_HOLD },
-		  { 0x8af3, 22, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x703e, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 } },   /* U1 */
-		{ { 0x6b68, 46, 0, 0, 100, FX_NONE, 2, 0x000, 0 },
-		  { 0x6afc, 48, 0, 0, 100, FX_SWISH, 4, 0x080, ST_BOX },
-		  { 0x6c86, 46, 0, 0, 100, FX_NONE, 2, 0x000, ST_BOX },
-		  { 0x66a0, 46, 0, 0, 100, FX_NONE, 5, 0x000, ST_NEW | ST_BOX },
-		  { 0x6c86, 46, 0, 0, 100, FX_NONE, 8, 0x000, ST_HOLD },
-		  { 0x8af3, 22, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x703e, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 } },   /* U2 */
-		{ { 0x6b68, 52, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x6b92, 30, 0, 0, 100, FX_FALL, 2, 0x100, ST_BOX },
-		  { 0x6b92, 10, 0, 0, 100, FX_FALL, 2, 0x080, ST_BOX },
-		  { 0x8c05, 0, 0, 0, 100, FX_SHOCK, 6, 0x000, ST_BOX },
-		  { 0x703e, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 } },   /* U3 */
-		{ { 0x703e, 0, 0, 0, 100, FX_NONE, 2, 0x000, 0 },
-		  { 0x68f6, 0, 0, 0, 100, FX_SWISH, 4, 0x1c0, ST_BOX },
-		  { 0x68f6, 0, 6, 0, 100, FX_NONE, 5, 0x000, ST_BOX | ST_HOLD },
-		  { 0x703e, 0, 0, 0, 100, FX_NONE, 4, 0x000, 0 } },   /* D1 */
-		{ { 0x6486, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x8a0d, 0, 10, 0, 100, FX_NONE, 2, 0x080, ST_BOX },
-		  { 0x6e9e, 0, 0, 0, 100, FX_SHOCK, 7, 0x000, ST_BOX | ST_HOLD },
-		  { 0x703e, 0, 0, 0, 100, FX_NONE, 4, 0x000, 0 } },   /* D2 */
-		{ { 0x703e, 0, 0, 0, 100, FX_NONE, 2, 0x000, 0 },
-		  { 0x6afc, 1, 0, 0, 100, FX_DUST, 3, 0x300, ST_BOX },
-		  { 0x6afc, 1, -6, 0, 100, FX_DUST, 5, 0x200, ST_BOX | ST_HOLD },
-		  { 0x69c6, 2, 0, 0, 100, FX_NONE, 3, 0x080, 0 },
-		  { 0x703e, 0, 0, 0, 100, FX_NONE, 4, 0x000, 0 } },   /* D3 */
+		{ { 0x0001, 0, 0, 0, -8, 86, FX_NONE, 4, 0x000, 0 },
+		  { 0x6afc, 2, 12, 1, 0, 100, FX_SWISH, 4, 0x110, ST_BOX },
+		  { 0x6afc, 12, 12, 0, 0, 100, FX_NONE, 7, 0x030, ST_BOX },
+		  { 0x6afc, 12, 2, 2, 0, 100, FX_NONE, 4, 0x000, 0 },
+		  { 0x0001, 0, 0, 0, 0, 90, FX_NONE, 5, 0x000, ST_HOLD } },   /* S1 */
+		{ { 0x0001, 0, 0, 0, 0, 88, FX_NONE, 4, 0x000, 0 },
+		  { 0x6b92, 4, 26, 1, 0, 100, FX_NONE, 6, 0x090, 0 },
+		  { 0x6b92, 26, 2, 2, 0, 100, FX_FALL, 6, 0x090, ST_BOX },
+		  { 0x6b92, 0, 0, 0, 0, 100, FX_SHOCK, 5, 0x000, ST_BOX },
+		  { 0x6b92, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, ST_HOLD },
+		  { 0x0001, 0, 0, 0, 0, 88, FX_NONE, 5, 0x000, 0 } },   /* S2 */
+		{ { 0x0001, 0, 0, 0, -20, 93, FX_NONE, 6, 0x000, 0 },
+		  { 0x6c54, 0, 0, 0, -10, 100, FX_NONE, 3, 0x100, 0 },
+		  { 0x6c54, 0, 0, 0, 12, 100, FX_SWING, 4, 0x100, ST_BOX },
+		  { 0x6c54, 0, 0, 0, 12, 100, FX_NONE, 4, 0x000, ST_BOX },
+		  { 0x6c54, 0, 0, 0, 12, 100, FX_NONE, 7, 0x000, ST_HOLD },
+		  { 0x0001, 0, 0, 0, 0, 90, FX_NONE, 6, 0x000, 0 } },   /* S3 */
+		{ { 0x8c05, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 },
+		  { 0x8c2f, 0, 30, 1, 0, 100, FX_RISE, 6, 0x060, ST_BOX },
+		  { 0x8c59, 30, 46, 1, 0, 100, FX_NONE, 4, 0x000, ST_BOX },
+		  { 0x8c59, 46, 46, 0, 0, 100, FX_NONE, 6, 0x000, ST_BOX },
+		  { 0x6c86, 46, 46, 0, 0, 100, FX_NONE, 10, 0x000, ST_HOLD },
+		  { 0x8af3, 46, 0, 2, 0, 100, FX_NONE, 8, 0x000, 0 },
+		  { 0x703e, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* U1 */
+		{ { 0x6b68, 46, 46, 0, 0, 100, FX_NONE, 4, 0x000, 0 },
+		  { 0x6afc, 46, 46, 0, 0, 100, FX_SWISH, 7, 0x040, ST_BOX },
+		  { 0x6c86, 46, 46, 0, 0, 100, FX_NONE, 3, 0x000, ST_BOX },
+		  { 0x66a0, 46, 46, 0, 0, 100, FX_NONE, 7, 0x000, ST_NEW | ST_BOX },
+		  { 0x6c86, 46, 46, 0, 0, 100, FX_NONE, 10, 0x000, ST_HOLD },
+		  { 0x8af3, 46, 0, 2, 0, 100, FX_NONE, 8, 0x000, 0 },
+		  { 0x703e, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* U2 */
+		{ { 0x6b68, 46, 52, 1, 0, 100, FX_NONE, 5, 0x000, 0 },
+		  { 0x6b92, 52, 26, 2, 0, 100, FX_FALL, 4, 0x080, ST_BOX },
+		  { 0x6b92, 26, 0, 0, 0, 100, FX_FALL, 4, 0x080, ST_BOX },
+		  { 0x8c05, 0, 0, 0, 0, 100, FX_SHOCK, 5, 0x000, ST_BOX },
+		  { 0x8c05, 0, 0, 0, 0, 100, FX_NONE, 6, 0x000, ST_HOLD },
+		  { 0x703e, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* U3 */
+		{ { 0x703e, 0, 0, 0, 0, 100, FX_NONE, 4, 0x000, 0 },
+		  { 0x68f6, 0, 0, 0, 0, 100, FX_SWISH, 5, 0x1a0, ST_BOX },
+		  { 0x68f6, 0, 0, 0, 0, 100, FX_NONE, 4, 0x040, ST_BOX },
+		  { 0x68f6, 0, 0, 0, 0, 100, FX_NONE, 7, 0x000, ST_HOLD },
+		  { 0x703e, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* D1 */
+		{ { 0x6486, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 },
+		  { 0x8a0d, 0, 0, 0, 10, 100, FX_NONE, 4, 0x060, ST_BOX },
+		  { 0x6e9e, 0, 0, 0, 0, 100, FX_SHOCK, 5, 0x000, ST_BOX },
+		  { 0x6e9e, 0, 0, 0, 0, 100, FX_NONE, 6, 0x000, ST_HOLD },
+		  { 0x703e, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* D2 */
+		{ { 0x703e, 0, 0, 0, 0, 100, FX_NONE, 4, 0x000, 0 },
+		  { 0x6afc, 1, 1, 0, 0, 100, FX_DUST, 6, 0x260, ST_BOX },
+		  { 0x6afc, 1, 1, 0, 0, 100, FX_NONE, 4, 0x080, ST_BOX },
+		  { 0x6afc, 1, 1, 0, 0, 100, FX_NONE, 6, 0x000, ST_HOLD },
+		  { 0x703e, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* D3 */
 	},
 	{
-		{ { 0x583a, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x5864, 10, 0, 0, 100, FX_NONE, 2, 0x100, ST_BOX },
-		  { 0x588e, 26, 0, 0, 100, FX_RISE, 2, 0x080, ST_BOX },
-		  { 0x588e, 44, 0, 0, 100, FX_NONE, 3, 0x000, ST_BOX },
-		  { 0x5bfc, 46, 0, 0, 100, FX_NONE, 9, 0x000, ST_HOLD },
-		  { 0x2dab, 22, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x55de, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 } },   /* U1 */
-		{ { 0x2dab, 46, 0, 0, 100, FX_NONE, 2, 0x000, 0 },
-		  { 0x566e, 46, 0, 0, 100, FX_NONE, 4, 0x000, ST_BOX },
-		  { 0x5bfc, 46, 0, 0, 100, FX_NONE, 2, 0x000, ST_BOX },
-		  { 0x576a, 46, 0, 0, 100, FX_NONE, 5, 0x000, ST_NEW | ST_BOX },
-		  { 0x5bfc, 46, 0, 0, 100, FX_NONE, 8, 0x000, ST_HOLD },
-		  { 0x2dab, 22, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x55de, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 } },   /* U2 */
-		{ { 0x2e19, 52, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x5690, 30, 0, 0, 100, FX_FALL, 2, 0x100, ST_BOX },
-		  { 0x5690, 10, 0, 0, 100, FX_FALL, 2, 0x080, ST_BOX },
-		  { 0x5c9c, 0, 0, 0, 100, FX_SHOCK, 6, 0x000, ST_BOX },
-		  { 0x56b2, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 } },   /* U3 */
-		{ { 0x55de, 0, 0, 0, 100, FX_NONE, 2, 0x000, 0 },
-		  { 0x5dec, 0, 0, 0, 100, FX_DUST, 3, 0x280, ST_BOX },
-		  { 0x5dec, 0, -5, 0, 100, FX_DUST, 5, 0x100, ST_BOX | ST_HOLD },
-		  { 0x56b2, 0, 0, 0, 100, FX_NONE, 4, 0x000, 0 } },   /* D1 */
-		{ { 0x56fe, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x5810, 0, 8, 0, 100, FX_NONE, 2, 0x080, ST_BOX },
-		  { 0x5e40, 0, 0, 0, 100, FX_SHOCK, 7, 0x000, ST_BOX | ST_HOLD },
-		  { 0x56b2, 0, 0, 0, 100, FX_NONE, 4, 0x000, 0 } },   /* D2 */
-		{ { 0x82d6, 0, 0, 0, 100, FX_NONE, 2, 0x200, 0 },
-		  { 0x59c4, 0, 0, 0, 100, FX_NONE, 2, 0x100, ST_BOX },
-		  { 0x59ee, 0, 0, 0, 100, FX_ARC_UP, 6, 0x000, ST_BOX | ST_HOLD },
-		  { 0x5992, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x5968, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 } },   /* D3 */
+		{ { 0x0001, 0, 0, 0, -8, 86, FX_NONE, 4, 0x000, 0 },
+		  { 0x5c9c, 2, 12, 1, 0, 100, FX_SWISH, 4, 0x110, ST_BOX },
+		  { 0x5c9c, 12, 12, 0, 0, 100, FX_NONE, 7, 0x030, ST_BOX },
+		  { 0x5c9c, 12, 2, 2, 0, 100, FX_NONE, 4, 0x000, 0 },
+		  { 0x0001, 0, 0, 0, 0, 90, FX_NONE, 5, 0x000, ST_HOLD } },   /* S1 */
+		{ { 0x0001, 0, 0, 0, 0, 88, FX_NONE, 4, 0x000, 0 },
+		  { 0x566e, 4, 26, 1, 0, 100, FX_NONE, 6, 0x090, 0 },
+		  { 0x566e, 26, 2, 2, 0, 100, FX_FALL, 6, 0x090, ST_BOX },
+		  { 0x566e, 0, 0, 0, 0, 100, FX_SHOCK, 5, 0x000, ST_BOX },
+		  { 0x566e, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, ST_HOLD },
+		  { 0x0001, 0, 0, 0, 0, 88, FX_NONE, 5, 0x000, 0 } },   /* S2 */
+		{ { 0x0001, 0, 0, 0, -20, 93, FX_NONE, 6, 0x000, 0 },
+		  { 0x5d98, 0, 0, 0, -10, 100, FX_NONE, 3, 0x100, 0 },
+		  { 0x5d98, 0, 0, 0, 12, 100, FX_SWING, 4, 0x100, ST_BOX },
+		  { 0x5d98, 0, 0, 0, 12, 100, FX_NONE, 4, 0x000, ST_BOX },
+		  { 0x5d98, 0, 0, 0, 12, 100, FX_NONE, 7, 0x000, ST_HOLD },
+		  { 0x0001, 0, 0, 0, 0, 90, FX_NONE, 6, 0x000, 0 } },   /* S3 */
+		{ { 0x583a, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 },
+		  { 0x5864, 0, 30, 1, 0, 100, FX_NONE, 6, 0x060, ST_BOX },
+		  { 0x588e, 30, 46, 1, 0, 100, FX_NONE, 4, 0x000, ST_BOX },
+		  { 0x588e, 46, 46, 0, 0, 100, FX_NONE, 6, 0x000, ST_BOX },
+		  { 0x5bfc, 46, 46, 0, 0, 100, FX_NONE, 10, 0x000, ST_HOLD },
+		  { 0x2dab, 46, 0, 2, 0, 100, FX_NONE, 8, 0x000, 0 },
+		  { 0x55de, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* U1 */
+		{ { 0x2dab, 46, 46, 0, 0, 100, FX_NONE, 4, 0x000, 0 },
+		  { 0x566e, 46, 46, 0, 0, 100, FX_NONE, 7, 0x040, ST_BOX },
+		  { 0x5bfc, 46, 46, 0, 0, 100, FX_NONE, 3, 0x000, ST_BOX },
+		  { 0x576a, 46, 46, 0, 0, 100, FX_NONE, 7, 0x000, ST_NEW | ST_BOX },
+		  { 0x5bfc, 46, 46, 0, 0, 100, FX_NONE, 10, 0x000, ST_HOLD },
+		  { 0x2dab, 46, 0, 2, 0, 100, FX_NONE, 8, 0x000, 0 },
+		  { 0x55de, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* U2 */
+		{ { 0x2e19, 46, 52, 1, 0, 100, FX_NONE, 5, 0x000, 0 },
+		  { 0x5690, 52, 26, 2, 0, 100, FX_FALL, 4, 0x080, ST_BOX },
+		  { 0x5690, 26, 0, 0, 0, 100, FX_FALL, 4, 0x080, ST_BOX },
+		  { 0x5c9c, 0, 0, 0, 0, 100, FX_SHOCK, 5, 0x000, ST_BOX },
+		  { 0x5c9c, 0, 0, 0, 0, 100, FX_NONE, 6, 0x000, ST_HOLD },
+		  { 0x56b2, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* U3 */
+		{ { 0x55de, 0, 0, 0, 0, 100, FX_NONE, 4, 0x000, 0 },
+		  { 0x5dec, 0, 0, 0, 0, 100, FX_DUST, 5, 0x240, ST_BOX },
+		  { 0x5dec, 0, 0, 0, 0, 100, FX_NONE, 4, 0x040, ST_BOX },
+		  { 0x5dec, 0, 0, 0, 0, 100, FX_NONE, 7, 0x000, ST_HOLD },
+		  { 0x56b2, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* D1 */
+		{ { 0x56fe, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 },
+		  { 0x5810, 0, 0, 0, 8, 100, FX_NONE, 4, 0x060, ST_BOX },
+		  { 0x5e40, 0, 0, 0, 0, 100, FX_SHOCK, 5, 0x000, ST_BOX },
+		  { 0x5e40, 0, 0, 0, 0, 100, FX_NONE, 6, 0x000, ST_HOLD },
+		  { 0x56b2, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* D2 */
+		{ { 0x82d6, 0, 0, 0, 0, 100, FX_NONE, 4, 0x160, 0 },
+		  { 0x59c4, 0, 0, 0, 0, 100, FX_NONE, 4, 0x100, ST_BOX },
+		  { 0x59ee, 0, 0, 0, 0, 100, FX_ARC_UP, 4, 0x000, ST_BOX },
+		  { 0x59ee, 0, 0, 0, 0, 100, FX_NONE, 8, 0x000, ST_HOLD },
+		  { 0x5968, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* D3 */
 	},
 	{
-		{ { 0x9032, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x8fcc, 0, 0, 0, 100, FX_NONE, 2, 0x100, ST_BOX },
-		  { 0x96a4, 20, 0, 0, 100, FX_RISE, 2, 0x080, ST_BOX },
-		  { 0x96a4, 42, 0, 0, 100, FX_NONE, 3, 0x000, ST_BOX },
-		  { 0x9636, 46, 0, 0, 100, FX_NONE, 9, 0x000, ST_HOLD },
-		  { 0x974c, 22, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x9776, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 } },   /* U1 */
-		{ { 0x953a, 46, 0, 0, 100, FX_NONE, 2, 0x000, 0 },
-		  { 0x95b0, 46, 0, 0, 100, FX_NONE, 2, 0x000, ST_BOX },
-		  { 0x95e2, 46, 0, 0, 100, FX_NONE, 3, 0x000, ST_BOX },
-		  { 0x9660, 46, 0, 0, 100, FX_NONE, 2, 0x000, ST_BOX },
-		  { 0x967a, 46, 0, 0, 100, FX_SWISH, 5, 0x000, ST_NEW | ST_BOX },
-		  { 0x9596, 46, 0, 0, 100, FX_NONE, 8, 0x000, ST_HOLD },
-		  { 0x974c, 22, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x9776, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 } },   /* U2 */
-		{ { 0x9636, 52, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x96de, 30, 0, 0, 100, FX_FALL, 2, 0x100, ST_BOX },
-		  { 0x9708, 10, 0, 0, 100, FX_FALL, 2, 0x080, ST_BOX },
-		  { 0x9776, 0, 0, 0, 100, FX_SHOCK, 6, 0x000, ST_BOX },
-		  { 0x9518, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 } },   /* U3 */
-		{ { 0x9018, 0, 0, 0, 100, FX_NONE, 2, 0x000, 0 },
-		  { 0x9054, 0, 0, 0, 100, FX_NONE, 3, 0x180, ST_BOX },
-		  { 0x8ff6, 0, 0, 0, 100, FX_NONE, 5, 0x080, ST_BOX | ST_HOLD },
-		  { 0x9032, 0, 0, 0, 100, FX_NONE, 4, 0x000, 0 } },   /* D1 */
-		{ { 0x937c, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x9424, 0, 0, 0, 100, FX_NONE, 2, 0x080, 0 },
-		  { 0x9456, 0, 0, 0, 100, FX_NONE, 2, 0x000, ST_BOX },
-		  { 0x9480, 0, 0, 0, 100, FX_SHOCK, 7, 0x000, ST_BOX | ST_HOLD },
-		  { 0x9cf0, 0, 0, 0, 100, FX_NONE, 4, 0x000, 0 } },   /* D2 */
-		{ { 0x90e4, 0, 0, 0, 100, FX_NONE, 2, 0x000, 0 },
-		  { 0x90fe, 0, 0, 0, 100, FX_SWISH, 4, 0x200, ST_BOX },
-		  { 0x9128, 0, 0, 0, 100, FX_SWISH2, 6, 0x100, ST_BOX | ST_HOLD },
-		  { 0x90c2, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x90e4, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 } },   /* D3 */
+		{ { 0x0001, 0, 0, 0, -8, 86, FX_NONE, 4, 0x000, 0 },
+		  { 0x96a4, 2, 12, 1, 0, 100, FX_SWISH, 4, 0x110, ST_BOX },
+		  { 0x96a4, 12, 12, 0, 0, 100, FX_NONE, 7, 0x030, ST_BOX },
+		  { 0x96a4, 12, 2, 2, 0, 100, FX_NONE, 4, 0x000, 0 },
+		  { 0x0001, 0, 0, 0, 0, 90, FX_NONE, 5, 0x000, ST_HOLD } },   /* S1 */
+		{ { 0x0001, 0, 0, 0, 0, 88, FX_NONE, 4, 0x000, 0 },
+		  { 0x974c, 4, 26, 1, 0, 100, FX_NONE, 6, 0x090, 0 },
+		  { 0x974c, 26, 2, 2, 0, 100, FX_FALL, 6, 0x090, ST_BOX },
+		  { 0x974c, 0, 0, 0, 0, 100, FX_SHOCK, 5, 0x000, ST_BOX },
+		  { 0x974c, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, ST_HOLD },
+		  { 0x0001, 0, 0, 0, 0, 88, FX_NONE, 5, 0x000, 0 } },   /* S2 */
+		{ { 0x0001, 0, 0, 0, -20, 93, FX_NONE, 6, 0x000, 0 },
+		  { 0x9820, 0, 0, 0, -10, 100, FX_NONE, 3, 0x100, 0 },
+		  { 0x9820, 0, 0, 0, 12, 100, FX_SWING, 4, 0x100, ST_BOX },
+		  { 0x9820, 0, 0, 0, 12, 100, FX_NONE, 4, 0x000, ST_BOX },
+		  { 0x9820, 0, 0, 0, 12, 100, FX_NONE, 7, 0x000, ST_HOLD },
+		  { 0x0001, 0, 0, 0, 0, 90, FX_NONE, 6, 0x000, 0 } },   /* S3 */
+		{ { 0x9032, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 },
+		  { 0x8fcc, 0, 0, 0, 0, 100, FX_NONE, 4, 0x080, ST_BOX },
+		  { 0x96a4, 6, 46, 1, 0, 100, FX_RISE, 8, 0x040, ST_BOX },
+		  { 0x96a4, 46, 46, 0, 0, 100, FX_NONE, 4, 0x000, ST_BOX },
+		  { 0x9636, 46, 46, 0, 0, 100, FX_NONE, 10, 0x000, ST_HOLD },
+		  { 0x974c, 46, 0, 2, 0, 100, FX_NONE, 8, 0x000, 0 },
+		  { 0x9776, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* U1 */
+		{ { 0x953a, 46, 46, 0, 0, 100, FX_NONE, 4, 0x000, 0 },
+		  { 0x95e2, 46, 46, 0, 0, 100, FX_NONE, 7, 0x040, ST_BOX },
+		  { 0x9660, 46, 46, 0, 0, 100, FX_NONE, 3, 0x000, ST_BOX },
+		  { 0x967a, 46, 46, 0, 0, 100, FX_SWISH, 7, 0x000, ST_NEW | ST_BOX },
+		  { 0x9596, 46, 46, 0, 0, 100, FX_NONE, 10, 0x000, ST_HOLD },
+		  { 0x974c, 46, 0, 2, 0, 100, FX_NONE, 8, 0x000, 0 },
+		  { 0x9776, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* U2 */
+		{ { 0x9636, 46, 52, 1, 0, 100, FX_NONE, 5, 0x000, 0 },
+		  { 0x96de, 52, 26, 2, 0, 100, FX_FALL, 4, 0x080, ST_BOX },
+		  { 0x9708, 26, 0, 0, 0, 100, FX_FALL, 4, 0x080, ST_BOX },
+		  { 0x9776, 0, 0, 0, 0, 100, FX_SHOCK, 5, 0x000, ST_BOX },
+		  { 0x9776, 0, 0, 0, 0, 100, FX_NONE, 6, 0x000, ST_HOLD },
+		  { 0x9518, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* U3 */
+		{ { 0x9018, 0, 0, 0, 0, 100, FX_NONE, 4, 0x000, 0 },
+		  { 0x9054, 0, 0, 0, 0, 100, FX_NONE, 5, 0x140, ST_BOX },
+		  { 0x8ff6, 0, 0, 0, 0, 100, FX_NONE, 4, 0x040, ST_BOX },
+		  { 0x8ff6, 0, 0, 0, 0, 100, FX_NONE, 7, 0x000, ST_HOLD },
+		  { 0x9032, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* D1 */
+		{ { 0x937c, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 },
+		  { 0x9424, 0, 0, 0, 0, 100, FX_NONE, 3, 0x060, 0 },
+		  { 0x9456, 0, 0, 0, 0, 100, FX_NONE, 3, 0x000, ST_BOX },
+		  { 0x9480, 0, 0, 0, 0, 100, FX_SHOCK, 5, 0x000, ST_BOX },
+		  { 0x9480, 0, 0, 0, 0, 100, FX_NONE, 6, 0x000, ST_HOLD },
+		  { 0x9cf0, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* D2 */
+		{ { 0x90e4, 0, 0, 0, 0, 100, FX_NONE, 4, 0x000, 0 },
+		  { 0x90fe, 0, 0, 0, 0, 100, FX_SWISH, 4, 0x1c0, ST_BOX },
+		  { 0x9128, 0, 0, 0, 0, 100, FX_SWISH2, 4, 0x0c0, ST_BOX },
+		  { 0x9128, 0, 0, 0, 0, 100, FX_NONE, 8, 0x000, ST_HOLD },
+		  { 0x90c2, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* D3 */
 	},
 	{
-		{ { 0x07dc, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x0b3a, 10, 0, 0, 100, FX_RISE, 2, 0x100, ST_BOX },
-		  { 0x0a5c, 26, 0, 0, 100, FX_RISE, 2, 0x080, ST_BOX },
-		  { 0x0a5c, 44, 0, 0, 100, FX_NONE, 3, 0x000, ST_BOX },
-		  { 0x06ac, 46, 0, 0, 100, FX_NONE, 9, 0x000, ST_HOLD },
-		  { 0x0dba, 22, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x0518, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 } },   /* U1 */
-		{ { 0x0dcc, 46, 0, 0, 100, FX_NONE, 2, 0x000, 0 },
-		  { 0x0b10, 46, 0, 0, 100, FX_SWISH, 4, 0x080, ST_BOX },
-		  { 0x0a90, 46, 0, 0, 100, FX_NONE, 2, 0x000, ST_BOX },
-		  { 0x0586, 46, 0, 0, 100, FX_SWISH, 5, 0x000, ST_NEW | ST_BOX },
-		  { 0x0dcc, 46, 0, 0, 100, FX_NONE, 8, 0x000, ST_HOLD },
-		  { 0x0dba, 22, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x0518, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 } },   /* U2 */
-		{ { 0x0aee, 52, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x054a, 30, 0, 0, 100, FX_FALL, 2, 0x100, ST_BOX },
-		  { 0x0acc, 10, 0, 0, 100, FX_FALL, 2, 0x080, ST_BOX },
-		  { 0x0518, 0, 0, 0, 100, FX_SHOCK, 6, 0x000, ST_BOX },
-		  { 0x04f6, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 } },   /* U3 */
-		{ { 0x04f6, 0, 0, 0, 100, FX_NONE, 2, 0x000, 0 },
-		  { 0x0aaa, 1, 0, 0, 100, FX_ARC_LOW, 3, 0x180, ST_BOX },
-		  { 0x0aaa, 1, -6, 0, 100, FX_NONE, 5, 0x080, ST_BOX | ST_HOLD },
-		  { 0x07dc, 0, 0, 0, 100, FX_NONE, 4, 0x000, 0 } },   /* D1 */
-		{ { 0x069a, 8, 0, 0, 100, FX_NONE, 3, 0x100, 0 },
-		  { 0x084e, 8, 0, 0, 100, FX_FALL, 2, 0x100, ST_BOX },
-		  { 0x0870, 1, 0, 0, 100, FX_SHOCK, 7, 0x000, ST_BOX | ST_HOLD },
-		  { 0x0936, 0, 0, 0, 100, FX_NONE, 4, 0x000, 0 } },   /* D2 */
-		{ { 0x05e4, 0, 0, 0, 100, FX_NONE, 2, 0x000, 0 },
-		  { 0x0618, 0, 0, 0, 100, FX_NONE, 2, 0x200, ST_BOX },
-		  { 0x0654, 0, 0, 0, 100, FX_NONE, 6, 0x100, ST_BOX | ST_HOLD },
-		  { 0x05fe, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x05ca, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 } },   /* D3 */
+		{ { 0x0001, 0, 0, 0, -8, 86, FX_NONE, 4, 0x000, 0 },
+		  { 0x0720, 2, 12, 1, 0, 100, FX_SWISH, 4, 0x110, ST_BOX },
+		  { 0x0720, 12, 12, 0, 0, 100, FX_NONE, 7, 0x030, ST_BOX },
+		  { 0x0720, 12, 2, 2, 0, 100, FX_NONE, 4, 0x000, 0 },
+		  { 0x0001, 0, 0, 0, 0, 90, FX_NONE, 5, 0x000, ST_HOLD } },   /* S1 */
+		{ { 0x0001, 0, 0, 0, 0, 88, FX_NONE, 4, 0x000, 0 },
+		  { 0x0aaa, 4, 26, 1, 0, 100, FX_NONE, 6, 0x090, 0 },
+		  { 0x0aaa, 26, 2, 2, 0, 100, FX_FALL, 6, 0x090, ST_BOX },
+		  { 0x0aaa, 0, 0, 0, 0, 100, FX_SHOCK, 5, 0x000, ST_BOX },
+		  { 0x0aaa, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, ST_HOLD },
+		  { 0x0001, 0, 0, 0, 0, 88, FX_NONE, 5, 0x000, 0 } },   /* S2 */
+		{ { 0x0001, 0, 0, 0, -20, 93, FX_NONE, 6, 0x000, 0 },
+		  { 0x0be6, 0, 0, 0, -10, 100, FX_NONE, 3, 0x100, 0 },
+		  { 0x0be6, 0, 0, 0, 12, 100, FX_SWING, 4, 0x100, ST_BOX },
+		  { 0x0be6, 0, 0, 0, 12, 100, FX_NONE, 4, 0x000, ST_BOX },
+		  { 0x0be6, 0, 0, 0, 12, 100, FX_NONE, 7, 0x000, ST_HOLD },
+		  { 0x0001, 0, 0, 0, 0, 90, FX_NONE, 6, 0x000, 0 } },   /* S3 */
+		{ { 0x07dc, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 },
+		  { 0x0b3a, 0, 30, 1, 0, 100, FX_RISE, 6, 0x060, ST_BOX },
+		  { 0x0a5c, 30, 46, 1, 0, 100, FX_NONE, 4, 0x000, ST_BOX },
+		  { 0x0a5c, 46, 46, 0, 0, 100, FX_NONE, 6, 0x000, ST_BOX },
+		  { 0x06ac, 46, 46, 0, 0, 100, FX_NONE, 10, 0x000, ST_HOLD },
+		  { 0x0dba, 46, 0, 2, 0, 100, FX_NONE, 8, 0x000, 0 },
+		  { 0x0518, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* U1 */
+		{ { 0x0dcc, 46, 46, 0, 0, 100, FX_NONE, 4, 0x000, 0 },
+		  { 0x0b10, 46, 46, 0, 0, 100, FX_SWISH, 7, 0x040, ST_BOX },
+		  { 0x0a90, 46, 46, 0, 0, 100, FX_NONE, 3, 0x000, ST_BOX },
+		  { 0x0586, 46, 46, 0, 0, 100, FX_SWISH, 7, 0x000, ST_NEW | ST_BOX },
+		  { 0x0dcc, 46, 46, 0, 0, 100, FX_NONE, 10, 0x000, ST_HOLD },
+		  { 0x0dba, 46, 0, 2, 0, 100, FX_NONE, 8, 0x000, 0 },
+		  { 0x0518, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* U2 */
+		{ { 0x0aee, 46, 52, 1, 0, 100, FX_NONE, 5, 0x000, 0 },
+		  { 0x054a, 52, 26, 2, 0, 100, FX_FALL, 4, 0x080, ST_BOX },
+		  { 0x0acc, 26, 0, 0, 0, 100, FX_FALL, 4, 0x080, ST_BOX },
+		  { 0x0518, 0, 0, 0, 0, 100, FX_SHOCK, 5, 0x000, ST_BOX },
+		  { 0x0518, 0, 0, 0, 0, 100, FX_NONE, 6, 0x000, ST_HOLD },
+		  { 0x04f6, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* U3 */
+		{ { 0x04f6, 0, 0, 0, 0, 100, FX_NONE, 4, 0x000, 0 },
+		  { 0x0aaa, 1, 1, 0, 0, 100, FX_ARC_LOW, 5, 0x160, ST_BOX },
+		  { 0x0aaa, 1, 1, 0, 0, 100, FX_NONE, 4, 0x040, ST_BOX },
+		  { 0x0aaa, 1, 1, 0, 0, 100, FX_NONE, 7, 0x000, ST_HOLD },
+		  { 0x07dc, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* D1 */
+		{ { 0x069a, 2, 10, 1, 0, 100, FX_NONE, 5, 0x0a0, 0 },
+		  { 0x084e, 10, 2, 2, 0, 100, FX_FALL, 4, 0x0a0, ST_BOX },
+		  { 0x0870, 1, 1, 0, 0, 100, FX_SHOCK, 5, 0x000, ST_BOX },
+		  { 0x0870, 1, 1, 0, 0, 100, FX_NONE, 6, 0x000, ST_HOLD },
+		  { 0x0936, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* D2 */
+		{ { 0x05e4, 0, 0, 0, 0, 100, FX_NONE, 4, 0x000, 0 },
+		  { 0x0618, 0, 0, 0, 0, 100, FX_NONE, 4, 0x180, ST_BOX },
+		  { 0x0654, 0, 0, 0, 0, 100, FX_NONE, 4, 0x080, ST_BOX },
+		  { 0x0654, 0, 0, 0, 0, 100, FX_NONE, 8, 0x000, ST_HOLD },
+		  { 0x05ca, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* D3 */
 	},
 	{
-		{ { 0x7c8c, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x7670, 10, 0, 0, 100, FX_RISE, 2, 0x100, ST_BOX },
-		  { 0x7fea, 26, 0, 0, 100, FX_RISE, 2, 0x080, ST_BOX },
-		  { 0x76be, 44, 0, 0, 100, FX_NONE, 3, 0x000, ST_BOX },
-		  { 0x7818, 46, 0, 0, 100, FX_NONE, 9, 0x000, ST_HOLD },
-		  { 0x7e9e, 22, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x75e8, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 } },   /* U1 */
-		{ { 0x7770, 46, 0, 0, 100, FX_NONE, 2, 0x000, 0 },
-		  { 0x751c, 46, 0, 0, 100, FX_SWISH, 4, 0x080, ST_BOX },
-		  { 0x753e, 46, 0, 0, 100, FX_NONE, 2, 0x000, ST_BOX },
-		  { 0x77c4, 48, 0, 0, 100, FX_SWISH, 5, 0x000, ST_NEW | ST_BOX },
-		  { 0x7770, 46, 0, 0, 100, FX_NONE, 8, 0x000, ST_HOLD },
-		  { 0x7e9e, 22, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x75e8, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 } },   /* U2 */
-		{ { 0x7920, 54, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x75be, 30, 0, 0, 100, FX_FALL, 2, 0x100, ST_BOX },
-		  { 0x7842, 10, 0, 0, 100, FX_FALL, 2, 0x080, ST_BOX },
-		  { 0x75e8, 0, 0, 0, 100, FX_SHOCK_BIG, 7, 0x000, ST_BOX },
-		  { 0x7602, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 } },   /* U3 */
-		{ { 0x773e, 0, 0, 0, 100, FX_NONE, 2, 0x100, 0 },
-		  { 0x7932, 1, 0, 0, 100, FX_DUST, 3, 0x2c0, ST_BOX },
-		  { 0x7932, 1, 0, 0, 100, FX_DUST, 5, 0x100, ST_BOX | ST_HOLD },
-		  { 0x74d8, 0, 0, 0, 100, FX_NONE, 4, 0x000, 0 } },   /* D1 */
-		{ { 0x76fa, 0, 0, 0, 100, FX_NONE, 3, 0x000, 0 },
-		  { 0x855f, 0, 12, 0, 100, FX_NONE, 2, 0x080, ST_BOX },
-		  { 0x7c6a, 0, 0, 0, 100, FX_SHOCK, 7, 0x000, ST_BOX | ST_HOLD },
-		  { 0x7c48, 0, 0, 0, 100, FX_NONE, 4, 0x000, 0 } },   /* D2 */
-		{ { 0x73c2, 1, 0, 0, 100, FX_NONE, 2, 0x100, 0 },
-		  { 0x740e, 1, 0, 0, 100, FX_DUST, 2, 0x240, ST_BOX },
-		  { 0x7430, 1, 0, 0, 100, FX_NONE, 2, 0x240, ST_BOX },
-		  { 0x7452, 1, 0, 0, 100, FX_DUST, 2, 0x200, ST_BOX },
-		  { 0x7484, 1, 0, 0, 100, FX_NONE, 4, 0x100, ST_BOX | ST_HOLD },
-		  { 0x7d44, 0, 0, 0, 100, FX_NONE, 4, 0x000, 0 } },   /* D3 */
+		{ { 0x0001, 0, 0, 0, -8, 86, FX_NONE, 4, 0x000, 0 },
+		  { 0x7864, 2, 12, 1, 0, 100, FX_SWISH, 4, 0x110, ST_BOX },
+		  { 0x7864, 12, 12, 0, 0, 100, FX_NONE, 7, 0x030, ST_BOX },
+		  { 0x7864, 12, 2, 2, 0, 100, FX_NONE, 4, 0x000, 0 },
+		  { 0x0001, 0, 0, 0, 0, 90, FX_NONE, 5, 0x000, ST_HOLD } },   /* S1 */
+		{ { 0x0001, 0, 0, 0, 0, 88, FX_NONE, 4, 0x000, 0 },
+		  { 0x7932, 4, 26, 1, 0, 100, FX_NONE, 6, 0x090, 0 },
+		  { 0x7932, 26, 2, 2, 0, 100, FX_FALL, 6, 0x090, ST_BOX },
+		  { 0x7932, 0, 0, 0, 0, 100, FX_SHOCK, 5, 0x000, ST_BOX },
+		  { 0x7932, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, ST_HOLD },
+		  { 0x0001, 0, 0, 0, 0, 88, FX_NONE, 5, 0x000, 0 } },   /* S2 */
+		{ { 0x0001, 0, 0, 0, -20, 93, FX_NONE, 6, 0x000, 0 },
+		  { 0x7aa4, 0, 0, 0, -10, 100, FX_NONE, 3, 0x100, 0 },
+		  { 0x7aa4, 0, 0, 0, 12, 100, FX_SWING, 4, 0x100, ST_BOX },
+		  { 0x7aa4, 0, 0, 0, 12, 100, FX_NONE, 4, 0x000, ST_BOX },
+		  { 0x7aa4, 0, 0, 0, 12, 100, FX_NONE, 7, 0x000, ST_HOLD },
+		  { 0x0001, 0, 0, 0, 0, 90, FX_NONE, 6, 0x000, 0 } },   /* S3 */
+		{ { 0x7c8c, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 },
+		  { 0x7670, 0, 30, 1, 0, 100, FX_RISE, 6, 0x060, ST_BOX },
+		  { 0x76be, 30, 46, 1, 0, 100, FX_NONE, 4, 0x000, ST_BOX },
+		  { 0x76be, 46, 46, 0, 0, 100, FX_NONE, 6, 0x000, ST_BOX },
+		  { 0x7818, 46, 46, 0, 0, 100, FX_NONE, 10, 0x000, ST_HOLD },
+		  { 0x7e9e, 46, 0, 2, 0, 100, FX_NONE, 8, 0x000, 0 },
+		  { 0x75e8, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* U1 */
+		{ { 0x7770, 46, 46, 0, 0, 100, FX_NONE, 4, 0x000, 0 },
+		  { 0x751c, 46, 46, 0, 0, 100, FX_SWISH, 7, 0x040, ST_BOX },
+		  { 0x753e, 46, 46, 0, 0, 100, FX_NONE, 3, 0x000, ST_BOX },
+		  { 0x77c4, 46, 46, 0, 0, 100, FX_SWISH, 7, 0x000, ST_NEW | ST_BOX },
+		  { 0x7770, 46, 46, 0, 0, 100, FX_NONE, 10, 0x000, ST_HOLD },
+		  { 0x7e9e, 46, 0, 2, 0, 100, FX_NONE, 8, 0x000, 0 },
+		  { 0x75e8, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* U2 */
+		{ { 0x7920, 46, 52, 1, 0, 100, FX_NONE, 5, 0x000, 0 },
+		  { 0x75be, 52, 26, 2, 0, 100, FX_FALL, 4, 0x080, ST_BOX },
+		  { 0x7842, 26, 0, 0, 0, 100, FX_FALL, 4, 0x080, ST_BOX },
+		  { 0x75e8, 0, 0, 0, 0, 100, FX_SHOCK_BIG, 5, 0x000, ST_BOX },
+		  { 0x75e8, 0, 0, 0, 0, 100, FX_NONE, 6, 0x000, ST_HOLD },
+		  { 0x7602, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* U3 */
+		{ { 0x773e, 0, 0, 0, 0, 100, FX_NONE, 4, 0x100, 0 },
+		  { 0x7932, 1, 1, 0, 0, 100, FX_DUST, 5, 0x260, ST_BOX },
+		  { 0x7932, 1, 1, 0, 0, 100, FX_NONE, 4, 0x080, ST_BOX },
+		  { 0x7932, 1, 1, 0, 0, 100, FX_NONE, 7, 0x000, ST_HOLD },
+		  { 0x74d8, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* D1 */
+		{ { 0x76fa, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 },
+		  { 0x855f, 0, 0, 0, 12, 100, FX_NONE, 4, 0x060, ST_BOX },
+		  { 0x7c6a, 0, 0, 0, 0, 100, FX_SHOCK, 5, 0x000, ST_BOX },
+		  { 0x7c6a, 0, 0, 0, 0, 100, FX_NONE, 6, 0x000, ST_HOLD },
+		  { 0x7c48, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* D2 */
+		{ { 0x73c2, 1, 1, 0, 0, 100, FX_NONE, 4, 0x100, 0 },
+		  { 0x740e, 1, 1, 0, 0, 100, FX_DUST, 4, 0x200, ST_BOX },
+		  { 0x7452, 1, 1, 0, 0, 100, FX_DUST, 4, 0x200, ST_BOX },
+		  { 0x7484, 1, 1, 0, 0, 100, FX_NONE, 4, 0x100, ST_BOX },
+		  { 0x7484, 1, 1, 0, 0, 100, FX_NONE, 6, 0x000, ST_HOLD },
+		  { 0x7d44, 0, 0, 0, 0, 100, FX_NONE, 5, 0x000, 0 } },   /* D3 */
 	},
 };
 
-/* one step's picture: the character's own, drawn as the step says */
-static uint16_t step_frame(M92 *m, uint8_t *p, const uint8_t *rom, const Step *st, const Ramp *ramp, uint8_t shade)
+/* one step's picture as a body: the character's own, drawn as the step says. One that is drawn off the floor
+ * at any time has the game's shadow taken out of it and stands with its lowest dot on the floor line. */
+static int step_body(M92 *m, const uint8_t *rom, const Step *st, unsigned stand, const Ramp *ramp, uint8_t shade, int *left, int *right)
 {
 	static Frame a, b;
+	const bool lifted = st->lift0 > 0 || st->lift1 > 0;
 	memset(&a, 0, sizeof(a));
-	render_def(m, rom, st->def, &a);
+	render_def(m, rom, st->def == 1 ? stand : st->def, &a);
 	int x0, x1, h0, h1;
-	if (!f_bbox(&a, &x0, &x1, &h0, &h1) || x1 - x0 > 170 || h1 - h0 > 150) return 0;
-	if (st->lift > 0) strip_shadow(&a, shade);
+	if (!f_bbox(&a, &x0, &x1, &h0, &h1) || x1 - x0 > 170 || h1 - h0 > 150) return -1;
+	if (lifted) strip_shadow(&a, shade);
 	if (st->tall != 100) { stretch(&a, &b, (float)st->tall / 100.0f, 0); a = b; }
 	if (st->lean) { lean(&a, &b, (float)st->lean / 100.0f); a = b; }
-	if (st->turn && f_bbox(&a, &x0, &x1, &h0, &h1)) { turn(&a, &b, (float)st->turn, (x0 + x1 + 1) / 2, (h0 + h1 + 1) / 2); a = b; }
-	if (st->lift > 0) { set_down(&a, &b, st->lift); a = b; }
-	if (!f_bbox(&a, &x0, &x1, &h0, &h1)) return 0;
+	if (lifted) { set_down(&a, &b, 0); a = b; }
+	if (!f_bbox(&a, &x0, &x1, &h0, &h1)) return -1;
+	*left = x0;
+	*right = x1;
 	const int h = h1 - h0 + 1;
 	switch (st->fx) {
 	case FX_SWISH: swish(&a, x0, h, h0, 0, ramp); break;
@@ -769,15 +860,26 @@ static uint16_t step_frame(M92 *m, uint8_t *p, const uint8_t *rom, const Step *s
 	case FX_ARC_UP: path(&a, x0, x1, h0, h1, 1, ramp); break;
 	case FX_ARC_DOWN: path(&a, x0, x1, h0, h1, -1, ramp); break;
 	case FX_ARC_LOW: path(&a, x0, x1, h0, h1, 0, ramp); break;
+	case FX_SWING: swing(&a, x0, x1, h, 0, ramp); break;
 	default: break;
 	}
-	if (st->lift >= 6) cast_shadow(&a, x0, x1, st->lift, shade);
-	return emit_frame(m, p, &a);
+	return emit_body(m, &a);
+}
+
+/* the shadow under a figure off the floor: three widths of it, each a body */
+static int shadow_body(M92 *m, int half, uint8_t shade)
+{
+	static Frame f;
+	memset(&f, 0, sizeof(f));
+	for (int h = -3; h <= 0; h++) {
+		const int w = (h == -3 || h == 0) ? half - 4 : half;
+		for (int x = -w; x <= w; x++) f_put(&f, x, h, shade);
+	}
+	return emit_body(m, &f);
 }
 
 unsigned plus_art_build(M92 *m, uint8_t *p, const uint8_t *rom, unsigned at, unsigned limit, const uint16_t heavy[5], const uint16_t flurry[5])
 {
-	static Frame base, f, g;
 	static const uint32_t palette_at[5] = { 0x25963, 0x25fe3, 0x26063, 0x25983, 0x25b23 };   /* the five's colours, in the program */
 	/* the copy of the players' script segment the new scripts live in (see plus_art.h): the game's own bytes,
 	 * and ours over a part of it no player's script, box or table is in */
@@ -815,10 +917,7 @@ unsigned plus_art_build(M92 *m, uint8_t *p, const uint8_t *rom, unsigned at, uns
 		(void)flurry;
 		if (!n_stand || !committed) continue;
 		const unsigned hurt = sp[0].hurt;
-		int i_kick = 0, i_dive = 0;
 		unsigned light_attack = 0, heavy_attack = 0;
-		for (int i = n_kick - 1; i >= 0; i--) if (kp[i].attack) i_kick = i;
-		for (int i = n_dive - 1; i >= 0; i--) if (dp[i].attack) i_dive = i;
 		for (int i = n_jab - 1; i >= 0; i--) if (lp[i].attack) light_attack = lp[i].attack;
 		for (int i = n_heavy - 1; i >= 0; i--) if (hp[i].attack) heavy_attack = hp[i].attack;   /* (the strike itself: the first that hits) */
 		if (!heavy_attack) heavy_attack = light_attack;
@@ -859,103 +958,6 @@ unsigned plus_art_build(M92 *m, uint8_t *p, const uint8_t *rom, unsigned at, uns
 			e[3] = rom[old_list + 4 * light_attack + 3];
 			box_idx[b] = (unsigned)(PLUS_ART_FIRST_ATTACK + b);
 		}
-		static Frame standf, posef;
-		memset(&standf, 0, sizeof(standf));
-		render_def(m, rom, sp[0].def, &standf);
-		(void)base;
-
-		/* How a blow is shown (as the fighting games of the time draw one): drawn back first, then the
-		 * blow itself with the path it took, held a moment, then back to standing. */
-		/* ---- S1: down, a hop forward with the jumping attack's picture, down again ---- */
-		if (n_kick) {
-			const Pic *k = &kp[i_kick];
-			uint16_t d[5];
-			bool ok = true;
-			memset(&posef, 0, sizeof(posef));
-			render_def(m, rom, k->def, &posef);
-			stretch(&standf, &g, 0.86f, 0); lean(&g, &f, -0.08f);                        ok = ok && (d[0] = emit_frame(m, p, &f)) != 0;
-			stretch(&posef, &f, 1.0f, 9);  swish(&f, k->x0, k->h, 9, 0, &ramp);          ok = ok && (d[1] = emit_frame(m, p, &f)) != 0;
-			stretch(&posef, &f, 1.0f, 15); swish(&f, k->x0, k->h, 15, 1, &ramp);         ok = ok && (d[2] = emit_frame(m, p, &f)) != 0;
-			stretch(&posef, &f, 1.0f, 6);                                                ok = ok && (d[3] = emit_frame(m, p, &f)) != 0;
-			stretch(&standf, &f, 0.92f, 0);                                              ok = ok && (d[4] = emit_frame(m, p, &f)) != 0;
-			if (ok) {
-				const unsigned start = o.at;
-				o_name(&o, "STRNG1");
-				o_setb(&o, 0x4e, 0xa4);
-				o_setw(&o, 0x44, committed);
-				o_call(&o, NEW_HIT);
-				o_sound(&o, snd_kick ? snd_kick : snd_heavy);
-				o_pic(&o, ch, 0, false, hurt, 0, d[0], 2);
-				o_pic(&o, ch, 0x0140, false, hurt, box_idx[BOX_S1], d[1], 3);
-				o_pic(&o, ch, 0x00c0, false, hurt, box_idx[BOX_S1], d[2], 3);
-				o_pic(&o, ch, 0, false, hurt, 0, d[3], 3);
-				o_pic(&o, ch, 0, false, hurt, 0, d[4], 3);
-				o_setb(&o, 0x59, 0);
-				o_jump(&o, stand);
-				if (!o.full) { move_script[ch][NEWMOVE_S1] = (uint16_t)start; move_end[ch][NEWMOVE_S1] = (uint16_t)o.at; move_time[ch][NEWMOVE_S1] = (PlusMoveTime){ 1, 8, 7, 255 }; }
-			}
-		}
-		/* ---- S2: up, and down on them with the diving attack's picture ---- */
-		if (n_dive) {
-			const Pic *k = &dp[i_dive];
-			uint16_t d[5];
-			bool ok = true;
-			memset(&posef, 0, sizeof(posef));
-			render_def(m, rom, k->def, &posef);
-			stretch(&standf, &f, 1.1f, 6);                                               ok = ok && (d[0] = emit_frame(m, p, &f)) != 0;
-			stretch(&posef, &f, 1.0f, 26);                                               ok = ok && (d[1] = emit_frame(m, p, &f)) != 0;
-			stretch(&posef, &f, 1.0f, 11); falling(&f, k->x0, k->x1, 11 + k->h + 2, &ramp); ok = ok && (d[2] = emit_frame(m, p, &f)) != 0;
-			f = posef; shock(&f, k->w / 2 + 22, false, &ramp);                           ok = ok && (d[3] = emit_frame(m, p, &f)) != 0;
-			stretch(&standf, &f, 0.85f, 0);                                              ok = ok && (d[4] = emit_frame(m, p, &f)) != 0;
-			if (ok) {
-				const unsigned start = o.at;
-				o_name(&o, "STRNG2");
-				o_setb(&o, 0x4e, 0xa6);
-				o_setw(&o, 0x44, committed);
-				o_call(&o, NEW_HIT);
-				o_sound(&o, snd_dive ? snd_dive : snd_heavy);
-				o_pic(&o, ch, 0x0080, false, hurt, 0, d[0], 2);
-				o_pic(&o, ch, 0x00c0, false, hurt, 0, d[1], 3);
-				o_pic(&o, ch, 0x0080, false, hurt, 0, d[2], 2);
-				o_pic(&o, ch, 0, false, hurt, box_idx[BOX_S2], d[3], 6);
-				o_pic(&o, ch, 0, false, hurt, 0, d[4], 3);
-				o_setb(&o, 0x59, 0);
-				o_jump(&o, stand);
-				if (!o.full) { move_script[ch][NEWMOVE_S2] = (uint16_t)start; move_end[ch][NEWMOVE_S2] = (uint16_t)o.at; move_time[ch][NEWMOVE_S2] = (PlusMoveTime){ 6, 14, 10, 255 }; }
-			}
-		}
-		/* ---- S3, the launcher: the lunging strike's picture: drawn back, swung through with its path
-		 * drawn, held, and back ---- */
-		if (n_heavy) {
-			int i_strike = 0;
-			for (int i = n_heavy - 1; i >= 0; i--) if (hp[i].attack) i_strike = i;
-			const Pic *k = &hp[i_strike];
-			uint16_t d[5];
-			bool ok = true;
-			memset(&posef, 0, sizeof(posef));
-			render_def(m, rom, k->def, &posef);
-			stretch(&standf, &g, 0.93f, 0); lean(&g, &f, -0.2f);                         ok = ok && (d[0] = emit_frame(m, p, &f)) != 0;
-			lean(&posef, &f, -0.1f);                                                     ok = ok && (d[1] = emit_frame(m, p, &f)) != 0;
-			lean(&posef, &f, 0.1f); swing(&f, k->x0, k->x1, k->h, 0, &ramp);             ok = ok && (d[2] = emit_frame(m, p, &f)) != 0;
-			lean(&posef, &f, 0.14f); swing(&f, k->x0, k->x1, k->h, 1, &ramp);            ok = ok && (d[3] = emit_frame(m, p, &f)) != 0;
-			stretch(&standf, &f, 0.9f, 0);                                               ok = ok && (d[4] = emit_frame(m, p, &f)) != 0;
-			if (ok) {
-				const unsigned start = o.at;
-				o_name(&o, "LAUNCH");
-				o_setb(&o, 0x4e, 0xb2);
-				o_setw(&o, 0x44, committed);
-				o_call(&o, NEW_HIT);
-				o_sound(&o, snd_heavy);
-				o_pic(&o, ch, 0, false, hurt, 0, d[0], 4);
-				o_pic(&o, ch, 0x0100, false, hurt, 0, d[1], 2);
-				o_pic(&o, ch, 0x0100, false, hurt, box_idx[BOX_S3], d[2], 3);
-				o_pic(&o, ch, 0, false, hurt, box_idx[BOX_S3], d[3], 5);
-				o_pic(&o, ch, 0, false, hurt, 0, d[4], 4);
-				o_setb(&o, 0x59, 0);
-				o_jump(&o, stand);
-				if (!o.full) { move_script[ch][NEWMOVE_S3] = (uint16_t)start; move_end[ch][NEWMOVE_S3] = (uint16_t)o.at; move_time[ch][NEWMOVE_S3] = (PlusMoveTime){ 5, 14, 9, 255 }; }
-			}
-		}
 		/* ---- the roll: the game's own pictures of it (with what it draws round them), its own box; along
 		 * the floor, and not to be hit while it goes ---- */
 		{
@@ -978,38 +980,56 @@ unsigned plus_art_build(M92 *m, uint8_t *p, const uint8_t *rom, unsigned at, uns
 				if (!o.full) { move_script[ch][NEWMOVE_ROLL] = (uint16_t)start; move_end[ch][NEWMOVE_ROLL] = (uint16_t)o.at; move_time[ch][NEWMOVE_ROLL] = (PlusMoveTime){ 0, 255, 255, 0 }; }
 			}
 		}
-		/* ---- the aerial and the grounded routes: by the character's steps ---- */
+		/* ---- the nine hits: by the character's steps. How a blow is shown (as the fighting games of the time draw
+		 * one): drawn back first, then the blow itself with the path it took, the blow held, and back. ---- */
 		{
-			static const char names[6][7] = { "AIR 1 ", "AIR 2 ", "AIR 3 ", "LOW 1 ", "LOW 2 ", "LOW 3 " };
-			static const uint8_t states[6] = { 0xa4, 0xa4, 0xa6, 0xa4, 0xa4, 0xa6 };   /* (what the hit takes is by this: as S1's, or S2's) */
+			static const char names[NEWMOVE_HITS][7] = { "STRNG1", "STRNG2", "LAUNCH", "AIR 1 ", "AIR 2 ", "AIR 3 ", "LOW 1 ", "LOW 2 ", "LOW 3 " };
+			/* (what a hit takes is by the state it is done in: the lighter as the combo's second, the heavier as its third) */
+			static const uint8_t states[NEWMOVE_HITS] = { 0xa4, 0xa6, 0xb2, 0xa4, 0xa4, 0xa6, 0xa4, 0xa4, 0xa6 };
+			static const uint8_t box_of[NEWMOVE_HITS] = { BOX_S1, BOX_S2, BOX_S3, BOX_U1, BOX_U2, BOX_U3, BOX_D1, BOX_D2, BOX_D3 };
 			const uint8_t shade = shadow_pen_of(rom, palette_at[ch]);
-			for (int k = 0; k < 6; k++) {
-				const int move = NEWMOVE_U1 + k;
-				const Step *steps = recipes[ch][k];
-				uint16_t d[8];
+			const int shadows[3] = { shadow_body(m, 10, shade), shadow_body(m, 15, shade), shadow_body(m, 21, shade) };
+			for (int move = 0; move < NEWMOVE_HITS; move++) {
+				const Step *steps = recipes[ch][move];
 				int n = 0;
-				bool ok = true;
 				while (n < 8 && steps[n].def) n++;
-				for (int i = 0; i < n && ok; i++) ok = (d[i] = step_frame(m, p, rom, &steps[i], &ramp, shade)) != 0;
-				if (!ok || !n) continue;
-				const unsigned start = o.at, box = box_idx[BOX_U1 + k];
-				const uint8_t sound = k == 0 || k == 5 ? snd_heavy : k == 2 || k == 4 ? (snd_dive ? snd_dive : snd_heavy) : (snd_kick ? snd_kick : snd_heavy);
-				o_name(&o, names[k]);
-				o_setb(&o, 0x4e, states[k]);
+				if (!n) continue;
+				const unsigned start = o.at, box = box_idx[box_of[move]], mark_tiles = tile_next;
+				const uint8_t sound = move == NEWMOVE_S3 || move == NEWMOVE_U1 || move == NEWMOVE_D3 ? snd_heavy :
+					move == NEWMOVE_S2 || move == NEWMOVE_U3 || move == NEWMOVE_D2 ? (snd_dive ? snd_dive : snd_heavy) : (snd_kick ? snd_kick : snd_heavy);
+				o_name(&o, names[move]);
+				o_setb(&o, 0x4e, states[move]);
 				o_setw(&o, 0x44, committed);
 				o_call(&o, NEW_HIT);
 				o_sound(&o, sound);
 				int frame = 0, box_first = 0, box_last = 0, hold_first = 0, hold_last = 0;
-				for (int i = 0; i < n; i++) {
-					if (steps[i].flags & ST_NEW) o_call(&o, NEW_HIT);
-					o_pic(&o, ch, steps[i].vx, false, hurt, (steps[i].flags & ST_BOX) ? box : 0, d[i], steps[i].ticks);
-					if (steps[i].flags & ST_BOX) { if (!box_first) box_first = frame + 1; box_last = frame + steps[i].ticks; }
-					if (steps[i].flags & ST_HOLD) { if (!hold_first) hold_first = frame + 1; hold_last = frame + steps[i].ticks; }
-					frame += steps[i].ticks;
+				bool ok = true;
+				for (int i = 0; i < n && ok; i++) {
+					const Step *st = &steps[i];
+					int x0 = 0, x1 = 0;
+					const int body = step_body(m, rom, st, sp[0].def, &ramp, shade, &x0, &x1);
+					const bool lifted = st->lift0 > 0 || st->lift1 > 0;
+					/* one that goes up or comes down: a picture every two ticks, each a little further along */
+					const int parts = lifted && st->lift0 != st->lift1 ? (st->ticks + 1) / 2 : 1;
+					if (st->flags & ST_NEW) o_call(&o, NEW_HIT);
+					for (int k = 0; k < parts && ok; k++) {
+						float u = ((float)k + 0.5f) / (float)parts;
+						if (st->ease == 1) u = 1.0f - (1.0f - u) * (1.0f - u);
+						else if (st->ease == 2) u = u * u;
+						const int lift = parts > 1 ? (int)lroundf((float)st->lift0 + (float)(st->lift1 - st->lift0) * u) : st->lift0;
+						const int half = (x1 - x0) / 2 - lift / 6, under = !lifted || lift < 6 ? -1 : shadows[half < 12 ? 0 : half < 18 ? 1 : 2];
+						const uint16_t d = emit_placed(p, body, lifted ? lift : 0, under, (x0 + x1) / 2);
+						const int ticks = parts > 1 ? (k == parts - 1 ? st->ticks - 2 * (parts - 1) : 2) : st->ticks;
+						ok = d != 0;
+						o_pic(&o, ch, st->vx, false, hurt, (st->flags & ST_BOX) ? box : 0, d, (unsigned)ticks);
+					}
+					if (st->flags & ST_BOX) { if (!box_first) box_first = frame + 1; box_last = frame + st->ticks; }
+					if (st->flags & ST_HOLD) { if (!hold_first) hold_first = frame + 1; hold_last = frame + st->ticks; }
+					frame += st->ticks;
 				}
 				o_setb(&o, 0x59, 0);
 				o_jump(&o, stand);
-				if (o.full || !box_first) continue;
+				if (!ok || o.full || !box_first) { if (!o.full) o.at = start; (void)mark_tiles; continue; }
 				move_script[ch][move] = (uint16_t)start;
 				move_end[ch][move] = (uint16_t)o.at;
 				PlusMoveTime *t = &move_time[ch][move];
@@ -1017,7 +1037,7 @@ unsigned plus_art_build(M92 *m, uint8_t *p, const uint8_t *rom, unsigned at, uns
 				t->to = (uint8_t)box_last;
 				t->seen = (uint8_t)(hold_first && hold_first > box_first + 2 ? hold_first : box_first + 3);
 				/* (in the air the next must begin before the fall does; on the floor, any time before the move is over) */
-				t->until = (uint8_t)(k < 2 && hold_last ? hold_last : 255);
+				t->until = (uint8_t)((move == NEWMOVE_U1 || move == NEWMOVE_U2) && hold_last ? hold_last : 255);
 			}
 		}
 		/* ---- the clearing of the place round one: the game's desperation move, as it is ---- */
@@ -1027,8 +1047,9 @@ unsigned plus_art_build(M92 *m, uint8_t *p, const uint8_t *rom, unsigned at, uns
 		wr16(p, ATTACK_LISTS + 4u * (unsigned)ch + 2, 0x2040);
 		if (getenv("HOOK_PLUS_DEBUG"))
 		{
-			fprintf(stderr, "plus art: character %d: kick %04x (%d pictures), dive %04x (%d), strike %04x (%d), roll %04x (%d); attacks as %u and %u; tiles to %04x, script space to %04x; scripts",
-				ch, s_kick, n_kick, s_dive, n_dive, heavy[ch], n_heavy, s_roll, n_roll, light_attack, heavy_attack, tile_next, o.at);
+			fprintf(stderr, "plus art: character %d: kick %04x (%d pictures), dive %04x (%d), strike %04x (%d), roll %04x (%d); attacks as %u and %u; tiles to %04x, script space to %04x, definitions to %04x %04x %04x, %d bodies; scripts",
+				ch, s_kick, n_kick, s_dive, n_dive, heavy[ch], n_heavy, s_roll, n_roll, light_attack, heavy_attack, tile_next, o.at,
+				def_area[0].next, def_area[1].next, def_area[2].next, nbodies);
 			for (int k = 0; k < NEWMOVE_COUNT; k++) fprintf(stderr, " %04x", move_script[ch][k]);
 			fprintf(stderr, "; times");
 			for (int k = 0; k < NEWMOVE_HITS; k++) fprintf(stderr, " %u-%u/%u-%u", move_time[ch][k].from, move_time[ch][k].to, move_time[ch][k].seen, move_time[ch][k].until);

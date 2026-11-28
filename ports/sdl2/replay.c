@@ -9,8 +9,11 @@
  * u8 four_players, u8 has_hiscores, 240 bytes of tables, the 16 bytes of the
  * game's rules (PlusRules), u32 count, then count x { u32 frame, u16 p1_p2,
  * u16 coins, u16 p3_p4 }. ("HOOKREP1": the same without the rules: the arcade game.)
+ * After that, if the players took colours of their own: "COLR", u32 count, count x { u32 frame, u8 seat,
+ * u8 character, u8 on, 16 x u16 } (colors.c). An older file ends before it and plays in the game's colours.
  */
 #include "app.h"
+#include "colors.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -131,6 +134,7 @@ bool replay_save(App *a, char *name_out, size_t n)
 		fwrite(&ev[i].coins, 2, 1, f);
 		fwrite(&ev[i].p3_p4, 2, 1, f);
 	}
+	colors_replay_write(f);
 	fclose(f);
 	snprintf(name_out, n, "%s", name);
 	return true;
@@ -190,6 +194,8 @@ bool replay_play(App *a, const char *name)
 				fread(&ev[i].coins, 2, 1, f) == 1 && fread(&ev[i].p3_p4, 2, 1, f) == 1;
 		nev = (int)count;
 	}
+	colors_session(a);
+	if (ok) colors_replay_read(f);
 	fclose(f);
 	if (!ok) { nev = 0; recording_valid = false; return false; }
 	/* the board as the game started: reset, its DIP switches and high scores */
