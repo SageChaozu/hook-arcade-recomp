@@ -11,6 +11,8 @@
 #include "m92/hook_sound_decrypt.h"
 #include "rom/romset.h"
 #include "../ports/sdl2/net/netplay.h"
+#include "../ports/sdl2/plus.h"
+#include "../ports/sdl2/plus_art.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,7 +25,28 @@
 #define sleep_ms(x) usleep((x) * 1000)
 #endif
 
-typedef struct Peer { M92 *m; M92Sound *snd; Netplay np; uint32_t rng; uint8_t held; int hold; } Peer;
+/* (game.c draws text over the picture with the frontend's font: nothing is drawn here) */
+void overlay_text(uint32_t *fb, int w, int h, int x, int y, const char *s, uint32_t color) { (void)fb; (void)w; (void)h; (void)x; (void)y; (void)s; (void)color; }
+
+/* how long a tick of a peer takes (the game's frame, and any frames run again after a correction) */
+static double tick_worst[4], tick_sum[4];
+static int tick_slow[4], tick_count[4];
+#ifdef _WIN32
+static uint64_t tick_clock(void) { LARGE_INTEGER c; QueryPerformanceCounter(&c); return (uint64_t)c.QuadPart; }
+static uint64_t tick_freq(void) { LARGE_INTEGER c; QueryPerformanceFrequency(&c); return (uint64_t)c.QuadPart; }
+#else
+#include <time.h>
+static uint64_t tick_clock(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
+static uint64_t tick_freq(void) { return 1000000000ull; }
+#endif
+
+typedef struct Peer { M92 *m; M92Sound *snd; Netplay np; uint32_t rng; uint8_t held; int hold; PlusRules rules; } Peer;
+/* "plus" on the command line: the match is played by Plus's rules (the new moves on, and the turbo given), each
+ * player mashing attack with the stick held some way, so that the rules' own step between frames, its hits and
+ * what it does to the enemies are all run forward, taken back and run again like the rest of the game */
+static int plus_on, plus_turbo;
+static const uint8_t *program_rom;
+static int plus_frames_seen;   /* frames in which a player was in one of Plus's own moves (on the first peer, as shown) */
 
 static void np_save(void *ctx, uint8_t *out) { m92_state_save(((Peer *)ctx)->m, out); }
 static void np_load(void *ctx, const uint8_t *in) { m92_state_load(((Peer *)ctx)->m, in); }
@@ -59,15 +82,25 @@ static void np_run(void *ctx, const uint8_t in[4], bool presented)
 {
 	Peer *p = (Peer *)ctx;
 	inputs_to_board(p->m, in);
+	p->m->no_draw = !presented;   /* (as the game does: a frame run again after a correction is not drawn) */
+	if (plus_on) {
+		plus_frame(p->m, &p->rules);
+		if (presented && p->np.my_slot == 0)
+			for (int q = 0; q < 4; q++)
+				if ((p->m->ram[0x8532 + 0x100 * q] | (p->m->ram[0x8533 + 0x100 * q] << 8)) == PLUS_ART_SEG) { plus_frames_seen++; break; }
+	}
 	m92_run_frame(p->m);
+	p->m->no_draw = false;
 	float tmp[4096];
 	while (m92_sound_take(p->snd, tmp, 4096) > 0) {}
-	(void)presented;
 }
 
 static void game_start(void *ctx, const NpSettings *s)
 {
 	Peer *p = (Peer *)ctx;
+	memcpy(&p->rules, s->plus, sizeof(p->rules));
+	plus_clamp(&p->rules);
+	if (plus_on) plus_install(p->m, program_rom, &p->rules);
 	m92_reset(p->m);
 	p->m->in.dsw = (uint16_t)((s->dsw & ~0x0200) | (s->four_players ? 0 : 0x0200));
 }
@@ -84,6 +117,7 @@ static uint8_t random_input(Peer *p, int frame)
 		p->hold = 4 + (int)((r >> 9) % 30);
 	}
 	uint8_t v = p->held;
+	if (plus_on) v = (uint8_t)((v & ~(NPB_ATTACK | NPB_JUMP)) | (frame % 7 < 3 ? NPB_ATTACK : 0) | ((p->held & NPB_JUMP) && frame % 61 < 2 ? NPB_JUMP : 0));
 	/* coin and start now and then */
 	if (frame % 900 >= 600 && frame % 900 < 606) v |= NPB_COIN;
 	if (frame % 900 >= 640 && frame % 900 < 646) v |= NPB_START;
@@ -165,7 +199,9 @@ int main(int argc, char **argv)
 		if (romset_load(&rs, argv[1], err, sizeof(err))) { fprintf(stderr, "%s\n", err); return 2; }
 		return selftest(&rs, argc > 3 ? atoi(argv[3]) : 3000);
 	}
-	if (argc < 2) { fprintf(stderr, "usage: net_test hook.zip [players|punch] [frames] [latency] [loss]\n"); return 2; }
+	if (argc < 2) { fprintf(stderr, "usage: net_test hook.zip [players|punch] [frames] [latency] [loss] [plus [turbo]]\n"); return 2; }
+	plus_on = argc > 6 && !strcmp(argv[6], "plus");
+	plus_turbo = argc > 7 ? atoi(argv[7]) : 0;
 	int punch_test = argc > 2 && !strcmp(argv[2], "punch");
 	int players = punch_test ? 2 : (argc > 2 ? atoi(argv[2]) : 2);
 	int frames = argc > 3 ? atoi(argv[3]) : 1800;
@@ -176,6 +212,7 @@ int main(int argc, char **argv)
 	char err[256];
 	if (romset_load(&rs, argv[1], err, sizeof(err))) { fprintf(stderr, "%s\n", err); return 2; }
 	uint32_t crc = rs.info.id;
+	program_rom = rs.maincpu;
 	Peer *peers = (Peer *)calloc((size_t)players, sizeof(Peer));
 	for (int i = 0; i < players; i++) {
 		Peer *p = &peers[i];
@@ -195,11 +232,20 @@ int main(int argc, char **argv)
 		p->np.sim_loss = loss;
 	}
 	NpSettings set = { 0xffbf, (uint8_t)(players > 2), 2 };
+	if (plus_on) {
+		PlusRules r;
+		memset(&r, 0, sizeof(r));
+		r.on = 1;
+		r.moves = 1;
+		r.turbo = (uint8_t)plus_turbo;
+		memcpy(set.plus, &r, sizeof(r));
+	}
 	if (!np_host(&peers[0].np, 47845, players > 2 ? 4 : 2, &set)) { fprintf(stderr, "host failed\n"); return 1; }
 	/* the host's setup thread asks the router and STUN; wait for it */
 	while (peers[0].np.phase == NP_HOST_SETUP) { np_tick(&peers[0].np, 0); sleep_ms(10); }
 	printf("ROM set: %s [%s] %s - %s%c", rs.info.title, rs.info.set, rs.info.id_text, rs.info.words, 10);
 	printf("host: %s  code %s\n", peers[0].np.status, peers[0].np.code);
+	printf("      %s\n", peers[0].np.nat_detail);
 	char addr[32];
 	snprintf(addr, sizeof(addr), "127.0.0.1:%u", peers[0].np.sock.port);
 	if (punch_test) {
@@ -233,7 +279,15 @@ int main(int argc, char **argv)
 		for (int i = 0; i < players; i++) {
 			Peer *p = &peers[i];
 			if (p->np.phase == NP_ENDED) { fprintf(stderr, "peer %d ended: %s\n", i, p->np.end_reason); return 1; }
+			const uint64_t c0 = tick_clock();
 			np_tick(&p->np, random_input(p, p->np.local_next));
+			const double ms = (double)(tick_clock() - c0) * 1000.0 / (double)tick_freq();
+			if (p->np.phase == NP_PLAYING) {
+				if (ms > tick_worst[i]) tick_worst[i] = ms;
+				if (ms > 12.0) tick_slow[i]++;
+				tick_sum[i] += ms;
+				tick_count[i]++;
+			}
 			if (p->np.phase == NP_PLAYING && p->np.cur < min_cur) min_cur = p->np.cur;
 			if (p->np.phase != NP_PLAYING) min_cur = 0;
 		}
@@ -252,6 +306,8 @@ int main(int argc, char **argv)
 		Netplay *n = &peers[i].np;
 		printf("peer %d: frame %d, %u rollbacks (%u frames re-run, last %d), %u stalls, ping %d ms%s\n", i, n->cur,
 			n->rollbacks, n->rollback_frames, n->last_rollback, n->stalls, np_ping(n), n->desynced ? "  DESYNC" : "");
+		printf("        a tick took %.2f ms on average, %.2f ms at worst; %d of %d over 12 ms (a frame is 16.7)\n",
+			tick_count[i] ? tick_sum[i] / tick_count[i] : 0.0, tick_worst[i], tick_slow[i], tick_count[i]);
 		bad += n->desynced;
 	}
 	/* the checksums each peer computed, against the host's */
@@ -262,6 +318,7 @@ int main(int argc, char **argv)
 			for (int j = 0; j < 8; j++)
 				if (peers[i].np.my_hash_frame[j] == f) { compared++; if (peers[i].np.my_hash[j] != peers[0].np.my_hash[k]) bad++; }
 	}
+	if (plus_on) printf("Plus rules (new moves%s): a player was in one of Plus's own moves in %d of the frames shown\n", plus_turbo ? ", turbo" : "", plus_frames_seen);
 	printf("%d checksum comparisons, %d disagree; %d players, %d frames, %d ms latency, %d%% loss: %s\n",
 		compared, bad, players, frames, latency, loss, bad || !compared ? "FAIL" : "PASS");
 	for (int i = 0; i < players; i++) np_leave(&peers[i].np);

@@ -80,6 +80,12 @@ typedef struct Netplay {
 
 	/* hosting: reaching the internet */
 	NatUpnp upnp;
+	NatPmp pmp;
+	bool pmp_ok;                    /* the port was opened by NAT-PMP (upnp_ok: by UPnP) */
+	bool shared_address;            /* the router's own address is not a public one: the provider shares one among many, and no port of ours can be opened */
+	bool strict_nat;                /* the router gives every destination a different port: nobody can be led in by a code */
+	char nat_detail[96];            /* what was tried to open the port, and what came of it (for the host's screen) */
+	bool auto_delay;                /* the input delay is chosen by the ping when the match starts (else as set) */
 	volatile int setup_done;
 	void *setup_thread;
 	NetAddr public_addr;
@@ -141,6 +147,7 @@ bool np_join(Netplay *n, const char *code_or_address);
 bool np_add_friend_code(Netplay *n, const char *code);   /* host: punch through to a joiner */
 void np_leave(Netplay *n);                    /* also ends a match */
 void np_set_cabinet(Netplay *n, int max_players);   /* host, in the lobby */
+int np_delay_for(int ping_ms, int players);           /* the input delay (frames) that suits a ping */
 bool np_start(Netplay *n);                    /* host: everyone in the lobby plays */
 int np_player_count(const Netplay *n);
 

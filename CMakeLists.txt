@@ -135,6 +135,7 @@ if(HOOK_ROM)
 	add_test(NAME netplay_2p COMMAND net_test ${HOOK_ROM} 2 900 60 5)
 	add_test(NAME netplay_4p COMMAND net_test ${HOOK_ROM} 4 900 120 8)
 	add_test(NAME netplay_punch COMMAND net_test ${HOOK_ROM} punch 600 30 0)
+	add_test(NAME netplay_plus COMMAND net_test ${HOOK_ROM} 2 3000 100 5 plus 3)
 endif()
 
 # ---- netplay ---------------------------------------------------------------------------
@@ -147,7 +148,7 @@ add_library(hook_net STATIC
 target_include_directories(hook_net PUBLIC ports/sdl2/net)
 target_link_libraries(hook_net PUBLIC hook_runtime)
 if(WIN32)
-	target_link_libraries(hook_net PUBLIC ws2_32)
+	target_link_libraries(hook_net PUBLIC ws2_32 iphlpapi)
 endif()
-add_executable(net_test tests/net_test.c)
+add_executable(net_test tests/net_test.c ports/sdl2/plus.c ports/sdl2/plus_art.c ports/sdl2/game.c)
 target_link_libraries(net_test PRIVATE hook_net hook_program hook_runtime)

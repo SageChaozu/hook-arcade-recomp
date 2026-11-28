@@ -156,7 +156,7 @@ void app_game_frame(App *a)
 		game_training_apply(a->m, &t);
 	}
 	m92_run_frame(a->m);
-	colors_frame(a);   /* (the players' own colours: on the finished picture only) */
+	if (!a->m->no_draw) colors_frame(a);   /* (the players' own colours: on the finished picture only) */
 }
 
 static void hard_reset(App *a)
@@ -461,7 +461,9 @@ static void net_run(void *ctx, const uint8_t inputs[NP_MAX_PLAYERS], bool presen
 {
 	App *a = (App *)ctx;
 	input_to_board(a->m, inputs);
+	a->m->no_draw = !presented;   /* (a frame run again after a correction: not seen, so not drawn) */
 	app_game_frame(a);
+	a->m->no_draw = false;
 	a->frames_run++;
 	if (!presented) {
 		/* a frame run again after a correction: its sound was heard already */

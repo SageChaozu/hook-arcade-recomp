@@ -60,7 +60,21 @@ static void flash(const char *m)
 }
 
 /* ---- the buttons of each page ----------------------------------------------------------- */
-static char val_name[48], val_delay[32], val_cabinet[32];
+static char val_name[48], val_delay[48], val_cabinet[32], val_port[48];
+/* Ports to host on. The router opens the game's own by itself if it will (UPnP, NAT-PMP); where it will not, one
+ * of these may already be let through: many routers come with the consoles' and the big games' ports forwarded
+ * or easy to tick in their settings. Any other can be typed. */
+static const struct { int port; const char *what; } host_ports[] = {
+	{ NP_DEFAULT_PORT, "Hook's own" }, { 3074, "Xbox Live" }, { 27015, "Steam games" }, { 7777, "Terraria, Unreal" }, { 25565, "Minecraft" },
+	{ 3478, "PlayStation" }, { 3659, "EA games" }, { 6112, "Battle.net" }, { 50000, "a high one" },
+};
+#define HOST_PORTS ((int)(sizeof(host_ports) / sizeof(host_ports[0])))
+static const char *delay_text(App *a, char *out, size_t n)
+{
+	if (a->cfg.net_delay) snprintf(out, n, "%d frame%s", a->cfg.net_delay, a->cfg.net_delay > 1 ? "s" : "");
+	else snprintf(out, n, "Auto");
+	return out;
+}
 
 static int page_items(App *a, UiItem *it)
 {
@@ -134,11 +148,16 @@ static int page_items(App *a, UiItem *it)
 	case L_ONLINE:
 		if (editing && edit_target == 0) snprintf(val_name, sizeof(val_name), "%s%s", edit_buf, (SDL_GetTicks() / 400) & 1 ? "_" : " ");
 		else snprintf(val_name, sizeof(val_name), "%s", a->cfg.player_name);
-		snprintf(val_delay, sizeof(val_delay), "%d frame%s", a->cfg.net_delay, a->cfg.net_delay > 1 ? "s" : "");
+		delay_text(a, val_delay, sizeof(val_delay));
+		if (editing && edit_target == 4) snprintf(val_port, sizeof(val_port), "%s%s", edit_buf, (SDL_GetTicks() / 400) & 1 ? "_" : " ");
+		else {
+			snprintf(val_port, sizeof(val_port), "%d", a->cfg.net_port);
+		}
 		it[k++] = (UiItem){ "Your Name", val_name, true };
 		it[k++] = (UiItem){ "Host a Game", NULL, true };
 		it[k++] = (UiItem){ "Join with a Code", NULL, true };
 		it[k++] = (UiItem){ "Input Delay", val_delay, true };
+		it[k++] = (UiItem){ "Host Port", val_port, true };
 		it[k++] = (UiItem){ "Back", NULL, true };
 		break;
 	case L_HOST:
@@ -218,6 +237,11 @@ static void finish_edit(App *a, bool accept)
 			if (isalnum((unsigned char)*p) || *p == ' ' || *p == '-' || *p == '.') clean[n++] = (char)toupper((unsigned char)*p);
 		clean[n] = 0;
 		if (n) snprintf(a->cfg.player_name, sizeof(a->cfg.player_name), "%s", clean);
+	} else if (edit_target == 4) {
+		/* the port to host on: a number the system lets a program have */
+		const int v = atoi(edit_buf);
+		if (v >= 1024 && v <= 65535) a->cfg.net_port = v;
+		else flash("A port is a number from 1024 to 65535");
 	} else if (edit_target == 3) {
 		/* a colour set's name */
 		ColorSet *mine = colors_edit(ed_ch, ed_set);
@@ -245,9 +269,10 @@ static void host_game(App *a)
 	NpSettings s;
 	s.dsw = (uint16_t)a->cfg.dsw;
 	s.four_players = 0;
-	s.delay = (uint8_t)a->cfg.net_delay;
+	s.delay = (uint8_t)(a->cfg.net_delay ? a->cfg.net_delay : 2);
 	np_init(a->np, &a->np->game, a->roms.info.id, a->cfg.player_name);
 	np_set_rom_names(a->np, a->roms.info.title, a->roms.info.words);
+	a->np->auto_delay = a->cfg.net_delay == 0;
 	if (np_host(a->np, (uint16_t)a->cfg.net_port, 2, &s)) { lpage = L_HOST; lsel = 0; }
 	else flash(a->np->status);
 }
@@ -358,8 +383,17 @@ static void activate(App *a, int dir)
 		case 0: if (!dir) start_edit(0, a->cfg.player_name); break;
 		case 1: if (!dir) host_game(a); break;
 		case 2: if (!dir) start_edit(1, a->cfg.last_code); break;
-		case 3: a->cfg.net_delay += dir ? dir : 1; if (a->cfg.net_delay > 4) a->cfg.net_delay = 1; if (a->cfg.net_delay < 1) a->cfg.net_delay = 4; break;
-		case 4: if (!dir) { lpage = L_MAIN; lsel = 1; } break;
+		case 3: a->cfg.net_delay += dir ? dir : 1; if (a->cfg.net_delay > 4) a->cfg.net_delay = 0; if (a->cfg.net_delay < 0) a->cfg.net_delay = 4; break;
+		case 4:
+			if (!dir) { char now[16]; snprintf(now, sizeof(now), "%d", a->cfg.net_port); start_edit(4, now); break; }   /* (any port, typed) */
+			{
+				/* the next or the one before in the list (from one of your own: the list's first) */
+				int at = -1;
+				for (int i = 0; i < HOST_PORTS; i++) if (host_ports[i].port == a->cfg.net_port) at = i;
+				a->cfg.net_port = host_ports[at < 0 ? 0 : (at + dir + HOST_PORTS) % HOST_PORTS].port;
+			}
+			break;
+		case 5: if (!dir) { lpage = L_MAIN; lsel = 1; } break;
 		}
 		break;
 	case L_HOST:
@@ -378,7 +412,8 @@ static void activate(App *a, int dir)
 		case 4:
 			if (dir) break;
 			n->set.dsw = (uint16_t)a->cfg.dsw;
-			n->set.delay = (uint8_t)a->cfg.net_delay;
+			n->auto_delay = a->cfg.net_delay == 0;
+			if (a->cfg.net_delay) n->set.delay = (uint8_t)a->cfg.net_delay;
 			if (!np_start(n)) flash("Waiting for at least one more player");
 			break;
 		case 5: if (!dir) start_edit(2, ""); break;
@@ -459,7 +494,7 @@ bool launcher_event(App *a, const SDL_Event *e)
 	if (editing) {
 		if (e->type == SDL_TEXTINPUT) {
 			size_t l = strlen(edit_buf);
-			int max = edit_target == 0 ? 15 : edit_target == 3 ? 12 : 31;   /* names 15, a colour set's 12, codes 31 */
+			int max = edit_target == 0 ? 15 : edit_target == 3 ? 12 : edit_target == 4 ? 5 : 31;   /* names 15, a colour set's 12, a port 5, codes 31 */
 			for (const char *p = e->text.text; *p && (int)l < max; p++) edit_buf[l++] = (char)toupper((unsigned char)*p);
 			edit_buf[l] = 0;
 			return true;
@@ -840,7 +875,20 @@ static void draw_page(App *a, UiCanvas *c, double t)
 		y = body(c, INFO_X, y, INFO_W - 20, "Everyone needs the same ROM set. Compare these words:", UI_CREAM);
 		ui_text_ex(c, FONT_ARCADE, 38, INFO_X, y + 2, a->roms.info.words, UI_RGBA(190, 255, 190, 255), UI_RGBA(90, 210, 100, 255),
 			UI_RGBA(6, 30, 10, 255), 3, 0);
-		if (art) {
+		if (lsel == 3) {
+			y = heading(c, INFO_X, y + 56, "Input delay");
+			body(c, INFO_X, y, INFO_W - 20, "How many frames your controls wait so that everyone's arrive in time. Auto picks it from the ping "
+				"when the game starts: the lowest that keeps the picture steady.", UI_CREAM);
+		} else if (lsel == 4) {
+			const char *what = "your own";
+			for (int i = 0; i < HOST_PORTS; i++) if (host_ports[i].port == a->cfg.net_port) what = host_ports[i].what;
+			snprintf(s, sizeof(s), "Host port %d: %s", a->cfg.net_port, what);
+			y = heading(c, INFO_X, y + 56, s);
+			body(c, INFO_X, y, INFO_W - 20, "Your router is asked to open the port by itself, so most of the time there is nothing to do. "
+				"If it will not, try one it may already let through (left and right), or type your own (Enter). "
+				"If Windows asks about the firewall the first time you host, choose Allow.", UI_CREAM);
+		}
+		if (art && lsel != 3 && lsel != 4) {
 			/* the Lost Boys, as the character select shows them */
 			int px = COL_X + 10;
 			for (int i = 0; i < ART_PORTRAITS; i++) {
@@ -850,7 +898,7 @@ static void draw_page(App *a, UiCanvas *c, double t)
 				px += p->w * 2 + 14;
 			}
 		}
-		if (editing && edit_target == 0) prompts = "A:Enter:Keep|B:Esc:Cancel";
+		if (editing && (edit_target == 0 || edit_target == 4)) prompts = "A:Enter:Keep|B:Esc:Cancel";
 		else prompts = P_SET;
 		break;
 	case L_HOST:
@@ -865,7 +913,16 @@ static void draw_page(App *a, UiCanvas *c, double t)
 		y = heading(c, INFO_X, 218, "Your game code");
 		code_box(c, INFO_X, y, INFO_W - 20, n->code);
 		y += 100;
-		y = body(c, INFO_X, y, INFO_W - 20, n->status, n->upnp_ok ? UI_GREEN : UI_RGBA(255, 220, 120, 255));
+		y = body(c, INFO_X, y, INFO_W - 20, n->status, n->upnp_ok || n->pmp_ok ? UI_GREEN : UI_RGBA(255, 220, 120, 255));
+		if (n->nat_detail[0]) { ui_text(c, FONT_TEXT, 22, INFO_X, y, n->nat_detail, UI_DIM); y += 30; }
+		{
+			char d[32];
+			if (a->cfg.net_delay) snprintf(s, sizeof(s), "Input delay: %s", delay_text(a, d, sizeof(d)));
+			else if (np_player_count(n) > 1) snprintf(s, sizeof(s), "Input delay: Auto (%d frames at %d ms)", np_delay_for(np_ping(n), np_player_count(n)), np_ping(n));
+			else snprintf(s, sizeof(s), "Input delay: Auto (by the ping, when the game starts)");
+			ui_text(c, FONT_TEXT, 24, INFO_X, y + 2, s, UI_DIM);
+			y += 34;
+		}
 		players_list(a, c, INFO_X, y + 4);
 		prompts = "+:Arrows:Move|A:Enter:Select|Y:C:Copy Code|B:Esc:Close";
 		break;

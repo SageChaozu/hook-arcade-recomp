@@ -268,12 +268,22 @@ rollback netcode, **no server and no accounts**:
 
 1. One player chooses PLAY ONLINE → HOST A GAME and gets a **game code** like
    `K7QX2-M4RT9-VW3PZ` (C copies it). The code holds the host's public address
-   and port, found with STUN; the router is asked to open the port with UPnP,
-   and the lobby says plainly whether that worked and, if not, which UDP port
-   to forward to which PC.
+   and port, found with STUN. The router is asked to open a port by itself:
+   by UPnP (searched for on the adapter the internet is reached by, for every
+   kind of gateway device, every answer tried; if it will not give the game's
+   port it is asked for a few others) and, failing that, by NAT-PMP. The lobby
+   says plainly what came of it, and what was tried. It also tells apart the
+   two cases no code can get round: a provider that shares one address among
+   many customers, and a router that gives every connection a different port
+   (a strict NAT); then a friend should host.
 2. Friends choose JOIN WITH A GAME CODE and paste it (Ctrl+V). The same code
    also finds the host on the same LAN (by broadcast). An address
    (`192.168.1.5`) works too.
+   **HOST PORT** on the Play Online page chooses the port to host on: left and
+   right go through ones a router may already let through (Xbox Live 3074,
+   Steam 27015, Terraria and Unreal 7777, Minecraft 25565, PlayStation 3478,
+   EA 3659, Battle.net 6112, and a high one), Enter types any other. If Windows
+   asks about the firewall the first time you host, choose Allow.
 3. **If a friend can't connect** (the router didn't open the port), the joiner's
    screen shows a **join-back code** after a few seconds. The host picks ADD A
    FRIEND'S JOIN-BACK CODE and types it: both sides then send to each other at
@@ -287,17 +297,27 @@ rollback netcode, **no server and no accounts**:
    all boards start the same.
 
 How it plays: every peer runs the same deterministic board. Inputs are sent
-with a small delay (INPUT DELAY, 2 frames by default); when a remote input
-arrives late, the game rolls back to that frame (a save state per frame) and
-runs forward with the real input. The host relays inputs, so joiners only talk
-to the host. Every 120 frames the peers compare a checksum of a confirmed state
+with a small delay (INPUT DELAY: 1 to 4 frames, or **Auto**, which picks it from
+the worst ping in the lobby when the game starts: about the time the others'
+controls take to arrive, one more with three or four players); when a remote
+input arrives late, the game rolls back to that frame (a save state per frame)
+and runs forward with the real input. The frames run again are not drawn
+(drawing is two thirds of a frame's work, and nobody sees them), so a
+correction costs about a third of what it did. The host relays inputs, so
+joiners only talk to the host. Every 120 frames the peers compare a checksum of a confirmed state
 and report a desync rather than play on apart. Save states, rewind, pause and
 fast forward are off during online games; the menu doesn't pause.
 
 Tested with `net_test` (several complete boards in one process over real
-sockets): 2, 3 and 4 players, up to 150 ms latency and 10% packet loss, all
-checksums agree; and the hole-punch path. Settings: `[online]` in `hook.ini`
-(`name`, `net_port` — 7845 by default, `net_delay`).
+sockets, at real speed): 2 and 4 players, up to 250 ms latency and 10% packet
+loss, by the arcade rules and by Plus's (new moves on, with and without turbo:
+the `netplay_plus` test); all checksums agree; and the hole-punch path. It
+prints how long each peer's tick took: with two players the worst was under
+11 ms of the frame's 16.7, with no stalls. Four players on a bad line (150 ms,
+8% loss) did stall now and then (about 40 frames in 3000): raise the input
+delay there. Not yet tried between two machines over the internet. Settings:
+`[online]` in `hook.ini` (`name`, `net_port` — 7845 by default, `net_delay` —
+0 is Auto).
 
 Privacy: hosting asks a public STUN server (Google's or Cloudflare's) for your
 public address, and the game code contains that address; share codes only with

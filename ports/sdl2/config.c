@@ -21,7 +21,7 @@ void settings_defaults(Settings *s)
 	s->recompiled = 1;
 	snprintf(s->player_name, sizeof(s->player_name), "PLAYER");
 	s->net_port = NP_DEFAULT_PORT;
-	s->net_delay = 2;
+	s->net_delay = 0;   /* (chosen by the ping when the match starts) */
 	plus_defaults(&s->plus);
 	s->train_health = s->train_lives = s->train_time = 1;
 	SDL_Scancode p1[BTN_COUNT] = { SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT,
@@ -78,7 +78,7 @@ void settings_load(Settings *s, const char *path)
 		else if (!strcmp(k, "rom")) snprintf(s->rom_path, sizeof(s->rom_path), "%s", v);
 		else if (!strcmp(k, "name")) snprintf(s->player_name, sizeof(s->player_name), "%.15s", v);
 		else if (!strcmp(k, "net_port")) s->net_port = iv > 0 && iv < 65536 ? iv : NP_DEFAULT_PORT;
-		else if (!strcmp(k, "net_delay")) s->net_delay = iv < 1 ? 1 : (iv > 4 ? 4 : iv);
+		else if (!strcmp(k, "net_delay")) s->net_delay = iv < 0 ? 0 : (iv > 4 ? 4 : iv);
 		else if (!strcmp(k, "last_code")) snprintf(s->last_code, sizeof(s->last_code), "%.31s", v);
 		else if (!strcmp(k, "play_plus")) s->play_plus = iv ? 1 : 0;
 		else if (!strcmp(k, "show")) s->show = iv & 15;

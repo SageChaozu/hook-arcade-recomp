@@ -274,6 +274,7 @@ void m92_render_lines(M92 *m, int y0, int y1)
 		if (y1 > m->last_rendered_line) m->last_rendered_line = y1;
 		return;
 	}
+	if (m->no_draw) { m->last_rendered_line = y1; return; }
 	for (int y = y0; y < y1; y++) {
 		memset(&m->frame_index[(y - M92_VIS_Y0) * M92_SCREEN_W], 0, M92_SCREEN_W * sizeof(uint16_t));
 		memset(&m->pri_bitmap[(y - M92_VIS_Y0) * M92_SCREEN_W], 0, M92_SCREEN_W);
@@ -292,8 +293,9 @@ void m92_render_lines(M92 *m, int y0, int y1)
 void m92_finish_frame(M92 *m)
 {
 	m92_render_lines(m, m->last_rendered_line, M92_VIS_Y1);
-	for (int i = 0; i < M92_SCREEN_W * M92_SCREEN_H; i++)
-		m->frame_rgb[i] = m->pen_rgb[m->frame_index[i] & 0x1fff];
+	if (!m->no_draw)
+		for (int i = 0; i < M92_SCREEN_W * M92_SCREEN_H; i++)
+			m->frame_rgb[i] = m->pen_rgb[m->frame_index[i] & 0x1fff];
 	m->frame_ready = true;
 	m->last_rendered_line = 0;
 }

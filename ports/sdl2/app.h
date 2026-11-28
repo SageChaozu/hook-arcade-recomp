@@ -41,7 +41,7 @@ typedef struct Settings {
 	char rom_path[1024];
 	char player_name[16];   /* shown to the others online */
 	int net_port;           /* the UDP port to host on */
-	int net_delay;          /* frames of input delay online (1-4) */
+	int net_delay;          /* frames of input delay online (1-4), or 0: chosen by the ping when the match starts */
 	char last_code[32];     /* the last game code joined */
 	PlusRules plus;         /* the Plus rules as last set */
 	int play_plus;          /* the rules last played with: 0 arcade, 1 Plus */

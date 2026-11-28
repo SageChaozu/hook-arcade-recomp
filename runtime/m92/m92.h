@@ -117,6 +117,8 @@ typedef struct M92 {
 	uint32_t layer_mask;            /* debug: bit 0-2 playfields, bit 3 sprites */
 	bool main_held;                 /* the jukebox: the main CPU stands still, the sound board plays */
 	uint32_t sound_num, sound_den;  /* the sound board's clock against the main board's (m92_set_sound_clock); 0: the same */
+	bool no_draw;                   /* the frame is run but not drawn (one run again after a correction online: nobody sees it,
+	                                 * and drawing is two thirds of a frame's work). The game cannot tell: drawing changes nothing it reads */
 	bool no_tunes;                  /* recordings: the game's commands to play a tune (1-0x1F) never reach the sound board: effects only */
 } M92;
 

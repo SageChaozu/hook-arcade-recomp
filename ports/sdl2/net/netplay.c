@@ -153,6 +153,7 @@ static void end_match(Netplay *n, const char *why)
 	net_close(&n->sock);
 	n->sock.fd = -1;
 	nat_upnp_unmap(&n->upnp);
+	nat_pmp_unmap(&n->pmp);
 	free_match(n);
 	n->phase = NP_ENDED;
 }
@@ -167,18 +168,37 @@ static void *host_setup(void *arg)
 	Netplay *n = (Netplay *)arg;
 	uint32_t local = net_local_ip();
 	n->lan_ip = local;
-	snprintf(n->status, sizeof(n->status), "ASKING THE ROUTER TO OPEN PORT %u", n->sock.port);
-	if (nat_upnp_discover(&n->upnp, 1500) && nat_upnp_map(&n->upnp, n->sock.port, local, "Hook netplay")) {
-		uint32_t ext = 0;
+	snprintf(n->status, sizeof(n->status), "ASKING THE ROUTER TO OPEN A PORT FOR THE GAME");
+	uint32_t router_says = 0;   /* the router's own address on its other side, if it tells */
+	uint16_t opened = 0;
+	/* UPnP first (our port, or another the router will give); then NAT-PMP, for routers that only speak that */
+	const bool heard = nat_upnp_discover(&n->upnp, 2500);
+	if (heard && nat_upnp_map(&n->upnp, n->sock.port, 0, local, "Hook netplay", &opened)) {
 		n->upnp_ok = true;
-		if (nat_upnp_external_ip(&n->upnp, &ext)) { n->public_addr.ip = ext; n->public_addr.port = n->sock.port; }
-	}
+		nat_upnp_external_ip(&n->upnp, &router_says);
+		snprintf(n->nat_detail, sizeof(n->nat_detail), "Opened by UPnP: port %u to this machine's %u", opened, n->sock.port);
+	} else if (nat_pmp_map(&n->pmp, local, n->sock.port, &router_says)) {
+		n->pmp_ok = true;
+		opened = n->pmp.external;
+		snprintf(n->nat_detail, sizeof(n->nat_detail), "Opened by NAT-PMP: port %u to this machine's %u", opened, n->sock.port);
+	} else snprintf(n->nat_detail, sizeof(n->nat_detail), heard ? "The router answered UPnP but would not give a port; no NAT-PMP" :
+		"No router answered UPnP or NAT-PMP (switched off on it, or not passed on by this network)");
 	snprintf(n->status, sizeof(n->status), "FINDING YOUR PUBLIC ADDRESS");
 	NetAddr m;
-	if (nat_stun(&n->sock, &m, 1500)) {
-		n->stun_ok = true;
-		if (!n->upnp_ok || !n->public_addr.ip) n->public_addr = m;
-		else n->public_addr.ip = m.ip;      /* the mapping is for our own port */
+	memset(&m, 0, sizeof(m));
+	if (nat_stun_strict(&n->sock, &m, &n->strict_nat, 2000)) n->stun_ok = true;
+	/* A router whose own address is a private one stands behind another (the provider's, shared among many): the
+	 * port it opened leads nowhere from outside. */
+	if ((n->upnp_ok || n->pmp_ok) && router_says && net_is_private(router_says) && (!n->stun_ok || m.ip != router_says)) {
+		n->shared_address = true;
+		n->upnp_ok = n->pmp_ok = false;
+	}
+	if (n->upnp_ok || n->pmp_ok) {
+		n->public_addr.ip = n->stun_ok ? m.ip : router_says;
+		n->public_addr.port = opened;
+	} else if (n->stun_ok) {
+		if (!n->shared_address && net_is_private(m.ip)) n->shared_address = true;
+		n->public_addr = m;   /* (the way out the router made for our own packets: open to whoever we have sent to) */
 	}
 	if (!n->public_addr.ip) { n->public_addr.ip = local; n->public_addr.port = n->sock.port; }
 	n->setup_done = 1;
@@ -257,7 +277,9 @@ bool np_host(Netplay *n, uint16_t port, int max_players, const NpSettings *s)
 	memset(n->slot_used, 0, sizeof(n->slot_used));
 	n->slot_used[0] = true;
 	snprintf(n->slot_name[0], 16, "%s", n->my_name);
-	n->upnp_ok = n->stun_ok = false;
+	n->upnp_ok = n->stun_ok = n->pmp_ok = n->shared_address = n->strict_nat = false;
+	n->nat_detail[0] = 0;
+	memset(&n->pmp, 0, sizeof(n->pmp));
 	memset(&n->public_addr, 0, sizeof(n->public_addr));
 	n->code[0] = 0;
 	memset(n->punch_until, 0, sizeof(n->punch_until));
@@ -314,6 +336,14 @@ int np_player_count(const Netplay *n)
 	int c = 0;
 	for (int s = 0; s < NP_MAX_PLAYERS; s++) c += n->slot_used[s];
 	return c;
+}
+
+/* The input delay that suits a ping: about the time the others' controls take to arrive, so that most of them
+ * are here before they are needed and little has to be run again. Four players hear each other through the host. */
+int np_delay_for(int ping_ms, int players)
+{
+	int d = (ping_ms / 2 + 8) / 17 + (players > 2 ? 1 : 0);
+	return d < 1 ? 1 : d > 4 ? 4 : d;
 }
 
 bool np_active(const Netplay *n) { return n->phase != NP_OFF && n->phase != NP_ENDED; }
@@ -758,6 +788,8 @@ static void receive(Netplay *n)
 /* ---- the lobby and the start ------------------------------------------------------------------- */
 bool np_start(Netplay *n)
 {
+	/* (the input delay by the worst ping in the lobby, if the host left it to us) */
+	if (n->host && n->auto_delay && n->phase == NP_HOST_LOBBY) n->set.delay = (uint8_t)np_delay_for(np_ping(n), np_player_count(n));
 	if (!n->host || n->phase != NP_HOST_LOBBY || np_player_count(n) < 2) return false;
 	n->set.four_players = n->max_players == 4;
 	for (int s = 0; s < NP_MAX_PLAYERS; s++) n->peers[s].ready = false;
@@ -818,9 +850,10 @@ bool np_tick(Netplay *n, uint8_t local_input)
 		gamecode_encode(&g, n->code);
 		char a[32];
 		net_addr_str(&n->public_addr, a, sizeof(a));
-		if (n->upnp_ok) snprintf(n->status, sizeof(n->status), "PORT %u OPENED ON YOUR ROUTER (%s)", n->sock.port, a);
-		else if (n->stun_ok) snprintf(n->status, sizeof(n->status), "YOUR ROUTER DID NOT OPEN THE PORT: IF FRIENDS CANNOT JOIN, FORWARD UDP %u TO %u.%u.%u.%u",
-			n->sock.port, n->lan_ip >> 24, (n->lan_ip >> 16) & 255, (n->lan_ip >> 8) & 255, n->lan_ip & 255);
+		if (n->upnp_ok || n->pmp_ok) snprintf(n->status, sizeof(n->status), "YOUR ROUTER OPENED PORT %u FOR THE GAME (%s). FRIENDS JUST NEED THE CODE.", n->public_addr.port, a);
+		else if (n->strict_nat) snprintf(n->status, sizeof(n->status), "YOUR ROUTER GIVES EVERY CONNECTION A DIFFERENT PORT (STRICT NAT). LET A FRIEND HOST, OR FORWARD THE PORT ON IT.");
+		else if (n->shared_address) snprintf(n->status, sizeof(n->status), "YOUR PROVIDER SHARES YOUR ADDRESS, SO NO PORT CAN BE OPENED. USE A JOIN-BACK CODE, OR LET A FRIEND HOST.");
+		else if (n->stun_ok) snprintf(n->status, sizeof(n->status), "YOUR ROUTER DID NOT OPEN A PORT BY ITSELF. TRY THE CODE; IF A FRIEND CANNOT GET IN, ADD THEIR JOIN-BACK CODE.");
 		else snprintf(n->status, sizeof(n->status), "NO INTERNET ADDRESS FOUND: LAN ONLY (%s)", a);
 		n->phase = NP_HOST_LOBBY;
 		return false;
