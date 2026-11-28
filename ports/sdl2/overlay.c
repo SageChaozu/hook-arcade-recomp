@@ -105,7 +105,7 @@ static int items_on_page(void)
 	case PAGE_GAME: return 9;
 	case PAGE_CONTROLS: return 5;
 	case PAGE_BIND: return BTN_COUNT + 1;
-	case PAGE_TRAIN: return 5 + (menu_app->sess.training && menu_app->mode == MODE_GAME ? 4 : 0);
+	case PAGE_TRAIN: return 5 + (menu_app->sess.training && menu_app->mode == MODE_GAME ? 5 : 0);
 	}
 	return 1;
 }
@@ -238,6 +238,7 @@ static void menu_act(App *a, int dir)
 		else if (train && sel == 5) s->train_lives = !s->train_lives;
 		else if (train && sel == 6) s->train_time = !s->train_time;
 		else if (train && sel == 7) s->train_calm = !s->train_calm;
+		else if (train && sel == 8) s->train_dummies = !s->train_dummies;
 		else if (!dir) go_main(a);
 		break;
 	}
@@ -401,17 +402,19 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 			ITEM("Infinite Lives", on_off(s->train_lives));
 			ITEM("Stop the Clock", on_off(s->train_time));
 			ITEM("Untouchable", on_off(s->train_calm));
+			ITEM("Training Dummies", on_off(s->train_dummies));
 		}
 		ITEM("Back", NULL);
-		static const char *th[9] = {
+		static const char *th[10] = {
 			"Blue and green: where a player or an enemy can be hit. Red: what is hitting. The flat boxes are their place on the floor. F2 switches them.",
 			"What each enemy has left, as a number over its head.",
 			"Each player's stick and buttons as the game read them, frame by frame.",
 			"The game's own name for what each one is doing (P1_MOV, T1_SIT...).",
 			"Your health is topped up before every frame.", "You never run out of lives.", "The stage's clock does not run down.",
-			"The enemies' hits pass through you: nothing interrupts what you are practising.", "",
+			"The enemies' hits pass through you: nothing interrupts what you are practising.",
+			"The enemies cannot be beaten: practise on the same ones as long as you like (the stage waits).", "",
 		};
-		*help = th[sel < 4 ? sel : train && sel < 8 ? sel : 8];
+		*help = th[sel < 4 ? sel : train && sel < 9 ? sel : 9];
 		if (!train && sel >= 4) *help = a->mode == MODE_GAME ? "Infinite health, lives and time are in Training (from the main menu)." : "These only show: they change nothing in the game, so they work online too.";
 		break;
 	}

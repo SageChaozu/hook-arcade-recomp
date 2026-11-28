@@ -46,6 +46,7 @@ typedef struct GameTraining {
 	bool lives;            /* and their lives */
 	bool time;             /* the stage's clock stands still */
 	bool calm;             /* the enemies' hits never land: nothing interrupts what is being practised */
+	bool dummies;          /* the enemies cannot be beaten: their health is topped up (and so the stage never moves on) */
 } GameTraining;
 void game_training_apply(M92 *m, const GameTraining *t);
 

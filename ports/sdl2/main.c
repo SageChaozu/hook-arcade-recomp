@@ -30,7 +30,7 @@
 #include <sys/stat.h>
 #define make_dir(d) mkdir(d, 0755)
 #endif
-static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int cx, int cy);   /* (below) */
+static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int cx, int cy, bool at_hud);   /* (below) */
 
 static App app;
 static unsigned long loop_count;   /* display frames since the start (debug hooks) */
@@ -150,7 +150,7 @@ void app_game_frame(App *a)
 {
 	plus_frame(a->m, &a->sess.plus);
 	if (a->sess.training) {
-		GameTraining t = { a->cfg.train_health != 0, a->cfg.train_lives != 0, a->cfg.train_time != 0, a->cfg.train_calm != 0 || demo_calm() };
+		GameTraining t = { a->cfg.train_health != 0, a->cfg.train_lives != 0, a->cfg.train_time != 0, a->cfg.train_calm != 0 || demo_calm(), a->cfg.train_dummies != 0 || demo_dummies() };
 		game_training_apply(a->m, &t);
 	}
 	m92_run_frame(a->m);
@@ -268,7 +268,7 @@ static void present(App *a)
 			snprintf(t, sizeof(t), "TEAM RALLY X%d", n);
 			overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, (M92_SCREEN_W - 6 * (int)strlen(t)) / 2, 40, t, 0xffe040);
 		}
-		plus_marks(a, screen_buf, 25, 25, 80, M92_SCREEN_W / 2, 52);
+		plus_marks(a, screen_buf, 25, 25, 80, M92_SCREEN_W / 2, 52, true);
 	}
 	const uint32_t *src = screen_buf;
 	int h = M92_SCREEN_H;
@@ -701,7 +701,7 @@ static void draw_def(M92 *m, uint32_t *fb, unsigned defp, int x, int y, int z, b
  * character's desperation move brings on: each beaver, penguin or cart of the game's is drawn again to the
  * other side of the player and further out, and Rufio's cart trails fire. (All of it is drawn over the
  * finished picture: the game itself knows nothing of it. Its blows are Plus's, in plus.c.) */
-static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int cx, int cy)
+static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int cx, int cy, bool at_hud)
 {
 	if (!a->m || !a->sess.plus.on || !a->sess.plus.moves) return;
 	M92 *m = a->m;
@@ -768,7 +768,21 @@ static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int
 	enum { BAR_LEN = 30 };
 	for (int p = 0; p < GAME_PLAYERS; p++) {
 		if (!(in & (1 << p))) continue;
-		const int v = plus_bar(m, p), x0 = ox + step * p;
+		/* Only where the game is showing that player's own health bar (not on the map between stages, nor
+		 * while the picture fades): its light edge is looked for where the bar stands, in a game for four
+		 * (each player an 80-dot place) or for two (the second player's at the right). The super bar goes
+		 * under it, wherever it is. */
+		int hud = -1;
+		const int places[2] = { 24 + 80 * p, p == 1 ? 264 : -1 };
+		for (int k = 0; k < 2 && hud < 0; k++) {
+			if (places[k] < 0) continue;
+			bool there = true;
+			for (int x = places[k] + 2; x < places[k] + 12 && there; x++)
+				there = (fb[17 * M92_SCREEN_W + x] & 0xffffff) == 0x9cadff && (fb[23 * M92_SCREEN_W + x] & 0xffffff) == 0x9cadff;
+			if (there) hud = places[k];
+		}
+		if (hud < 0) continue;
+		const int v = plus_bar(m, p), x0 = at_hud ? hud + 1 : ox + step * p;
 		const int fill = v * BAR_LEN / PLUS_BAR_FULL;
 		const bool full = v >= PLUS_BAR_FULL, lit = full && (m->ram[0x14] & 8);
 		for (int y = 0; y < 8; y++)
@@ -1101,8 +1115,8 @@ static int run_headless(App *a, int frames, const char *dump)
 				if (video_follow) overlay_text(shown, M92_SCREEN_W, M92_SCREEN_H, (int)follow_x + (FOLLOW_W - 6 * (int)strlen(t)) / 2, FOLLOW_Y + 6, t, 0xffe040);
 				else overlay_text(shown, M92_SCREEN_W, M92_SCREEN_H, (M92_SCREEN_W - 6 * (int)strlen(t)) / 2, 40, t, 0xffe040);
 			}
-			if (video_follow) plus_marks(a, shown, (int)follow_x + 6, FOLLOW_Y + 150, 70, (int)follow_x + FOLLOW_W / 2, FOLLOW_Y + 18);
-			else plus_marks(a, shown, 25, 25, 80, M92_SCREEN_W / 2, 52);
+			if (video_follow) plus_marks(a, shown, (int)follow_x + 6, FOLLOW_Y + 150, 70, (int)follow_x + FOLLOW_W / 2, FOLLOW_Y + 18, false);
+			else plus_marks(a, shown, 25, 25, 80, M92_SCREEN_W / 2, 52, true);
 			for (int q = 0; q < M92_SCREEN_W * M92_SCREEN_H; q++) shown[q] |= 0xff000000u;
 			if (video_follow) {
 				const int fx = (int)(follow_x + 0.5f);

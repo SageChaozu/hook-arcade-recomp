@@ -300,7 +300,7 @@ static void find_combo_steps(const uint8_t *p)
 /* Thrown: each kind of enemy that can be picked up has a script for being thrown (it flies, knocks over
  * who it meets, lands). They are found by what they all begin with: two calls that take the throw from
  * the one who threw (whose object the thrown one's +0x6a names). */
-static uint16_t thrown_seg[16], thrown_off[16];
+static uint16_t thrown_seg[16], thrown_off[16], thrown_flight[16], thrown_table[16];
 static int n_thrown;
 static void find_thrown(const uint8_t *rom)
 {
@@ -311,6 +311,13 @@ static void find_thrown(const uint8_t *rom)
 		const uint32_t start = rom[a - 5] == 0xfe && rom[a - 4] == 0x44 && rom[a - 3] == 0 ? a - 5 : a;   /* (with the setting of its table for the air before them) */
 		const uint32_t base = (start - 0x400) & 0xf0000;
 		thrown_seg[n_thrown] = (uint16_t)((base >> 4) | 0x40);
+		/* (the script waits in the thrower's hands, then calls for its speeds and flies: where the flight begins,
+		 * and the table of what can happen in the air that the script sets at its start) */
+		static const uint8_t let_go[5] = { 0xfc, 0xa8, 0xd8, 0x40, 0x00 };
+		thrown_flight[n_thrown] = 0;
+		for (uint32_t b = a + 10; b < a + 0x60; b++)
+			if (!memcmp(&rom[b], let_go, 5)) { thrown_flight[n_thrown] = (uint16_t)(b + 5 - 0x400 - base); break; }
+		thrown_table[n_thrown] = start != a ? rd16(rom, a - 2) : 0;
 		thrown_off[n_thrown++] = (uint16_t)(start - 0x400 - base);
 	}
 }
@@ -382,12 +389,32 @@ void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 		plus_art_build(m, program, rom, used, FREE_TO, heavy_script, flurry_script);
 		(void)find_combo_steps;
 		find_thrown(rom);
+		/* One the game has thrown cannot be hit while it flies: the pictures of its flight say they have no
+		 * hurt box, and the game does not look further. Here they say what a picture of one reeling from a
+		 * hit says (0xfe: to be hit by a blow that has not landed yet), so that who is in the air can be
+		 * fought there: the hits are the game's own, with its spark and its sound. */
+		for (int i = 0; i < n_thrown; i++) {
+			if (!thrown_flight[i]) continue;
+			uint32_t a = (((uint32_t)thrown_seg[i]) << 4) + thrown_flight[i];
+			for (int k = 0; k < 6 && program[a] < 0x60; k++) {   /* its pictures, up to what follows them */
+				unsigned n = program[a + 0xc], q = 0xe;
+				if (!n) q++;
+				else {
+					for (unsigned j = 0; j < n; j++) q += 1 + 2u * program[a + q];
+					for (unsigned j = 0; j < n; j++) q += 1 + program[a + q];
+				}
+				if (q > 200) break;
+				if (program[a + 9] == 0xff && (program[a + 7] & 0x20)) program[a + 9] = 0xfe;
+				a += q;
+			}
+		}
 		if (getenv("HOOK_PLUS_DEBUG"))
 			for (int ch = 0; ch < 5; ch++)
 				fprintf(stderr, "plus: character %d: heavy %04x, flurry %04x, combo table %04x:%04x\n", ch, heavy_script[ch], flurry_script[ch],
 					rd16(program, COMBO_TABLES + 4u * (unsigned)ch + 2), rd16(program, COMBO_TABLES + 4u * (unsigned)ch));
 	}
 	m92_set_program(m, program);
+	if (r->moves) m92_set_program_extra(m, program + ((uint32_t)PLUS_ART_SEG << 4));   /* (the new scripts: see plus_art.h) */
 }
 
 /* ---- between frames ------------------------------------------------------------------------------ */
@@ -412,7 +439,16 @@ void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 #define MOD_CHAIN 76            /* [76..79] hits of the game's combo landed in the chain so far ([80..83]: one had landed the frame before; [84..87]: frames standing) */
 #define MOD_LANDED 80
 #define MOD_IDLE 84
-#define MOD_FLY 0x60            /* [0x60..0x7f] enemies launched, to be carried across the screen: slot + 1, frames left, 1 if to the left, spare */
+#define MOD_ROUTE 0x58          /* [0x58..0x5b] the route the remembered press asked for (3: the one being fought) */
+#define MOD_USED 0x5c           /* [0x5c..0x5f] a bit for each route the chain has been through */
+#define MOD_FLY 0x60            /* [0x60..0x7f] enemies in the air by our doing: slot + 1; frames left; bit 0 to the left, bits 1-2 how
+                                 * (0 thrown across the screen, 1 up: held in the air by our own rise and fall, 2 down: on the floor and
+                                 * still to be hit, 3 spent: falling, and not to be hit until it stands), bits 4-5 whose; its height in half dots (up) */
+#define MOD_LINK 0x88           /* [0x88..0x8b] frames after one of our hits is over in which the next can still follow it; [0x9c..0x9f]: which it was, + 1 */
+#define MOD_LINKMOVE 0x9c
+#define LINK_FRAMES 9
+#define MOD_JVZ 0x80            /* [0x80..0x87] ... its speed upward, half dots a frame */
+#define MOD_JVX 0x94            /* [0x94..0x9b] ... and along, quarter dots a frame, the way the player faced */
 #define MOD_CBUF 0x8c           /* [0x8c..0x8f] frames a press of attack with forward held at the combo's last hit is still remembered */
 #define MOD_HURT 0xa0            /* [0xa0..0xff] each enemy's own hurt box, as last seen when it could be hit (+1; by slot, 96 of them) */
 #define MOD_ABUF 0x90           /* [0x90..0x93] frames a press of attack during our hits is still remembered */
@@ -424,9 +460,18 @@ void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 #define HOLD_FRAMES 14          /* special held this long into the desperation move, with the bar full: the super */
 #define MOVE_COST 9             /* what the desperation move takes when it hits, and so the roll */
 #define MOVE_FLOOR 3            /* ... but never to below this; at this or under, neither can be begun */
-static const uint8_t seen_after[NEWMOVE_COUNT] = { 7, 10, 9, 255, 255 };   /* frames before one of our hits can be cut short: it has been shown */
+#define JUG_UP 1
+#define JUG_DOWN 2
+#define JUG_SPENT 3             /* let go of for good: it falls, and cannot be hit until it is on its feet again */
+#define JUG_MOST 10             /* the hits one can be kept up by before it is let go of */
+#define MOD_JCOUNT 0x28         /* [0x28..0x2f] ... and how many it has had */
+#define JUG_FRAMES 150          /* the longest one is kept in the air */
+#define JUG_FLOOR_FRAMES 44     /* how long one on the floor can still be hit */
+#define JUG_REACH 32            /* in the air, it is kept this far ahead of who is fighting it there */
 #define SUPER_BLAST_AT 26        /* frames into the super desperation at which everyone on the screen is thrown */
 #define SUPER_BLAST_DAMAGE 14
+#define DRAW_TO 30              /* one of our hits draws the player on to this far from who is ahead */
+#define DRAW_STEP 4             /* ... by at most this many dots a frame, for its first frames */
 #define LOW_HEALTH 14           /* at or under this (of 50) the bar builds twice as fast */
 #define RALLY_ON 0              /* the team move is switched off for now (as it stood it made little sense: each who joined only did a desperation move) */
 #define RALLY_WINDOW 12
@@ -466,8 +511,9 @@ static void start_script(M92 *m, uint32_t obj, uint16_t script)
 	m->ram[obj + 0x79] &= (uint8_t)~1;
 	memset(&m->ram[obj + 0x3a], 0, 6);   /* standing still */
 }
-/* an enemy thrown, as if `by` (a player's object) had picked it up and thrown it; false: not one that can be */
-static bool launch(M92 *m, uint32_t obj, uint32_t by)
+/* an enemy thrown, as if `by` (a player's object) had picked it up and thrown it; false: not one that can be.
+ * now: from where it is and at once (the script from where its flight begins), going up at `vz` */
+static bool launch(M92 *m, uint32_t obj, uint32_t by, bool now, int vz)
 {
 	const uint16_t seg = (uint16_t)(m->ram[obj + 0x32] | (m->ram[obj + 0x33] << 8)), off = (uint16_t)(m->ram[obj + 0x30] | (m->ram[obj + 0x31] << 8));
 	int best = -1, nearest = 0x2000;
@@ -476,9 +522,20 @@ static bool launch(M92 *m, uint32_t obj, uint32_t by)
 		if (thrown_seg[i] == seg && d < nearest) { nearest = d; best = i; }   /* (its own kind's: the one among its scripts) */
 	}
 	if (best < 0) return false;
+	if (now && !thrown_flight[best]) now = false;
 	m->ram[obj + 0x6a] = (uint8_t)by;
 	m->ram[obj + 0x6b] = (uint8_t)(by >> 8);
-	start_script(m, obj, thrown_off[best]);
+	start_script(m, obj, now ? thrown_flight[best] : thrown_off[best]);
+	if (now) {
+		if (thrown_table[best]) { m->ram[obj + 0x44] = (uint8_t)thrown_table[best]; m->ram[obj + 0x45] = (uint8_t)(thrown_table[best] >> 8); }
+		m->ram[obj + 0x70] = m->ram[obj + 0x71] = 0;
+		m->ram[obj + 0x4c] = (uint8_t)vz;
+		m->ram[obj + 0x4d] = (uint8_t)(vz >> 8);
+		m->ram[obj + 0x5e] = m->ram[obj + 0x5f] = 0;
+		m->ram[obj + 0x9f] = 0;   /* (the game's note that it has come down on the floor: not of this flight) */
+		/* (it lands going the way it faces: the way the thrower faces, and so away) */
+		m->ram[obj + 0x16] = (uint8_t)((m->ram[obj + 0x16] & ~2) | (m->ram[by + 0x16] & 2));
+	}
 	return true;
 }
 #define MOD_ENEMY 0x100
@@ -487,6 +544,70 @@ static bool launch(M92 *m, uint32_t obj, uint32_t by)
 
 static inline uint16_t r16(const M92 *m, uint32_t a) { return (uint16_t)(m->ram[a & 0xffff] | (m->ram[(a + 1) & 0xffff] << 8)); }
 static inline void w16(M92 *m, uint32_t a, uint16_t v) { m->ram[a & 0xffff] = (uint8_t)v; m->ram[(a + 1) & 0xffff] = (uint8_t)(v >> 8); }
+
+/* those in the air by our doing (see MOD_FLY): the entry of an enemy's slot, or one for it; -1: none */
+static int jug_of(const M92 *m, int s)
+{
+	for (int k = 0; k < FLY_SLOTS; k++) if (m->mod[MOD_FLY + 4 * k] == s + 1) return k;
+	return -1;
+}
+static int jug_for(M92 *m, int s)
+{
+	int k = jug_of(m, s);
+	for (int i = 0; i < FLY_SLOTS && k < 0; i++) if (!m->mod[MOD_FLY + 4 * i]) k = i;
+	return k;
+}
+/* thrown across the screen, the way `left` says */
+static void fly(M92 *m, int s, uint32_t obj, uint32_t by, bool left)
+{
+	const int k = jug_for(m, s);
+	if (k < 0) return;
+	const int h = (int16_t)r16(m, obj + 0x2a) - (int16_t)r16(m, 0x74);
+	if (!launch(m, obj, by, true, 0x480)) return;
+	if (h < 10) w16(m, obj + 0x2a, (uint16_t)((int16_t)r16(m, 0x74) + 10));
+	uint8_t *e = &m->mod[MOD_FLY + 4 * k];
+	e[0] = (uint8_t)(s + 1);
+	e[1] = FLY_FRAMES;
+	e[2] = left ? 1 : 0;
+	e[3] = 0;
+}
+/* let go of for good: thrown down (or, from the floor, a little up) and along; it lands as the game lands one
+ * thrown, and until it is on its feet it is not to be hit */
+static void spike(M92 *m, int s, uint32_t obj, int p, bool left)
+{
+	const int k = jug_for(m, s);
+	const int h = (int16_t)r16(m, obj + 0x2a) - (int16_t)r16(m, 0x74);
+	if (!launch(m, obj, 0x8500u + 0x100u * (unsigned)p, true, h > 12 ? -0x900 : 0x280)) return;
+	w16(m, obj + 0x5e, (uint16_t)(left ? -0x180 : 0x180));
+	if (k < 0) return;
+	uint8_t *e = &m->mod[MOD_FLY + 4 * k];
+	e[0] = (uint8_t)(s + 1);
+	e[1] = 240;
+	e[2] = (uint8_t)((left ? 1 : 0) | (JUG_SPENT << 1) | (p << 4));
+	e[3] = 0;
+}
+/* put up in the air (or kept there), to rise and fall by our own count: `vz` half dots a frame up, `vx`
+ * quarter dots a frame along. counted: one of the hits it can be kept up by (after the last of them it is
+ * let go of instead) */
+static void pop(M92 *m, int s, uint32_t obj, int p, bool left, int vz, int vx, bool counted)
+{
+	const int had = jug_of(m, s), k = jug_for(m, s);
+	if (k < 0) return;
+	if (had < 0) m->mod[MOD_JCOUNT + k] = 0;
+	if (counted && m->mod[MOD_JCOUNT + k] >= JUG_MOST) { spike(m, s, obj, p, left); return; }
+	int h = 2 * ((int16_t)r16(m, obj + 0x2a) - (int16_t)r16(m, 0x74));
+	if (!launch(m, obj, 0x8500u + 0x100u * (unsigned)p, true, 0x66)) return;
+	if (h < 2) h = 2;
+	if (h > 240) h = 240;
+	uint8_t *e = &m->mod[MOD_FLY + 4 * k];
+	e[0] = (uint8_t)(s + 1);
+	e[1] = JUG_FRAMES;
+	e[2] = (uint8_t)((left ? 1 : 0) | (JUG_UP << 1) | (p << 4));
+	e[3] = (uint8_t)h;
+	m->mod[MOD_JVZ + k] = (uint8_t)(int8_t)vz;
+	m->mod[MOD_JVX + k] = (uint8_t)(int8_t)vx;
+	if (counted) m->mod[MOD_JCOUNT + k]++;
+}
 
 void plus_frame(M92 *m, const PlusRules *r)
 {
@@ -514,10 +635,17 @@ void plus_frame(M92 *m, const PlusRules *r)
 	/* The moves, in the manner of Streets of Rage 2: attack, jump, and special (which is the game's attack
 	 * and jump together, and the port's third button). The game's combo is untouched. What Plus adds:
 	 *
-	 *   the longer combo   forward held as attack is pressed at the combo's last hit before its ending: in
-	 *                      place of the game's ending, S1 (a hop and a kick); attack again as that lands, S2
-	 *                      (down on them from above); and again, S3, the launcher: who it hits is thrown
-	 *                      across the screen, knocking over who is in the way
+	 *   three routes       out of the combo, of three hits each, by how the stick is held as attack is pressed at
+	 *                      the combo's last hit before its ending and at each hit after:
+	 *                        forward, the rush: S1 (a hop and a kick), S2 (down on them from above), S3, the
+	 *                          launcher: who it hits is thrown across the screen, knocking over who is in the way
+	 *                        up, the air: U1 (a rising blow: who it hits goes up, and the player with them), U2
+	 *                          (blows in the air), U3 (down into the floor)
+	 *                        down, the ground: D1 (a sweep: off their feet), D2 (a blow on them where they
+	 *                          lie), D3 (a lift: up off the floor again)
+	 *                      A press with the stick another way begins a route the chain has not been through
+	 *                      yet; once in the air it is the air route to its end. Who is put in the air or on
+	 *                      the floor by these can be fought there (see MOD_FLY), ten hits at the most.
 	 *   special            the game's desperation move, as ever: it takes health when it hits, and cannot
 	 *                      be begun without health to spare
 	 *   forward + special  the roll (the move a player comes back into the game with): the same price,
@@ -528,7 +656,9 @@ void plus_frame(M92 *m, const PlusRules *r)
 	 *
 	 * Presses are remembered for a moment (made a little before a hit lands, they still count), and the
 	 * buttons are read as the board is given them this frame (the game reads them a frame later). */
-	unsigned launching = 0, swinging = 0, gaining = 0, blasting = 0, striking = 0, late = 0;
+	unsigned swinging = 0, gaining = 0, blasting = 0, striking = 0, late = 0;
+	int doing[GAME_PLAYERS], done[GAME_PLAYERS];   /* each player's move of ours now; and the one whose blow has landed */
+	for (int p = 0; p < GAME_PLAYERS; p++) doing[p] = done[p] = -1;
 	if (r->moves) {
 		const int floor = (int16_t)r16(m, 0x74);
 		for (int p = 0; p < GAME_PLAYERS; p++) {
@@ -540,8 +670,12 @@ void plus_frame(M92 *m, const PlusRules *r)
 			m->mod[MOD_BOTH + p] = (uint8_t)(a_held && j_held ? (m->mod[MOD_BOTH + p] < 255 ? m->mod[MOD_BOTH + p] + 1 : 255) : 0);
 			if (m->mod[MOD_WAIT + p]) m->mod[MOD_WAIT + p]--;
 			if (m->mod[MOD_PRESS + p]) m->mod[MOD_PRESS + p]--;
-			if (!(in & (1 << p))) { m->mod[MOD_BUF + p] = m->mod[MOD_CBUF + p] = m->mod[MOD_ABUF + p] = m->mod[MOD_SUPER + p] = 0; continue; }
 			const uint32_t obj = 0x8500u + 0x100u * (unsigned)p;
+			/* (the game has given the player a script of its own while one of ours ran: it names scripts by their
+			 * offset alone, and what it reads at that offset in our copy of the segment is its own script; the
+			 * object is given the game's segment again) */
+			if (r16(m, obj + 0x32) == PLUS_ART_SEG && r16(m, obj + 0x30) < PLUS_ART_FROM) w16(m, obj + 0x32, 0x3040);
+			if (!(in & (1 << p))) { m->mod[MOD_BUF + p] = m->mod[MOD_CBUF + p] = m->mod[MOD_ABUF + p] = m->mod[MOD_SUPER + p] = 0; continue; }
 			const int state = m->ram[obj + 0x4e];
 			m->mod[MOD_AGE + p] = (uint8_t)(state <= 1 ? 0 : (m->mod[MOD_AGE + p] < 255 ? m->mod[MOD_AGE + p] + 1 : 255));
 			const bool fresh = state <= 1 || m->mod[MOD_AGE + p] <= 4;   /* standing, or only just not (the first of two buttons began something) */
@@ -561,14 +695,24 @@ void plus_frame(M92 *m, const PlusRules *r)
 				if (state == 0xb4 && m->ram[obj + 0x1d]) m->ram[obj + 0x1d] = PLUS_ART_SUPER_ATTACK;
 				if (m->mod[MOD_SUPER + p] == PLUS_SUPER_FRAMES - SUPER_BLAST_AT) blasting |= 1u << p;
 			}
+			const bool in_ours = r16(m, obj + 0x32) == PLUS_ART_SEG;
 			const bool can = ch <= 4 && health > 0 && (int16_t)r16(m, obj + 0x2a) == floor &&
-				r16(m, obj + 0x32) == 0x3040 && !r16(m, obj + 0x40) && !m->ram[obj + 0x6d];   /* (not held, thrown or being hit) */
-			const int mine = can ? plus_art_which(ch, r16(m, obj + 0x30)) : -1;
+				(in_ours || r16(m, obj + 0x32) == 0x3040) && !r16(m, obj + 0x40) && !m->ram[obj + 0x6d];   /* (not held, thrown or being hit) */
+			const int mine = can && in_ours ? plus_art_which(ch, r16(m, obj + 0x30)) : -1;
+			const PlusMoveTime *when = plus_art_time(ch, mine);
+			const bool up = (pad & 8) != 0, down = (pad & 4) != 0;
 			m->mod[MOD_MINE + p] = (uint8_t)(mine < 0 ? 0 : (m->mod[MOD_MINE + p] < 255 ? m->mod[MOD_MINE + p] + 1 : 255));
 			const bool landed = m->ram[obj + 0x59] != 0;
 			const bool weak = mine < 0 && state >= 0xa0 && state <= 0xaf;   /* a hit of the game's combo */
-			const bool ours = mine >= NEWMOVE_S1 && mine <= NEWMOVE_S3;
-			const bool seen = ours && m->mod[MOD_MINE + p] >= seen_after[mine];
+			const bool ours = mine >= 0 && mine < NEWMOVE_HITS;
+			const bool seen = ours && m->mod[MOD_MINE + p] >= when->seen;
+			doing[p] = mine;
+			if (landed && mine >= 0) done[p] = mine;
+			/* a hit of ours on the floor that has landed can be followed for a moment after it is over, too
+			 * (from the air there is no following: the player has come down) */
+			if (ours && landed && mine / 3 != ROUTE_AIR) { m->mod[MOD_LINK + p] = LINK_FRAMES; m->mod[MOD_LINKMOVE + p] = (uint8_t)(mine + 1); }
+			else if (m->mod[MOD_LINK + p] && (ours || state > 1 || --m->mod[MOD_LINK + p] == 0)) m->mod[MOD_LINK + p] = 0;
+			const int last = ours ? mine : m->mod[MOD_LINK + p] && can ? m->mod[MOD_LINKMOVE + p] - 1 : -1;
 			const bool hit_of_ours = landed && (weak || seen);
 			/* the roll takes its health as the desperation move does: when it hits, and never the last of it */
 			if (mine == NEWMOVE_ROLL && landed && !m->mod[MOD_PAID + p]) {
@@ -582,24 +726,23 @@ void plus_frame(M92 *m, const PlusRules *r)
 			if (weak && landed && !m->mod[MOD_LANDED + p] && m->mod[MOD_CHAIN + p] < 9) m->mod[MOD_CHAIN + p]++;
 			m->mod[MOD_LANDED + p] = weak && landed;
 			const int need = ch <= 4 ? combo_last[ch] + 1 : 99;   /* the hit before the game's ending */
-			if (landed && (mine == NEWMOVE_S3 || mine == NEWMOVE_ROLL)) launching |= 1u << p;
 			if (mine == NEWMOVE_S3 && m->mod[MOD_MINE + p] >= 7 && m->mod[MOD_MINE + p] <= 14) swinging |= 1u << p;   /* the launcher's blow is out */
-			{
-				/* one of our blows is out (the frames its box is there): those in its way who are reeling can be hit by it */
-				static const uint8_t from[NEWMOVE_COUNT] = { 1, 6, 5, 0, 255 }, to[NEWMOVE_COUNT] = { 8, 14, 14, 255, 0 };
-				if (mine >= 0 && m->mod[MOD_MINE + p] >= from[mine] && m->mod[MOD_MINE + p] <= to[mine]) striking |= 1u << p;
-				/* (its last frame, and it has not landed: see below) */
-				if ((mine == NEWMOVE_S1 || mine == NEWMOVE_S2) && m->mod[MOD_MINE + p] == to[mine] && !landed) late |= 1u << p;
-			}
+			/* one of our blows is out (the frames its box is there): those in its way who are reeling, in the air or
+			 * on the floor by our doing can be hit by it */
+			if (mine >= 0 && m->mod[MOD_MINE + p] >= when->from && m->mod[MOD_MINE + p] <= when->to) striking |= 1u << p;
+			/* (its last frame, and it has not landed: see below) */
+			if (ours && mine != NEWMOVE_S3 && m->mod[MOD_MINE + p] == when->to && !landed) late |= 1u << p;
 			if (landed && state >= 0xa0 && mine != NEWMOVE_ROLL && !m->mod[MOD_SUPER + p]) gaining |= 1u << p;
 			const bool both = a_held && j_held && (a_pressed || j_pressed);
 			if (both && (pad & 3)) {
 				m->mod[MOD_BUF + p] = BUFFER_FRAMES;
 				m->mod[MOD_BUFMOVE + p] = pad & 1 ? 0x10 : 0;
 			} else if (a_pressed && !j_held) {
-				/* (forward and attack counts at the combo's last hit only: as it is out, or once it has landed) */
-				if (forward && weak && m->mod[MOD_CHAIN + p] + (landed ? 0 : 1) >= need) m->mod[MOD_CBUF + p] = BUFFER_FRAMES;
-				if (ours) m->mod[MOD_ABUF + p] = BUFFER_FRAMES;
+				/* the way the stick is held says which route: up the aerial, down the grounded, forward the rush */
+				const int route = up ? ROUTE_AIR : down ? ROUTE_GROUND : forward ? ROUTE_RUSH : 3;
+				/* (at the combo's last hit only: as it is out, or once it has landed) */
+				if (route != 3 && weak && m->mod[MOD_CHAIN + p] + (landed ? 0 : 1) >= need) { m->mod[MOD_CBUF + p] = BUFFER_FRAMES; m->mod[MOD_ROUTE + p] = (uint8_t)route; }
+				if (last >= 0) { m->mod[MOD_ABUF + p] = BUFFER_FRAMES; m->mod[MOD_ROUTE + p] = (uint8_t)route; }
 			}
 			if (both && fresh && !(pad & 3)) m->mod[MOD_PRESS + p] = RALLY_WINDOW;
 			int move = -1;
@@ -613,11 +756,62 @@ void plus_frame(M92 *m, const PlusRules *r)
 			}
 			if (move < 0 && m->mod[MOD_CBUF + p]) {
 				m->mod[MOD_CBUF + p]--;
-				if (can && weak && landed && m->mod[MOD_CHAIN + p] >= need) { move = NEWMOVE_S1; m->mod[MOD_CBUF + p] = 0; }
+				if (can && weak && landed && m->mod[MOD_CHAIN + p] >= need && m->mod[MOD_ROUTE + p] < 3 && plus_art_script(ch, 3 * m->mod[MOD_ROUTE + p])) {
+					move = 3 * m->mod[MOD_ROUTE + p];
+					m->mod[MOD_USED + p] = (uint8_t)(1u << m->mod[MOD_ROUTE + p]);
+					m->mod[MOD_CBUF + p] = 0;
+				}
 			}
 			if (move < 0 && m->mod[MOD_ABUF + p]) {
 				m->mod[MOD_ABUF + p]--;
-				if (can && ours && seen && landed && mine < NEWMOVE_S3) { move = mine + 1; m->mod[MOD_ABUF + p] = 0; }
+				if (can && (ours ? seen && landed && m->mod[MOD_MINE + p] <= when->until : last >= 0)) {
+					/* The next hit: the route's next step; or, with the stick another way, the first step of a route
+					 * the chain has not been through yet. (Once in the air it is the aerial route to its end.) */
+					const int now_on = last / 3, step = last % 3;
+					int want = m->mod[MOD_ROUTE + p] < 3 ? m->mod[MOD_ROUTE + p] : now_on, next = -1;
+					if (now_on == ROUTE_AIR) want = ROUTE_AIR;
+					if (want != now_on && !(m->mod[MOD_USED + p] & (1u << want))) next = 3 * want;
+					else if (step < 2) next = last + 1;
+					if (next >= 0 && plus_art_script(ch, next)) {
+						move = next;
+						m->mod[MOD_LINK + p] = 0;
+						m->mod[MOD_USED + p] |= (uint8_t)(1u << (next / 3));
+						m->mod[MOD_ABUF + p] = 0;
+					}
+				}
+			}
+			/* The roll asked for but not yet to be had (the hit it is to follow has not landed): the game is not
+			 * shown the jump button meanwhile, or it would begin the desperation move on attack and jump. */
+			if (move < 0 && m->mod[MOD_BUF + p] && j_held) {
+				if (p < 2) m->in.p1_p2 |= (uint16_t)(0x40 << (8 * p));
+				else m->in.p3_p4 |= (uint16_t)(0x40 << (8 * (p - 2)));
+			}
+			/* One of our hits, in its first frames: the player is drawn on toward who is ahead (a few dots a frame,
+			 * no nearer than arm's length, and into their depth), so that the hit that follows the last finds
+			 * them where the last one left them. */
+			if (ours && m->mod[MOD_MINE + p] <= 6) {
+				const bool left = (m->ram[obj + 0x16] & 2) != 0;
+				const int px = (int16_t)r16(m, obj + 0x22), py = (int16_t)r16(m, obj + 0x26);
+				int best = 9999, bdy = 0;
+				for (int s = 0; s < 0x80; s++) {
+					const uint32_t e = 0x0300u + 0x100u * (unsigned)s;
+					if (r16(m, e) != ACTOR_CODE_OFF || r16(m, e + 2) != ACTOR_CODE_SEG || m->ram[e + 0x5a] >= ENEMY_KINDS || (int16_t)r16(m, e + 0x6e) <= 0) continue;
+					const int dx = (int16_t)r16(m, e + 0x22) - px, dy = (int16_t)r16(m, e + 0x26) - py;
+					const int ahead = left ? -dx : dx;
+					if (ahead <= 0 || ahead > 130 || abs(dy) > 24) continue;
+					if (ahead < best) { best = ahead; bdy = dy; }
+				}
+				if (best < 9999) {
+					int step = best - DRAW_TO;
+					if (step > DRAW_STEP) step = DRAW_STEP;
+					if (step > 0) {
+						int nx = px + (left ? -step : step);
+						if (nx < 104) nx = 104;
+						if (nx > 408) nx = 408;
+						w16(m, obj + 0x22, (uint16_t)nx);
+					}
+					if (bdy) w16(m, obj + 0x26, (uint16_t)(py + (bdy > 0 ? 1 : -1)));
+				}
 			}
 			const uint16_t script = move >= 0 ? plus_art_script(ch, move) : 0;
 			if (!script) continue;
@@ -631,6 +825,9 @@ void plus_frame(M92 *m, const PlusRules *r)
 			m->mod[MOD_AGE + p] = 0;
 			m->ram[obj + 0x59] = 0;   /* (what the hit before landed is not this one's) */
 			start_script(m, obj, script);
+			w16(m, obj + 0x32, PLUS_ART_SEG);   /* (ours are in the copy of the segment: see plus_art.h) */
+			doing[p] = move;
+			done[p] = -1;
 		}
 		/* the rally: those whose presses are still fresh and who stand close to another of them */
 		if (m->mod[MOD_RALLY]) m->mod[MOD_RALLY]--;
@@ -684,29 +881,55 @@ void plus_frame(M92 *m, const PlusRules *r)
 			w16(m, obj + 0x6e, (uint16_t)now);
 		}
 		if (hit) dropped += before - now > 40 ? 40 : before - now;
-		bool reeling = false;
+		const int jug = jug_of(m, s);
+		const int how = jug >= 0 ? (m->mod[MOD_FLY + 4 * jug + 2] >> 1) & 3 : 0;   /* JUG_UP, JUG_DOWN: in the air or on the floor by our doing */
+		const uint8_t hurt = m->ram[obj + 0x1c];
+		const bool reeling = hurt == 0xfe;
+		int forced = -1;
 		{
 			/* An enemy reeling from a hit cannot be hit again for a while (its hurt box is 0xfe then): the game's
 			 * combo is timed to that. Ours comes sooner, so while one of our blows is out, those reeling in its
-			 * way are given back the hurt box they had: the blow lands, and they reel afresh. */
+			 * way are given back the hurt box they had: the blow lands, and they reel afresh. So are those we
+			 * have put in the air or on the floor (the game's thrown have no hurt box, and lying they are marked
+			 * as not to be hit): that is what makes them something to fight. */
 			uint8_t *own = &m->mod[MOD_HURT + s % 96];
-			const uint8_t hurt = m->ram[obj + 0x1c];
-			reeling = hurt == 0xfe;
-			if (hurt < 0xfe) *own = (uint8_t)(hurt + 1);
-			else if (reeling && striking && now > 0)
+			const bool ours_up = how == JUG_UP || how == JUG_DOWN;
+			/* (one the game's own hits have knocked into the air: falling, with no hurt box, in a script of its own) */
+			const bool falling = !how && jug < 0 && hurt == 0xff && (m->ram[obj + 0x39] & 0x20) && (int16_t)r16(m, obj + 0x2a) > (int16_t)r16(m, 0x74) + 2;
+			if (hurt < 0xfe && !how && !(m->ram[obj + 0x39] & 0x28)) *own = (uint8_t)(hurt + 1);
+			else if ((reeling || ours_up || falling) && how != JUG_SPENT && striking && now > 0)
 				for (int p = 0; p < GAME_PLAYERS; p++) {
 					if (!(striking & (1u << p))) continue;
 					const uint32_t by = 0x8500u + 0x100u * (unsigned)p;
 					const int dx = (int16_t)r16(m, obj + 0x22) - (int16_t)r16(m, by + 0x22), dy = (int16_t)r16(m, obj + 0x26) - (int16_t)r16(m, by + 0x26);
 					const int ahead = (m->ram[by + 0x16] & 2) ? -dx : dx;
-					if (ahead < -30 || ahead > 100 || abs(dy) > 18) continue;
-					m->ram[obj + 0x1c] = *own ? (uint8_t)(*own - 1) : 0;
+					if (ahead < -30 || ahead > 100 || abs(dy) > (how ? 24 : 18)) continue;
+					if ((how == JUG_DOWN || falling) && done[p] < 0 && doing[p] >= 0 && doing[p] < NEWMOVE_HITS) {
+						/* On the floor it cannot be hit (each of its pictures there says so afresh). As the blow
+						 * comes it is taken a dot off the floor again, as one in the air: and so can be. And one
+						 * the game's own combo has sent falling is caught as it falls: the longer combo goes on. */
+						pop(m, s, obj, p, (m->ram[by + 0x16] & 2) != 0, 3, 0, false);
+						break;
+					}
+					if (falling) continue;
+					if (hurt >= 0xfe) m->ram[obj + 0x1c] = *own ? (uint8_t)(*own - 1) : 0;
+					if (how) {
+						/* (lying, it is marked as not to be hit; and for a moment after a hit in the air the game
+						 * counts it as out of reach: +0x96, and +0x2e the blinking kind) */
+						m->ram[obj + 0x39] &= (uint8_t)~0x08;
+						w16(m, obj + 0x96, 0);
+						w16(m, obj + 0x2e, 0);
+					}
 					if (late & (1u << p)) {
 						/* (the blow has been out its whole time over one it should have hit, and each frame the
 						 * enemy's next picture took the hurt box away again first: the hit is given all the same) */
-						now = now > 5 ? now - 5 : 1;
+						const int took = 5 * power / 100;
+						now = now > took ? now - took : 1;
 						w16(m, obj + 0x6e, (uint16_t)now);
 						m->ram[by + 0x59] = 0x0f;
+						done[p] = doing[p];
+						dropped += took;
+						forced = p;
 					}
 					break;
 				}
@@ -720,57 +943,132 @@ void plus_frame(M92 *m, const PlusRules *r)
 				if (ex < 88 || ex > 424) break;   /* (not on the screen) */
 				now = now > SUPER_BLAST_DAMAGE ? now - SUPER_BLAST_DAMAGE : 1;
 				w16(m, obj + 0x6e, (uint16_t)now);
-				if (launch(m, obj, by))
-					for (int k = 0; k < FLY_SLOTS; k++) {
-						uint8_t *e = &m->mod[MOD_FLY + 4 * k];
-						if (e[0] && e[0] != s + 1) continue;
-						e[0] = (uint8_t)(s + 1);
-						e[1] = FLY_FRAMES;
-						e[2] = ex < (int16_t)r16(m, by + 0x22);
-						break;
-					}
+				fly(m, s, obj, by, ex < (int16_t)r16(m, by + 0x22));
 				break;
 			}
 		}
-		if (launching || swinging) {   /* (one the blow has finished is thrown all the same: it ends where it lands) */
-			/* hit by the launcher (or the roll) of a player near it: thrown, by that player. So is one the
-			 * launcher's blow reaches that is reeling from a hit before (those take no hit: their hurt box is 0xfe) */
-			bool flying = false;
-			for (int k = 0; k < FLY_SLOTS; k++) if (m->mod[MOD_FLY + 4 * k] == s + 1) flying = true;
-			for (int p = 0; p < GAME_PLAYERS && !flying; p++) {
+		/* What one of our blows does to who it has just hit (the hit itself is the game's: what it took, its
+		 * spark, its sound). Those the game can throw are put into its own "thrown" script, and then:
+		 *   the launcher, the roll    across the screen
+		 *   the rising blow           up, with the player
+		 *   a blow in the air         up a little again
+		 *   the blow down             into the floor
+		 *   the sweep                 off their feet, where they stand
+		 *   the blow on the floor     a bounce
+		 *   the lift                  up off the floor and a little away
+		 * and any other of our hits on one already in the air keeps it there a little longer. */
+		if (hit || forced >= 0) {
+			int who = forced;
+			for (int p = 0; p < GAME_PLAYERS && who < 0; p++) {
+				if (done[p] < 0) continue;
+				const uint32_t by = 0x8500u + 0x100u * (unsigned)p;
+				const int dx = (int16_t)r16(m, obj + 0x22) - (int16_t)r16(m, by + 0x22), dy = (int16_t)r16(m, obj + 0x26) - (int16_t)r16(m, by + 0x26);
+				if (abs(dx) <= 130 && abs(dy) <= 34) who = p;
+			}
+			if (who >= 0) {
+				const uint32_t by = 0x8500u + 0x100u * (unsigned)who;
+				const bool left = (m->ram[by + 0x16] & 2) != 0;
+				const bool flying = (jug >= 0 && !how) || how == JUG_SPENT;
+				switch (done[who]) {
+				case NEWMOVE_S3: case NEWMOVE_ROLL: if (how != JUG_SPENT) fly(m, s, obj, by, left); break;   /* (again, if it flew already: the hit took it out of its flight) */
+				case NEWMOVE_S1: if (how) pop(m, s, obj, who, left, 9, 0, true); break;
+				case NEWMOVE_S2: if (how) pop(m, s, obj, who, left, 7, 0, true); break;
+				case NEWMOVE_U1: if (!flying) pop(m, s, obj, who, left, 16, 0, true); break;
+				case NEWMOVE_U2: if (!flying) pop(m, s, obj, who, left, how == JUG_UP ? 8 : 14, 0, true); break;
+				case NEWMOVE_U3: if (!flying) spike(m, s, obj, who, left); break;
+				case NEWMOVE_D1: if (!flying) pop(m, s, obj, who, left, 6, 2, true); break;
+				case NEWMOVE_D2: if (!flying) pop(m, s, obj, who, left, 7, 1, true); break;
+				case NEWMOVE_D3: if (!flying) pop(m, s, obj, who, left, 12, 4, true); break;
+				default: break;
+				}
+			} else if (hit && jug >= 0 && !how) {
+				/* (one thrown across the screen, hit on its way by something else: the game has it now) */
+				m->mod[MOD_FLY + 4 * jug] = 0;
+			} else if (hit && how == JUG_UP) {
+				/* (a hit that is not one of ours, on one we have in the air: the game's own jab, another player's
+				 * blow. The game has begun its fall; it is ours still, kept up a little, and the hit counted) */
+				const int p = (m->mod[MOD_FLY + 4 * jug + 2] >> 4) & 3;
+				pop(m, s, obj, p, (m->mod[MOD_FLY + 4 * jug + 2] & 1) != 0, 6, 0, true);
+			}
+		}
+		if (swinging && reeling && now > 0 && jug < 0)
+			/* one the launcher's blow reaches that is reeling from a hit before (those take no hit: their hurt box
+			 * is 0xfe) is thrown all the same */
+			for (int p = 0; p < GAME_PLAYERS; p++) {
+				if (!(swinging & (1u << p))) continue;
 				const uint32_t by = 0x8500u + 0x100u * (unsigned)p;
 				const bool left = (m->ram[by + 0x16] & 2) != 0;
 				const int dx = (int16_t)r16(m, obj + 0x22) - (int16_t)r16(m, by + 0x22), dy = (int16_t)r16(m, obj + 0x26) - (int16_t)r16(m, by + 0x26);
 				const int ahead = left ? -dx : dx;
-				const bool struck = hit && (launching & (1u << p)) && abs(dx) <= 130 && abs(dy) <= 34;
-				const bool reached = now > 0 && (swinging & (1u << p)) && reeling && ahead >= -16 && ahead <= 90 && abs(dy) <= 18;
-				if (!struck && !reached) continue;
-				if (launch(m, obj, by))
-					for (int k = 0; k < FLY_SLOTS; k++) {
-						uint8_t *e = &m->mod[MOD_FLY + 4 * k];
-						if (e[0]) continue;
-						e[0] = (uint8_t)(s + 1);
-						e[1] = FLY_FRAMES;
-						e[2] = left;   /* the way the player faces */
-						break;
-					}
+				if (ahead < -16 || ahead > 90 || abs(dy) > 18) continue;
+				fly(m, s, obj, by, left);
 				break;
 			}
-		}
 		slot[0] = (uint8_t)now;
 		slot[1] = (uint8_t)(now >> 8);
 		if (r->enemy_haste && m->ram[obj + 0x47] > 1 && (r->enemy_haste >= 2 || odd)) m->ram[obj + 0x47]--;
 	}
-	/* those launched: while they are in the air, across the floor at our speed, the way the player faced (the
-	 * throw's own is a short one, and the way it goes is the thrower's business) */
-	for (int k = 0; k < FLY_SLOTS; k++) {
-		uint8_t *e = &m->mod[MOD_FLY + 4 * k];
-		if (!e[0]) continue;
-		const uint32_t obj = 0x0300u + 0x100u * (unsigned)(e[0] - 1);
-		const bool gone = r16(m, obj) != ACTOR_CODE_OFF || r16(m, obj + 2) != ACTOR_CODE_SEG;
-		const bool landed = e[1] < FLY_FRAMES - 14 && (int16_t)r16(m, obj + 0x2a) <= (int16_t)r16(m, 0x74) + 6;
-		if (gone || landed || !--e[1]) { e[0] = 0; continue; }
-		w16(m, obj + 0x5e, (uint16_t)(e[2] ? -FLY_SPEED : FLY_SPEED));
+	/* those in the air by our doing. Thrown across the screen: across the floor at our speed, the way the player
+	 * faced (the throw's own is a short one, and the way it goes is the thrower's business). Up: where our own
+	 * count of its rise and fall puts it (the game's is held still), and while the player who put it there is
+	 * fighting in the air, in front of that player; when it comes down it is let go, and the game lands it. Down:
+	 * nothing but the count of how long it can still be hit. */
+	{
+		const int floor = (int16_t)r16(m, 0x74);
+		for (int k = 0; k < FLY_SLOTS; k++) {
+			uint8_t *e = &m->mod[MOD_FLY + 4 * k];
+			if (!e[0]) continue;
+			const uint32_t obj = 0x0300u + 0x100u * (unsigned)(e[0] - 1);
+			const int how = (e[2] >> 1) & 3;
+			const bool gone = r16(m, obj) != ACTOR_CODE_OFF || r16(m, obj + 2) != ACTOR_CODE_SEG;
+			if (gone) { e[0] = 0; continue; }
+			if (!how) {
+				const bool landed = e[1] < FLY_FRAMES - 14 && (int16_t)r16(m, obj + 0x2a) <= floor + 6;
+				if (landed || !--e[1]) { e[0] = 0; continue; }
+				w16(m, obj + 0x5e, (uint16_t)((e[2] & 1) ? -FLY_SPEED : FLY_SPEED));
+			} else if (how == JUG_UP) {
+				const int p = (e[2] >> 4) & 3;
+				const uint32_t by = 0x8500u + 0x100u * (unsigned)p;
+				int vz = (int8_t)m->mod[MOD_JVZ + k], h = e[3] + vz, x = (int16_t)r16(m, obj + 0x22), y = (int16_t)r16(m, obj + 0x26);
+				if (--vz < -20) vz = -20;
+				if (doing[p] >= NEWMOVE_U1 && doing[p] <= NEWMOVE_U3) {
+					const int tx = (int16_t)r16(m, by + 0x22) + ((m->ram[by + 0x16] & 2) ? -JUG_REACH : JUG_REACH), ty = (int16_t)r16(m, by + 0x26);
+					x += tx > x + 3 ? 3 : tx < x - 3 ? -3 : tx - x;
+					y += ty > y ? 1 : ty < y ? -1 : 0;
+					if (h < 60 && vz < 0 && doing[p] != NEWMOVE_U3) { h = 60; vz = 0; }   /* (it does not sink under the fight, */
+					if (h > 116 && vz > 0) vz = 0;                                          /*  nor rise out of it) */
+				} else {
+					const int vx = (int8_t)m->mod[MOD_JVX + k], step = (vx + (int)(m->ram[0x14] & 3)) >> 2;   /* (quarter dots: the odd ones by the frame) */
+					x += (e[2] & 1) ? -step : step;
+					if (h > 150 && vz > 0) vz = 0;   /* (hit after hit from below, it goes no higher than this) */
+				}
+				if (x < 96) x = 96;
+				if (x > 416) x = 416;
+				w16(m, obj + 0x22, (uint16_t)x);
+				w16(m, obj + 0x26, (uint16_t)y);
+				w16(m, obj + 0x5e, 0);
+				if (h <= 0 || !--e[1]) {
+					/* down: on the floor's edge and falling, for the game to land */
+					w16(m, obj + 0x2a, (uint16_t)(floor + (h > 0 ? h / 2 : 1)));
+					w16(m, obj + 0x4c, (uint16_t)-0x100);
+					e[2] = (uint8_t)((e[2] & ~6) | (JUG_DOWN << 1));
+					e[1] = JUG_FLOOR_FRAMES;
+					continue;
+				}
+				if (h > 250) h = 250;
+				e[3] = (uint8_t)h;
+				m->mod[MOD_JVZ + k] = (uint8_t)(int8_t)vz;
+				w16(m, obj + 0x2a, (uint16_t)(floor + h / 2));
+				w16(m, obj + 0x4c, 0x66);   /* (what the game takes off each frame: it stays where it is put) */
+			} else if (how == JUG_SPENT) {
+				if (!--e[1] || (e[1] < 230 && m->ram[obj + 0x1c] < 0xfe && !(m->ram[obj + 0x39] & 0x28))) { e[0] = 0; continue; }   /* (time is up, or it is on its feet) */
+				w16(m, obj + 0x96, 2);   /* (the game's own count of frames in which nothing can hit it) */
+			} else {
+				if (!--e[1] || (m->ram[obj + 0x1c] < 0xfe && !(m->ram[obj + 0x39] & 0x28))) { e[0] = 0; continue; }   /* (time is up, or it is on its feet) */
+				/* (the game bounces one it has landed as high as a thrown one: here it has only been tripped) */
+				if ((int16_t)r16(m, obj + 0x4c) > 0x1c0) w16(m, obj + 0x4c, 0x1c0);
+			}
+		}
 	}
 	/* the super bar: for what the hits took this frame, to each player whose hit has just landed */
 	if (r->moves && dropped)

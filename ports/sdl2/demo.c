@@ -21,6 +21,9 @@
  *   join             the second player walks up beside the first
  *   both KEYS N      both players hold KEYS for N frames
  *   calm 0|1         the enemies' hits pass through the players, or not
+ *   dummies 0|1      the enemies cannot be beaten (their health is topped up), or can
+ *   place DX DY ...  the nearest enemies put where the next move wants them: the first at DX dots ahead of the
+ *                    player and DY deeper, the next at the next pair, and so on; the others out of the way behind
  */
 #include "app.h"
 #include "game.h"
@@ -31,7 +34,7 @@
 typedef struct { char op[8]; char text[96]; int n, p; } Step;
 static Step steps[512];
 static int nsteps, at, step_frame, character, two_players;
-static bool recording, calm;
+static bool recording, calm, dummies;
 static int rec_frames;
 static int near_reach = 27;
 static int side = 1;   /* the enemy is to the right (1) or left (-1) of the player */
@@ -46,11 +49,11 @@ bool demo_load(const char *path)
 		memset(s, 0, sizeof(*s));
 		char rest[200] = "";
 		if (sscanf(line, "%7s %199[^\r\n]", s->op, rest) < 1 || s->op[0] == '#') continue;
-		if (!strcmp(s->op, "label")) snprintf(s->text, sizeof(s->text), "%s", rest);
+		if (!strcmp(s->op, "label") || !strcmp(s->op, "place")) snprintf(s->text, sizeof(s->text), "%s", rest);
 		else if (!strcmp(s->op, "char")) { character = atoi(rest); continue; }
 		else if (!strcmp(s->op, "two")) { two_players = 1; continue; }
 		else sscanf(rest, "%95s %d %d", s->text, &s->n, &s->p);
-		if (!strcmp(s->op, "wait") || !strcmp(s->op, "calm")) s->n = atoi(s->text);
+		if (!strcmp(s->op, "wait") || !strcmp(s->op, "calm") || !strcmp(s->op, "dummies")) s->n = atoi(s->text);
 		nsteps++;
 	}
 	fclose(f);
@@ -60,6 +63,7 @@ bool demo_load(const char *path)
 bool demo_done(void) { return at >= nsteps; }
 bool demo_recording(void) { return recording && at < nsteps; }   /* (the frame just played is part of the recording) */
 bool demo_calm(void) { return calm; }
+bool demo_dummies(void) { return dummies; }
 void demo_recorded(void) { rec_frames++; }
 
 static uint8_t key_bits(const char *k, int toward, int facing, uint16_t *third, int player)
@@ -128,6 +132,58 @@ void demo_frame(App *a, int frame)
 		step_frame++;
 		if (!strcmp(s->op, "rec")) { recording = s->text[0] != '0'; next = true; }
 		else if (!strcmp(s->op, "calm")) { calm = s->n != 0; next = true; }
+		else if (!strcmp(s->op, "dummies")) { dummies = s->n != 0; next = true; }
+		else if (!strcmp(s->op, "place")) {
+			if (me) {
+				int want[8][2], nw = 0;
+				const char *q = s->text;
+				char *end;
+				while (nw < 8) {
+					const long dx = strtol(q, &end, 10);
+					if (end == q) break;
+					q = end;
+					const long dy = strtol(q, &end, 10);
+					if (end == q) break;
+					q = end;
+					want[nw][0] = (int)dx; want[nw][1] = (int)dy; nw++;
+				}
+				/* those that can be put in place (alive, on their feet), nearest first; and those lying on the floor,
+				 * which are only moved out of the way. Until there are enough on their feet, it waits (4 seconds at most) */
+				int idx[GAME_MAX_ACTORS], ne = 0, down[GAME_MAX_ACTORS], nd = 0;
+				for (int i = 0; i < n; i++) {
+					const GameActor *e = &act[i];
+					if (e->player >= 0 || e->health <= 0 || e->z != 0) continue;
+					/* (+0x39 bits 3 and 5: it cannot be hit just now: knocked down, getting up, tumbling) */
+					if (e->hurt >= 0xfe || (a->m->ram[(e->obj + 0x39) & 0xffff] & 0x28)) down[nd++] = i;
+					else idx[ne++] = i;
+				}
+				if (ne < nw && step_frame < 240) goto not_yet;
+				for (int i = 1; i < ne; i++)
+					for (int j = i; j > 0; j--) {
+						const GameActor *x = &act[idx[j]], *y = &act[idx[j - 1]];
+						if (abs(x->x - me->x) + 2 * abs(x->y - me->y) >= abs(y->x - me->x) + 2 * abs(y->y - me->y)) break;
+						const int t = idx[j]; idx[j] = idx[j - 1]; idx[j - 1] = t;
+					}
+				const int face = me->left ? -1 : 1;
+				for (int k = 0; k < nd; k++) idx[ne + k] = down[k];
+				for (int k = 0; k < ne + nd; k++) {
+					const uint32_t o = act[idx[k]].obj & 0xffff;
+					int x, y;
+					if (k < nw) { x = me->x + face * want[k][0]; y = me->y + want[k][1]; }
+					else { x = me->x - face * (150 + 20 * (k - nw)); y = me->y + ((k & 1) ? 16 : -16); }
+					if (x < 104) x = 104;
+					if (x > 408) x = 408;
+					uint8_t *ram = a->m->ram;
+					ram[(o + 0x22) & 0xffff] = (uint8_t)x; ram[(o + 0x23) & 0xffff] = (uint8_t)(x >> 8);
+					ram[(o + 0x26) & 0xffff] = (uint8_t)y; ram[(o + 0x27) & 0xffff] = (uint8_t)(y >> 8);
+					memset(&ram[(o + 0x3a) & 0xffff], 0, 6);   /* standing still */
+					if (x > me->x) ram[(o + 0x16) & 0xffff] |= 2; else ram[(o + 0x16) & 0xffff] &= (uint8_t)~2;   /* facing the player */
+				}
+				if (ne) side = face;
+			}
+			next = true;
+		not_yet:;
+		}
 		else if (!strcmp(s->op, "reach")) { near_reach = atoi(s->text); next = true; }
 		else if (!strcmp(s->op, "label")) { printf("label %d %s\n", rec_frames, s->text); next = true; }
 		else if (!strcmp(s->op, "wait")) next = step_frame >= s->n;
@@ -148,7 +204,8 @@ void demo_frame(App *a, int frame)
 			else {
 				const int reach = grab ? 0 : near_reach;
 				const int want = en->x - side * reach, dx = want - me->x, dy = en->y - me->y;
-				const bool held = grab && a->m->ram[0x854e] == 4;   /* (the player's state while it holds someone) */
+				/* (state 04 while it holds someone: and not one left over from before, under its standing script) */
+				const bool held = grab && step_frame > 2 && a->m->ram[0x854e] == 4 && !strstr(me->state, "_KAM") && !strstr(me->state, "_KIH");
 				const int slack = grab ? 2 : 4;
 				if (dx > slack) p[0] |= 0x01; else if (dx < -slack) p[0] |= 0x02;
 				if (dy > 2) p[0] |= 0x08; else if (dy < -2) p[0] |= 0x04;

@@ -17,7 +17,7 @@
 #define NP_STATES 16             /* frames of save states kept for rollback */
 #define NP_MAX_ROLLBACK 12       /* the most frames a peer may run ahead of confirmed input */
 #define NP_DEFAULT_PORT 7845
-#define NP_PROTOCOL 2
+#define NP_PROTOCOL 3
 
 /* a player's input for one frame: what each arcade player's controls do */
 enum { NPB_UP = 1, NPB_DOWN = 2, NPB_LEFT = 4, NPB_RIGHT = 8, NPB_ATTACK = 16, NPB_JUMP = 32, NPB_START = 64, NPB_COIN = 128 };

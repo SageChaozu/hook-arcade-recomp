@@ -458,6 +458,13 @@ void m92_set_program(M92 *m, const uint8_t *rom)
 	b->rpage[0xfffff >> 12] = rom + 0x7f000;
 }
 
+void m92_set_program_extra(M92 *m, const uint8_t *block)
+{
+	NecBus *b = &m->bus;
+	for (unsigned a = 0xc0000; a < 0xd0000; a += 0x1000)
+		b->rpage[a >> 12] = block ? block + (a - 0xc0000) : m->rom + (a - 0xc0000);
+}
+
 void m92_init(M92 *m, const uint8_t *maincpu, const uint8_t *gfx1, const uint8_t *gfx2)
 {
 	struct M92Sound *snd = m->snd;

@@ -46,7 +46,7 @@ typedef struct Settings {
 	PlusRules plus;         /* the Plus rules as last set */
 	int play_plus;          /* the rules last played with: 0 arcade, 1 Plus */
 	int show;               /* GSHOW_*: boxes, enemy health, inputs, states over the picture */
-	int train_health, train_lives, train_time, train_calm;   /* training: what is held; untouchable */
+	int train_health, train_lives, train_time, train_calm, train_dummies;   /* training: what is held; untouchable; enemies that cannot be beaten */
 } Settings;
 
 /* the game being played: its rules, and whether it is a training game (held health, no scores kept) */
@@ -160,6 +160,7 @@ void demo_frame(App *a, int frame);
 bool demo_done(void);
 bool demo_recording(void);
 bool demo_calm(void);
+bool demo_dummies(void);
 void demo_recorded(void);
 
 /* crash.c */

@@ -86,6 +86,7 @@ void settings_load(Settings *s, const char *path)
 		else if (!strcmp(k, "train_lives")) s->train_lives = iv ? 1 : 0;
 		else if (!strcmp(k, "train_time")) s->train_time = iv ? 1 : 0;
 		else if (!strcmp(k, "train_calm")) s->train_calm = iv ? 1 : 0;
+		else if (!strcmp(k, "train_dummies")) s->train_dummies = iv ? 1 : 0;
 		else if (!strcmp(k, "plus")) {
 			int p[8] = { 0 };
 			if (sscanf(v, "%d,%d,%d,%d,%d,%d,%d,%d", &p[0], &p[1], &p[2], &p[3], &p[4], &p[5], &p[6], &p[7]) == 8) {
@@ -118,9 +119,9 @@ void settings_save(const Settings *s, const char *path)
 	fprintf(f, "dsw = 0x%04x\nfour_players = %d\nautofire = %d\nrewind_seconds = %d\nrecompiled = %d\n",
 		s->dsw, s->four_players, s->autofire, s->rewind_seconds, s->recompiled);
 	fprintf(f, "# Plus: speed, enemy health, enemy damage, enemy haste, player power, new moves, team moves, boss rush\n");
-	fprintf(f, "plus = %d,%d,%d,%d,%d,%d,%d,%d\nplay_plus = %d\nshow = %d\ntrain_health = %d\ntrain_lives = %d\ntrain_time = %d\ntrain_calm = %d\n",
+	fprintf(f, "plus = %d,%d,%d,%d,%d,%d,%d,%d\nplay_plus = %d\nshow = %d\ntrain_health = %d\ntrain_lives = %d\ntrain_time = %d\ntrain_calm = %d\ntrain_dummies = %d\n",
 		s->plus.turbo, s->plus.enemy_health, s->plus.enemy_damage, s->plus.enemy_haste, s->plus.player_power, s->plus.moves, s->plus.team, s->plus.boss_rush,
-		s->play_plus, s->show, s->train_health, s->train_lives, s->train_time, s->train_calm);
+		s->play_plus, s->show, s->train_health, s->train_lives, s->train_time, s->train_calm, s->train_dummies);
 	fprintf(f, "rom = %s\n[online]\nname = %s\nnet_port = %d\nnet_delay = %d\nlast_code = %s\n[keys]\n",
 		s->rom_path, s->player_name, s->net_port, s->net_delay, s->last_code);
 	for (int p = 0; p < 4; p++)

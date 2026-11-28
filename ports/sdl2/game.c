@@ -253,6 +253,14 @@ void game_training_apply(M92 *m, const GameTraining *t)
 		if (t->lives && st[0x1e] < 2) st[0x1e] = 2;
 	}
 	if (t->time && m->ram[0x92f0] < 0x30) m->ram[0x92f0] = 0x30;
+	if (t->dummies)
+		/* an enemy's health is the word at +0x6e; the game ends it when a hit takes it to 0, so it is kept well above
+		 * what any one frame's hits can take (this runs after Plus's own look at what the hits took: see plus.c) */
+		for (uint32_t obj = 0xe0300; obj < 0xe8300; obj += 0x100) {
+			if ((((uint32_t)ram16(m, obj + 2) << 16) | ram16(m, obj)) != ACTOR_CODE || ram8(m, obj + 0x5a) >= ENEMY_KINDS) continue;
+			const int16_t h = (int16_t)ram16(m, obj + 0x6e);
+			if (h > 0 && h < 200) { m->ram[(obj + 0x6e) & 0xffff] = 400 & 0xff; m->ram[(obj + 0x6f) & 0xffff] = 400 >> 8; }
+		}
 	if (t->calm)
 		/* a player's word at +0x96 is the game's own count of frames in which it cannot be hit (it gives a few
 		 * to one getting up): kept from running out. (Bit 3 of +0x39 says the same, but every new picture of
