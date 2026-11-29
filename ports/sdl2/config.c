@@ -14,6 +14,7 @@ void settings_defaults(Settings *s)
 	s->vsync = 1;
 	s->volume = 80;
 	s->music_volume = 70;
+	s->menu_theme = 1;   /* the pirate jig (0: the title theme on the game's chips) */
 	s->dsw = 0xffbf;          /* MAME's defaults for hook: 2 lives, normal, any button to start, demo sounds on */
 	s->four_players = 0;
 	s->rewind_seconds = 10;

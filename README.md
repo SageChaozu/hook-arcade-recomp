@@ -235,7 +235,8 @@ kept beside the program in `art_cache.bin` and `title_music_cache.bin`:
 - the stage 1 boss's chickens now and then run across the menus (the first
   flies past the logo as the title comes up), clucking; sometimes one stops,
   hops up and crows. Their voices are the samples the boss tune plays;
-- the music is a title theme written for this port, inspired by the stage 1
+- the music is an original pirate jig made for this port. SETTINGS > AUDIO &
+  MUSIC can switch to a title theme written for this port, inspired by the stage 1
   boss tune (the Butcher and his chickens) and played by the game's own sound
   chips with the game's own instruments. The notes are in
   `ports/sdl2/theme.c`: a fanfare the chickens answer, a heroic theme in G
@@ -246,8 +247,7 @@ kept beside the program in `art_cache.bin` and `title_music_cache.bin`:
   down, and the instruments are read out of that (the title tune's brass and
   strings, the boss tune's bass and plucked lead, the select tune's hi-hats);
   the drums, timpani and chickens are samples the GA20 plays. A YM2151 (ymfm)
-  and a GA20 of its own then play the piece. SETTINGS > AUDIO & MUSIC can
-  switch to an original pirate jig instead, or turn the music off.
+  and a GA20 of its own then play the piece. The music can also be turned off.
 
 None of the game's pictures or music is in the repository or in the program.
 An `assets/title.png` or `assets/music.ogg` of your own replaces the backdrop
