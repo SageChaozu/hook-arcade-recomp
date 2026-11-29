@@ -68,7 +68,7 @@ void settings_load(Settings *s, const char *path)
 		else if (!strcmp(k, "vsync")) s->vsync = iv;
 		else if (!strcmp(k, "volume")) s->volume = iv < 0 ? 0 : (iv > 100 ? 100 : iv);
 		else if (!strcmp(k, "show_fps")) s->show_fps = iv;
-		else if (!strcmp(k, "menu_theme")) s->menu_theme = iv ? 1 : 0;
+		else if (!strcmp(k, "menu_theme")) s->menu_theme = 1;   /* (the title theme waits for an unlock: the jig for now, whatever was saved) */
 		else if (!strcmp(k, "music_volume")) s->music_volume = iv < 0 ? 0 : (iv > 100 ? 100 : iv);
 		else if (!strcmp(k, "dsw")) s->dsw = iv & 0xffff;
 		else if (!strcmp(k, "four_players")) s->four_players = iv;

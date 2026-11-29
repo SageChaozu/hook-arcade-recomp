@@ -232,11 +232,12 @@ kept beside the program in `art_cache.bin` and `title_music_cache.bin`:
   own stages (its board renders the attract mode with only some video layers
   on: no score bar, nobody in them), with the game's logo (its ragged edges
   torn and singed to sit on them) and Captain Hook's hook from the title;
-- the stage 1 boss's chickens now and then run across the menus (the first
+- with the title theme (below), the stage 1 boss's chickens now and then run across the menus (the first
   flies past the logo as the title comes up), clucking; sometimes one stops,
   hops up and crows. Their voices are the samples the boss tune plays;
-- the music is an original pirate jig made for this port. SETTINGS > AUDIO &
-  MUSIC can switch to a title theme written for this port, inspired by the stage 1
+- the music is an original pirate jig made for this port. There is also a
+  title theme written for this port, not offered in the settings for now (it
+  is to be unlocked; with it, chickens run past the menus): inspired by the stage 1
   boss tune (the Butcher and his chickens) and played by the game's own sound
   chips with the game's own instruments. The notes are in
   `ports/sdl2/theme.c`: a fanfare the chickens answer, a heroic theme in G

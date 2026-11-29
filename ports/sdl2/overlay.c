@@ -101,7 +101,7 @@ static int items_on_page(void)
 	case PAGE_MAIN: { int ids[16]; return main_items(menu_app, ids); }
 	case PAGE_REPLAYS: return 2 + rep_count;
 	case PAGE_VIDEO: return 7;
-	case PAGE_AUDIO: return 5;
+	case PAGE_AUDIO: return 4;
 	case PAGE_GAME: return 9;
 	case PAGE_CONTROLS: return 5;
 	case PAGE_BIND: return BTN_COUNT + 1;
@@ -213,9 +213,9 @@ static void menu_act(App *a, int dir)
 		switch (sel) {
 		case 0: s->volume += (dir ? dir : 1) * 10; if (s->volume > 100) s->volume = 0; if (s->volume < 0) s->volume = 100; break;
 		case 1: s->music_volume += (dir ? dir : 1) * 10; if (s->music_volume > 100) s->music_volume = 0; if (s->music_volume < 0) s->music_volume = 100; break;
-		case 2: s->menu_theme = !s->menu_theme; break;
-		case 3: s->audio_latency_ms += (dir ? dir : 1) * 20; if (s->audio_latency_ms > 200) s->audio_latency_ms = 40; if (s->audio_latency_ms < 40) s->audio_latency_ms = 200; break;
-		case 4: if (!dir) { go_main(a); } break;
+		/* (the menu theme: not offered for now, see config.c) */
+		case 2: s->audio_latency_ms += (dir ? dir : 1) * 20; if (s->audio_latency_ms > 200) s->audio_latency_ms = 40; if (s->audio_latency_ms < 40) s->audio_latency_ms = 200; break;
+		case 3: if (!dir) { go_main(a); } break;
 		}
 		break;
 	case PAGE_GAME:
@@ -334,7 +334,7 @@ static const char *on_off(int v) { return v ? "On" : "Off"; }
 
 static const char *page_help_audio(const Settings *s)
 {
-	if (sel == 2) return s->menu_theme ? "A new pirate jig made for this port." : "A title theme inspired by the stage 1 boss tune (the Butcher and his chickens), played by the game's own sound chips.";
+	(void)s;
 	return "Lower latency answers faster; raise it if the sound crackles.";
 }
 
@@ -372,7 +372,6 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 		*title = "Audio & Music";
 		ITEM("Volume", VAL("%d%%", s->volume));
 		ITEM("Menu Music", s->music_volume ? VAL("%d%%", s->music_volume) : "Off");
-		ITEM("Menu Theme", s->menu_theme ? "Pirate Jig" : "Title Theme");
 		ITEM("Latency", VAL("%d ms", s->audio_latency_ms));
 		ITEM("Back", NULL);
 		*help = page_help_audio(s);

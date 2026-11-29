@@ -955,7 +955,9 @@ static void draw_page(App *a, UiCanvas *c, double t)
 		prompts = "A:Enter:Join|X:Ctrl+V:Paste|B:Esc:Back";
 		ui_hits_clear();
 	}
-	if (!editing && !intro_running()) ui_chickens(c, t);   /* (after the intro: the first one past the logo) */
+	/* (after the intro: the first one past the logo). The chickens belong to the title theme (the Butcher's tune and
+	 * its clucks); with the pirate jig the menus have none */
+	if (!editing && !intro_running() && a->cfg.menu_theme == 0) ui_chickens(c, t);
 	ui_prompts(c, prompts);
 	if (lmsg[0] && SDL_GetTicks() < lmsg_until) ui_toast(c, lmsg, UI_RGBA(255, 226, 140, 255));
 }
