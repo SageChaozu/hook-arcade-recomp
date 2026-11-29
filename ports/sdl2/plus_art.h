@@ -15,7 +15,7 @@
  *   D1-D3  the grounded route (down held): a sweep that takes their feet away, a blow on them where they lie,
  *          and one that lifts them off the floor again
  *   ROLL   special (attack and jump) with the stick to a side: the move a player comes back into the game with
- *   CLEAR  the character's desperation move (no picture of ours: the game's script)
+ *   CLEAR  the character's special attack (no picture of ours: the game's script)
  * The nine hits are three routes of three steps: a move's route is its number / 3, its step its number % 3. */
 enum { NEWMOVE_S1, NEWMOVE_S2, NEWMOVE_S3, NEWMOVE_U1, NEWMOVE_U2, NEWMOVE_U3, NEWMOVE_D1, NEWMOVE_D2, NEWMOVE_D3,
        NEWMOVE_ROLL, NEWMOVE_CLEAR, NEWMOVE_COUNT };

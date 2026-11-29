@@ -108,7 +108,7 @@ uint8_t input_player_bits(App *a, int player)
 
 /* the four players' controls to the board's ports (m92_4player: RIGHT 1, LEFT 2,
  * DOWN 4, UP 8, BUTTON2 0x40, BUTTON1 0x80 per player byte; starts and coins
- * of players 1-2 on the coin port, of players 3-4 in their own byte) */
+ * of players 1-2 on the coin port, of players 3-4 in their own byte: coin 0x10, start 0x20) */
 void input_to_board(M92 *m, const uint8_t in[4])
 {
 	uint8_t pb[4];
@@ -122,10 +122,12 @@ void input_to_board(M92 *m, const uint8_t in[4])
 		if (b & NPB_ATTACK) v &= ~0x80;
 		pb[p] = v;
 	}
-	if (in[2] & NPB_START) pb[2] &= ~0x10;
-	if (in[2] & NPB_COIN) pb[2] &= ~0x20;
-	if (in[3] & NPB_START) pb[3] &= ~0x10;
-	if (in[3] & NPB_COIN) pb[3] &= ~0x20;
+	/* (players three and four: the coin is bit 4 and start bit 5 of their byte; the game counts coins from bit 4,
+	 * see its routine 0040:69DC, and takes bit 5 out of the moves) */
+	if (in[2] & NPB_COIN) pb[2] &= ~0x10;
+	if (in[2] & NPB_START) pb[2] &= ~0x20;
+	if (in[3] & NPB_COIN) pb[3] &= ~0x10;
+	if (in[3] & NPB_START) pb[3] &= ~0x20;
 	m->in.p1_p2 = (uint16_t)(pb[0] | (pb[1] << 8));
 	m->in.p3_p4 = (uint16_t)(pb[2] | (pb[3] << 8));
 	uint16_t c = 0x7f;
@@ -156,10 +158,10 @@ void input_apply(App *a)
 	M92Inputs *in = &a->m->in;
 	in->p1_p2 = (uint16_t)(joy_bits(h[0]) | (joy_bits(h[1]) << 8));
 	uint8_t p3 = joy_bits(h[2]), p4 = joy_bits(h[3]);
-	if (h[2][BTN_START]) p3 &= ~0x10;
-	if (h[2][BTN_COIN]) p3 &= ~0x20;
-	if (h[3][BTN_START]) p4 &= ~0x10;
-	if (h[3][BTN_COIN]) p4 &= ~0x20;
+	if (h[2][BTN_COIN]) p3 &= ~0x10;    /* (coin 0x10, start 0x20: see input_to_board) */
+	if (h[2][BTN_START]) p3 &= ~0x20;
+	if (h[3][BTN_COIN]) p4 &= ~0x10;
+	if (h[3][BTN_START]) p4 &= ~0x20;
 	in->p3_p4 = (uint16_t)(p3 | (p4 << 8));
 	const Uint8 *ks = SDL_GetKeyboardState(NULL);
 	uint16_t c = 0x7f;

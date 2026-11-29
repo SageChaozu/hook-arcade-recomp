@@ -64,10 +64,12 @@ static void inputs_to_board(M92 *m, const uint8_t in[4])
 		if (b & NPB_ATTACK) v &= ~0x80;
 		pb[p] = v;
 	}
-	if (in[2] & NPB_START) pb[2] &= ~0x10;
-	if (in[2] & NPB_COIN) pb[2] &= ~0x20;
-	if (in[3] & NPB_START) pb[3] &= ~0x10;
-	if (in[3] & NPB_COIN) pb[3] &= ~0x20;
+	/* (players three and four: the coin is bit 4 and start bit 5 of their byte; the game counts coins from bit 4,
+	 * see its routine 0040:69DC, and takes bit 5 out of the moves) */
+	if (in[2] & NPB_COIN) pb[2] &= ~0x10;
+	if (in[2] & NPB_START) pb[2] &= ~0x20;
+	if (in[3] & NPB_COIN) pb[3] &= ~0x10;
+	if (in[3] & NPB_START) pb[3] &= ~0x20;
 	m->in.p1_p2 = (uint16_t)(pb[0] | (pb[1] << 8));
 	m->in.p3_p4 = (uint16_t)(pb[2] | (pb[3] << 8));
 	uint16_t c = 0x7f;

@@ -6,7 +6,11 @@
  *
  * The file, a step a line:
  *   char N           which of the five to choose (0 Peter Pan ... 4 Thudbutt); first line
- *   two              a second player joins too (the next of the five)
+ *   scene N          the game begins at scene N (0 to 14: stage 2 is scenes 2 and 3, stage 3 4 to 6, stage 4 7 and 8,
+ *                    stage 5 9 to 11, stage 6 12 to 14); first lines
+ *   two              a second player joins too
+ *   four             players two, three and four join (the cabinet is set for four for this run); the
+ *                    others fight by themselves: each walks to the enemy nearest it and hits it (the next of the five)
  *   rec [0]          the recording starts here (rec 0: stops, until the next rec: a cut)
  *   label TEXT       a caption from here on (written to the log with the recording's frame)
  *   home             walk to the middle of the screen
@@ -37,8 +41,9 @@
 
 typedef struct { char op[8]; char text[96]; int n, p; } Step;
 static Step steps[512];
-static int nsteps, at, step_frame, character, two_players, color_set = -1;
+static int nsteps, at, step_frame, character, two_players, four_players, color_set = -1;
 static bool recording, calm, dummies;
+static int first_scene = -1;   /* the game begins at this scene (of 0 to 14) instead of its first */
 static int rec_frames;
 static int near_reach = 27;
 static int side = 1;   /* the enemy is to the right (1) or left (-1) of the player */
@@ -56,8 +61,10 @@ bool demo_load(const char *path)
 		if (!strcmp(s->op, "label") || !strcmp(s->op, "place")) snprintf(s->text, sizeof(s->text), "%s", rest);
 		else if (!strcmp(s->op, "char")) { character = atoi(rest); continue; }
 		else if (!strcmp(s->op, "color")) { color_set = atoi(rest); continue; }
+		else if (!strcmp(s->op, "scene")) { first_scene = atoi(rest); continue; }
 		else if (!strcmp(s->op, "film")) { recording = true; continue; }   /* recorded from the first frame: the select screen too */   /* the colours to take after the character: that many to the right */
 		else if (!strcmp(s->op, "two")) { two_players = 1; continue; }
+		else if (!strcmp(s->op, "four")) { two_players = 1; four_players = 1; continue; }   
 		else sscanf(rest, "%95s %d %d", s->text, &s->n, &s->p);
 		if (!strcmp(s->op, "wait") || !strcmp(s->op, "calm") || !strcmp(s->op, "dummies")) s->n = atoi(s->text);
 		nsteps++;
@@ -109,19 +116,29 @@ static const GameActor *target(const GameActor *act, int n, const GameActor *me)
 /* the controls for this frame (frame counts from 1 at the board's reset) */
 void demo_frame(App *a, int frame)
 {
-	uint8_t p[2] = { 0, 0 };
+	uint8_t p[4] = { 0, 0, 0, 0 };
+	uint8_t sys34 = 0;   /* (players three and four: bit 0 start 3, 1 coin 3, 2 start 4, 3 coin 4) */
 	uint16_t coins = 0x7f, third = 0;
 	M92Inputs *in = &a->m->in;
+	if (four_players) in->dsw &= (uint16_t)~0x0200;   /* (the cabinet for four: the switch is read as the game goes, this run only) */
+	/* (the map before the first stage, "STARTE": the scene to come is the one asked for) */
+	if (first_scene >= 0 && frame < 1400 && !memcmp(&a->m->ram[0x0a], "TSRAET", 6) && a->m->ram[0x2e] == 0 && !a->m->ram[0x2f]) a->m->ram[0x2e] = (uint8_t)first_scene;
 	if (frame < 1400) {
 		/* a coin, start, the character (the cursor to the right), the button */
 		if (frame >= 600 && frame < 608) coins &= ~0x04;
 		if (frame >= 640 && frame < 648) coins &= ~0x01;
 		if (two_players) {
-			if (frame >= 610 && frame < 618) coins &= ~0x04;
+			if (frame >= 610 && frame < 618) coins &= four_players ? ~0x08 : ~0x04;   /* (a cabinet for four has a coin slot for each) */
 			if (frame >= 650 && frame < 658) coins &= ~0x02;
 			if (frame >= 742 && frame < 750) p[1] |= 0x80;
 			if (frame >= 792 && frame < 800) p[1] |= 0x80;
 		}
+		if (four_players)
+			for (int q = 2; q < 4; q++) {
+				if (frame >= 580 + 20 * q && frame < 588 + 20 * q) sys34 |= (uint8_t)(q == 2 ? 0x02 : 0x08);
+				if (frame >= 640 + 20 * q && frame < 648 + 20 * q) sys34 |= (uint8_t)(q == 2 ? 0x01 : 0x04);
+				if ((frame >= 744 + 4 * q && frame < 752 + 4 * q) || (frame >= 794 + 4 * q && frame < 802 + 4 * q)) p[q] |= 0x80;
+			}
 		for (int k = 0; k < character; k++)
 			if (frame >= 690 + 8 * k && frame < 694 + 8 * k) p[0] |= 0x01;
 		if ((frame >= 730 && frame < 738) || (frame >= 780 && frame < 788)) p[0] |= 0x80;
@@ -252,7 +269,8 @@ void demo_frame(App *a, int frame)
 					if (still > 40) { around = 90; still = 0; }
 					if (me) { last_x = me->x; last_scroll = scroll; }
 					p[0] |= 0x01;
-					if (around > 0) { around--; p[0] |= 0x04; }
+					/* (or something to break is in the way: barrels, crates, a wall) */
+					if (around > 0) { around--; if (around > 45) p[0] |= 0x04; if (around % 12 < 2) p[0] |= 0x80; }
 				}
 				else if (me->x > 262) p[0] |= 0x02;
 				else if (me->x < 250) p[0] |= 0x01;
@@ -263,6 +281,13 @@ void demo_frame(App *a, int frame)
 				if (abs(dx) < 12 && abs(dy) < 6) {
 					if (me->left != (side < 0) && !(p[0] & 0x03)) p[0] |= side > 0 ? 0x01 : 0x02;
 					if (step_frame % 12 < 2) p[0] |= 0x80;
+				} else {
+					/* (it cannot be got to: something to break stands between, crates or barrels) */
+					static int at_x, at_y, held_up, breaking;
+					if (me->x == at_x && me->y == at_y) held_up++; else held_up = 0;
+					at_x = me->x; at_y = me->y;
+					if (held_up > 30) { breaking = 60; held_up = 0; }
+					if (breaking > 0) { breaking--; if (breaking % 12 < 2) p[0] |= 0x80; }
 				}
 			}
 			next = step_frame >= atoi(s->text);
@@ -299,7 +324,63 @@ void demo_frame(App *a, int frame)
 				me->state, a->m->ram[0x854e], me->x, me->y, me->z, me->left ? 'L' : 'R', p[0], third & 0x0f00 ? "H" : "", third & 0xf000 ? " S" : "", a->m->ram[0x8530] | (a->m->ram[0x8531] << 8), a->m->ram[0x853e] | (a->m->ram[0x853f] << 8), a->m->ram[0x8579], (int16_t)(a->m->ram[0x74] | (a->m->ram[0x75] << 8)), a->m->ram[0x8559], a->m->ram[0x856d], (int8_t)a->m->ram[0x8339], enemy_health, plus_bar(a->m, 0), plus_super(a->m), en ? en->state : "-");
 		if (next) { at++; step_frame = 0; }
 	}
+	if (four_players && frame >= 1400) {
+		static GameActor all[GAME_MAX_ACTORS];
+		const int na = game_actors(a->m, all, GAME_MAX_ACTORS);
+		for (int q = 1; q < 4; q++) {
+			const GameActor *pl = NULL, *best = NULL;
+			for (int i = 0; i < na; i++) if (all[i].player == q) pl = &all[i];
+			if (!pl) {
+				/* (not in yet: one who did not get in at the select screen joins the game going on: a coin, start,
+				 * the button, now and then) */
+				const int t = (frame + 70 * q) % 360;
+				if (t < 8) { if (q == 1) coins &= ~0x08; else sys34 |= (uint8_t)(q == 2 ? 0x02 : 0x08); }
+				if (t >= 20 && t < 28) coins &= ~0x04;   /* (and one in the first slot: with the coins set to a common chute, theirs count there) */
+				if (t >= 40 && t < 48) { if (q == 1) coins &= ~0x02; else sys34 |= (uint8_t)(q == 2 ? 0x01 : 0x04); }
+				if (t >= 80 + 12 * (frame / 360 % 3) && t < 84 + 12 * (frame / 360 % 3)) p[q] |= 0x01;   /* (another hero, if the first is taken) */
+				if ((t >= 120 && t < 128) || (t >= 180 && t < 188)) p[q] |= 0x80;
+				continue;
+			}
+			int bd = 1 << 30;
+			for (int i = 0; i < na; i++) {
+				const GameActor *e = &all[i];
+				if (e->player >= 0 || e->health <= 0) continue;
+				const int d = abs(e->x - pl->x) + 2 * abs(e->y - pl->y);
+				if (d < bd) { bd = d; best = e; }
+			}
+			uint8_t k = 0;
+			const GameActor *lead = NULL;
+			for (int i = 0; i < na; i++) if (all[i].player == 0) lead = &all[i];
+			if (best && abs(best->x - pl->x) > 150 && lead) best = NULL;   /* (far off: stay with the first player instead) */
+			if (!best) {
+				/* beside the first player, each in a place of its own */
+				static const int fx[4] = { 0, -48, 40, -24 }, fy[4] = { 0, 28, -26, -44 };
+				if (lead) {
+					const int dx = lead->x + fx[q] - pl->x, dy = lead->y + fy[q] - pl->y;
+					if (dx > 6) k |= 0x01; else if (dx < -6) k |= 0x02;
+					if (dy > 3) k |= 0x08; else if (dy < -3) k |= 0x04;
+				}
+			} else {
+				const int sd = best->x > pl->x ? 1 : -1, want = best->x - sd * (26 + 4 * q), dx = want - pl->x, dy = best->y - pl->y;
+				if (dx > 4) k |= 0x01; else if (dx < -4) k |= 0x02;
+				if (dy > 2) k |= 0x08; else if (dy < -2) k |= 0x04;
+				if (abs(dx) < 14 && abs(dy) < 6) {
+					if (pl->left != (sd < 0) && !(k & 3)) k |= sd > 0 ? 0x01 : 0x02;
+					if ((frame + 5 * q) % 12 < 2) k |= 0x80;
+				}
+			}
+			p[q] = k;
+		}
+	}
 	in->p1_p2 = (uint16_t)((uint8_t)~p[0] | ((uint8_t)~p[1] << 8));
-	in->p3_p4 = 0xffff;
+	{
+		/* players three and four, their starts and coins in their own bytes */
+		uint8_t b3 = (uint8_t)~p[2], b4 = (uint8_t)~p[3];
+		if (sys34 & 0x01) b3 &= (uint8_t)~0x20;   /* (start 0x20, coin 0x10) */
+		if (sys34 & 0x02) b3 &= (uint8_t)~0x10;
+		if (sys34 & 0x04) b4 &= (uint8_t)~0x20;
+		if (sys34 & 0x08) b4 &= (uint8_t)~0x10;
+		in->p3_p4 = four_players ? (uint16_t)(b3 | (b4 << 8)) : 0xffff;
+	}
 	in->coins = (uint16_t)(coins | third);
 }

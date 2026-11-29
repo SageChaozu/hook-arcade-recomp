@@ -76,6 +76,8 @@ static const uint32_t block_area[2][2] = { { 0x4c440u, 0x503c0u }, { 0x2c080u, 0
 /* an arrival; x is counted from where the stretch begins. timed: it comes `when` after the screen has stopped at x
  * (bits 8-12 of `when`: 0 half a second, 1 0.8, 2 1, 3 1.5, 4 2, 5 2.5, 6 3, 7 4, 8 5 seconds...) */
 typedef struct { uint16_t x; int16_t dx; uint16_t y, z; uint16_t who; uint8_t k; uint8_t timed; uint16_t when; } Arrive;
+#define B_GAMES 0xfe
+#define B_SAME 0xff
 #define MUST 0xc000u                /* (z) it must be beaten for the screen to move on, and counts among those on the screen */
 #define RIGHT 448                   /* (dx) from past the screen's right edge, or its left */
 #define LEFT 64
@@ -97,7 +99,9 @@ typedef struct {
 	uint16_t map_a, cols_a;         /* A's map and its columns */
 	uint16_t map_b;                 /* B's map */
 	uint8_t loop_b;                 /* B repeats after this many columns; or (0): */
-	uint8_t cut_b, more_b;          /* ... B has this many more columns before column cut_b (the first ones again) */
+	uint8_t cut_b, more_b;          /* ... B has this many more columns before column cut_b (the first ones again); or
+	                                 * cut_b B_GAMES: B is left to the game (it repeats by itself, or is not used);
+	                                 * B_SAME: B is a second layer of the same place, and is given A's stretch too */
 	uint16_t cut;                   /* the stretch goes in before this column of A */
 	uint8_t ncols;
 	uint8_t floor_row;              /* the block rows from here down are the floor */
@@ -105,9 +109,9 @@ typedef struct {
 	int8_t edge_row;                /* the block row the floor's far edge is in (mirrored columns have theirs put right), or -1 */
 	const Op *ops; int nops;
 	const Hue *hues; int nhues;
-	const Arrive *arrive; int narrive;
+	const Arrive *arrive; int narrive;   /* (none: the scene's own enemies come again, and two fights: see own_arrivals) */
 	const Stop *stops; int nstops;
-	uint16_t most[4];               /* how many enemies at a time in the stretch, for 1 to 4 players */
+	uint16_t most[4];               /* how many enemies at a time in the stretch, for 1 to 4 players (0: as the scene has it) */
 	uint32_t sign;                  /* what A's map must hash to: the program this was made for */
 } Stretch;
 
@@ -213,12 +217,27 @@ static const Arrive tavern_arrive[] = {
 };
 static const Stop tavern_stops[] = { { 352, R_NOTHING, R_WON, 14 }, { 768, R_NOTHING, R_WON, 14 } };
 
+/* ---- the later stages ------------------------------------------------------------------------------------
+ * Where a scene's map comes round to the same column again after sixteen, those sixteen are let in again (twice):
+ * more of the same palisade, cave or deck, joined without a seam. Who comes there is who comes in the scene. */
+static const Op again_2[] = { { O_COLS, 0, 7, 16 }, { O_COLS, 16, 7, 16 } };
+static const Op again_3[] = { { O_COLS, 0, 7, 16 }, { O_COLS, 16, 7, 16 } };   /* (the forest: the ground is the same there, and the join is inside a tree like the one it leaves) */
+static const Op again_5[] = { { O_COLS, 0, 1, 16 }, { O_COLS, 16, 1, 16 } };
+static const Op again_7[] = { { O_COLS, 0, 8, 16 }, { O_COLS, 16, 8, 16 } };
+static const Op again_10[] = { { O_COLS, 0, 14, 16 }, { O_COLS, 16, 14, 16 } };
+
 #define N(a) ((int)(sizeof(a) / sizeof((a)[0])))
+#define WHOLE 8, 1, 1, -1          /* (whole columns of the scene: no floor of its own to keep in step) */
 static const Stretch stretches[] = {
 	{ 0, 0x05a8, 44, 0x0868, 25, 0, 0, 24, 32, 5, 20, 4, 4, street_ops, N(street_ops), street_hues, N(street_hues),
 	  street_arrive, N(street_arrive), street_stops, N(street_stops), { 3, 3, 4, 4 }, 0xf2b24f69u },
 	{ 1, 0x0a28, 52, 0x0d68, 0, 13, 19, 16, 32, 5, 0, 2, -1, tavern_ops, N(tavern_ops), NULL, 0,
 	  tavern_arrive, N(tavern_arrive), tavern_stops, N(tavern_stops), { 3, 3, 3, 4 }, 0x0cb4d5e1u },
+	{ 2, 0x1008, 42, 0x12c8, 0, B_GAMES, 0, 23, 32, WHOLE, again_2, N(again_2), NULL, 0, NULL, 0, NULL, 0, { 0 }, 0x06e46bf0u },
+	{ 3, 0x1498, 62, 0x18d8, 0, B_GAMES, 0, 23, 32, WHOLE, again_3, N(again_3), NULL, 0, NULL, 0, NULL, 0, { 0 }, 0xdae39810u },
+	{ 5, 0x1f98, 42, 0, 0, B_GAMES, 0, 17, 32, WHOLE, again_5, N(again_5), NULL, 0, NULL, 0, NULL, 0, { 0 }, 0xb242d8c2u },
+	{ 7, 0x2958, 62, 0x2d98, 0, B_SAME, 0, 24, 32, WHOLE, again_7, N(again_7), NULL, 0, NULL, 0, NULL, 0, { 0 }, 0xf1a85b6du },
+	{ 10, 0x4420, 54, 0, 0, B_GAMES, 0, 30, 32, WHOLE, again_10, N(again_10), NULL, 0, NULL, 0, NULL, 0, { 0 }, 0x544e836bu },
 };
 #define STRETCHES N(stretches)
 #define MOST_COLS 48
@@ -226,6 +245,10 @@ static const Stretch stretches[] = {
 /* ---- what was built ------------------------------------------------------------------------------------- */
 static bool built;
 static uint16_t new_col[STRETCHES][MOST_COLS];   /* each column's place in the maps' segment */
+static int16_t from_col[STRETCHES][MOST_COLS];   /* the scene's column it is a copy of (-1: none) */
+static uint8_t stop_n[STRETCHES];                /* the stretch's stops, as written (where, and the time each gives) */
+static uint16_t stop_x[STRETCHES][4];
+static uint8_t stop_time[STRETCHES][4];
 
 static uint16_t rd16(const uint8_t *p, uint32_t a) { return (uint16_t)(p[a] | (p[a + 1] << 8)); }
 static void wr16(uint8_t *p, uint32_t a, uint16_t v) { p[a] = (uint8_t)v; p[a + 1] = (uint8_t)(v >> 8); }
@@ -441,6 +464,51 @@ static bool block_word(uint8_t *program, const uint8_t *rom, const Stretch *s, i
 	return true;
 }
 
+/* A stretch with no arrivals of its own: the scene's enemies come again. Those of the scene's list that walk on from
+ * an edge of the screen and must be beaten are taken in turn, one every 64 dots, from the side they come from in the
+ * scene. At three eighths and three quarters of the way the screen stops for four who come some time after: these are
+ * taken from those the scene itself brings on at its stops (some kinds wait where they arrive until the screen moves
+ * on, and at a stop would wait for ever: the scene's own choice for a stop is one that does not). Who comes at the
+ * scene's last position (its boss and his company) is left out of both. */
+static Arrive own[72];
+static Stop own_stops[2];
+static int own_arrivals(const uint8_t *rom, const Stretch *s, int *nstops)
+{
+	uint32_t walk[48], timed[24];
+	int nw = 0, nt = 0, n = 0, last = 0;
+	const int length = 32 * s->ncols, hold[2] = { (length * 3 / 8) & ~15, (length * 3 / 4) & ~15 };
+	const uint32_t list = far_at(rom, S2 + T_ARRIVE + 4u * s->scene);
+	for (uint32_t a = list; rd16(rom, a) != 0xffff; a += (rd16(rom, a) & 0x8000) ? 12 : 11)
+		if ((rd16(rom, a) & 0x7fff) > last) last = rd16(rom, a) & 0x7fff;
+	for (uint32_t a = list; rd16(rom, a) != 0xffff; a += (rd16(rom, a) & 0x8000) ? 12 : 11) {
+		const int dx = (int16_t)rd16(rom, a + 2);
+		if ((rd16(rom, a) & 0x7fff) >= last || !(rd16(rom, a + 6) & 0x8000) || (rd16(rom, a + 6) & 0x1ff) || !(dx >= 416 || (dx >= 32 && dx <= 96))) continue;
+		if (rd16(rom, a) & 0x8000) { if (nt < N(timed)) timed[nt++] = a; }
+		else if (nw < N(walk)) walk[nw++] = a;
+	}
+	*nstops = 0;
+	if (nw < 2) return 0;
+	if (nt >= 2) {
+		for (int k = 0; k < 2; k++) { own_stops[k].x = (uint16_t)hold[k]; own_stops[k].reach = R_NOTHING; own_stops[k].check = R_WON; own_stops[k].time = 12; }
+		*nstops = 2;
+	}
+	int turn = 3, turn_t = 1;
+	for (int x = 32, h = 0; x < length - 16 && n < N(own) - 6; x += 64) {
+		while (*nstops && h < 2 && hold[h] <= x) {
+			for (int j = 0; j < 4; j++) {
+				const uint32_t a = timed[turn_t++ * 3 % nt];
+				own[n++] = (Arrive){ (uint16_t)hold[h], (int16_t)rd16(rom, a + 2), rd16(rom, a + 4), rd16(rom, a + 6), rd16(rom, a + 8), 0, 1, (uint16_t)(j << 8) };
+			}
+			h++;
+		}
+		if (*nstops && x >= hold[0] - 48 && x <= hold[0] + 16) continue;   /* (room before a fight) */
+		if (*nstops && x >= hold[1] - 48 && x <= hold[1] + 16) continue;
+		const uint32_t a = walk[turn++ * 5 % nw];
+		own[n++] = (Arrive){ (uint16_t)x, (int16_t)rd16(rom, a + 2), rd16(rom, a + 4), rd16(rom, a + 6), rd16(rom, a + 8), rom[a + 10], 0, 0 };
+	}
+	return n;
+}
+
 bool plus_levels_install(M92 *m, uint8_t *program, const uint8_t *rom)
 {
 	built = false;
@@ -468,6 +536,12 @@ bool plus_levels_install(M92 *m, uint8_t *program, const uint8_t *rom)
 	for (int i = 0; i < STRETCHES; i++) {
 		const Stretch *s = &stretches[i];
 		const uint16_t cut_x = (uint16_t)(32 * s->cut - 320), more = (uint16_t)(32 * s->ncols);
+		const Arrive *arrive = s->arrive;
+		const Stop *stops = s->stops;
+		int narrive = s->narrive, nstops = s->nstops;
+		if (!arrive) { arrive = own; stops = own_stops; narrive = own_arrivals(rom, s, &nstops); }
+		stop_n[i] = (uint8_t)(nstops > 4 ? 4 : nstops);
+		for (int k = 0; k < stop_n[i]; k++) { stop_x[i][k] = stops[k].x; stop_time[i][k] = stops[k].time; }
 		/* the tiles of the floor: what the plain columns have from the floor's rows down, and the lower three
 		 * quarters of the row its far edge is in */
 		memset(floor_tile, 0, sizeof(floor_tile));
@@ -487,6 +561,7 @@ bool plus_levels_install(M92 *m, uint8_t *program, const uint8_t *rom)
 				same = g;
 				for (int r = 0; r < 8; r++) if (rd16(rom, MAP_SEG + s->map_a + 16u * (unsigned)g + 2u * (unsigned)r) != w[r]) { same = -1; break; }
 			}
+			from_col[i][c] = (int16_t)same;
 			if (same >= 0) { new_col[i][c] = (uint16_t)(s->map_a + 16 * same); continue; }
 			if (col_at + 16 > COLS_TO) return false;
 			for (int r = 0; r < 8; r++) wr16(program, col_at + 2u * (unsigned)r, w[r]);
@@ -503,8 +578,8 @@ bool plus_levels_install(M92 *m, uint8_t *program, const uint8_t *rom)
 				const unsigned len = x == 0xffff ? 0 : (x & 0x8000) ? 12 : 11;
 				const uint16_t at = x == 0xffff ? 0xffff : (uint16_t)(x & 0x7fff);
 				/* the stretch's that come before this one */
-				while (next < s->narrive && (at == 0xffff || at >= cut_x)) {
-					const Arrive *a = &s->arrive[next];
+				while (next < narrive && (at == 0xffff || at >= cut_x)) {
+					const Arrive *a = &arrive[next];
 					if (list_at + 14 > LISTS_TO) return false;
 					wr16(program, list_at, (uint16_t)((cut_x + a->x) | (a->timed ? 0x8000 : 0)));
 					wr16(program, list_at + 2, (uint16_t)a->dx);
@@ -534,11 +609,11 @@ bool plus_levels_install(M92 *m, uint8_t *program, const uint8_t *rom)
 			int next = 0;
 			for (;;) {
 				const uint16_t x = rd16(rom, src);
-				while (next < s->nstops && (x == 0xffff || x >= cut_x)) {
+				while (next < nstops && (x == 0xffff || x >= cut_x)) {
 					if (list_at + 12 > LISTS_TO) return false;
-					wr16(program, list_at, (uint16_t)(cut_x + s->stops[next].x));
-					wr16(program, list_at + 2, s->stops[next].reach); wr16(program, list_at + 4, 0x0040);
-					wr16(program, list_at + 6, s->stops[next].check); wr16(program, list_at + 8, 0x0040);
+					wr16(program, list_at, (uint16_t)(cut_x + stops[next].x));
+					wr16(program, list_at + 2, stops[next].reach); wr16(program, list_at + 4, 0x0040);
+					wr16(program, list_at + 6, stops[next].check); wr16(program, list_at + 8, 0x0040);
 					list_at += 10;
 					next++;
 				}
@@ -569,7 +644,8 @@ bool plus_levels_install(M92 *m, uint8_t *program, const uint8_t *rom)
 						list_at += 10;
 					}
 					wr16(program, list_at, (uint16_t)(cut_x + more));
-					for (int p = 0; p < 4; p++) wr16(program, list_at + 2 + 2u * (unsigned)p, s->most[p]);
+					for (int p = 0; p < 4; p++)
+						wr16(program, list_at + 2 + 2u * (unsigned)p, s->most[0] ? s->most[p] : x != 0xffff ? rd16(rom, src + 2 + 2u * (unsigned)p) : 3);
 					list_at += 10;
 					put = true;
 				}
@@ -589,6 +665,7 @@ bool plus_levels_install(M92 *m, uint8_t *program, const uint8_t *rom)
 			const uint16_t back = rd16(rom, S2 + T_BACK + 2u * s->scene);
 			if (back != 0xffff && back >= cut_x) wr16(program, S2 + T_BACK + 2u * s->scene, (uint16_t)(back + more));
 		}
+		if (say) fprintf(stderr, "levels: scene %d: %d arrivals, %d stops\n", s->scene, narrive, nstops);
 		if (say) fprintf(stderr, "levels: scene %d: %d columns more from column %d (x %d); lists to %05x, columns to %05x, %d new blocks, tiles to %03x\n",
 			s->scene, s->ncols, s->cut, cut_x, (unsigned)list_at, (unsigned)col_at, nmade, tile_next);
 	}
@@ -644,23 +721,31 @@ void plus_levels_frame(M92 *m)
 	for (int i = 0; i < STRETCHES; i++) {
 		const Stretch *s = &stretches[i];
 		if (s->scene != scene) continue;
-		/* A: the record is this scene's (its map, eight rows) */
-		if (rd16(ram, REC_A + 0x12) != s->map_a || rd16(ram, REC_A + 0xe) != 8) continue;
+		/* The scene is being played (its task is one of the "STGE.."), and A's record is set up: eight rows. (What
+		 * else the record holds is no sign of whose it is: not every scene writes all of it.) */
+		if (memcmp(&ram[0x0a], "TSEG", 4) || rd16(ram, REC_A + 0xe) != 8) continue;
 		{
 			const int right = (int16_t)rd16(ram, REC_A + 4), left = (int16_t)rd16(ram, REC_A + 0xa);
 			/* the game steps a pointer on by a column and writes what is there: so one short of the column due */
 			wr16(ram, REC_A + 2, (uint16_t)(column_a(s, i, 16 + right / 32) - 16));
 			wr16(ram, REC_A + 8, (uint16_t)(column_a(s, i, 1 + (left < 0 ? -1 : left / 32)) + 16));
 		}
-		if (rd16(ram, REC_B + 0x12) == s->map_b && rd16(ram, REC_B + 0xe) == 8) {
+		if (s->map_b && rd16(ram, REC_B + 0xe) == 8) {
 			const int right = (int16_t)rd16(ram, REC_B + 4);
 			int v = 12 + right / 32;
-			if (s->loop_b) v %= s->loop_b;
-			else if (v >= s->cut_b + s->more_b) v -= s->more_b;
-			else if (v >= s->cut_b) v = (v - s->cut_b) % s->cut_b;
-			wr16(ram, REC_B + 2, (uint16_t)(s->map_b + 16 * v - 16));
-			wr16(ram, REC_B + 0x10, 0x4000);   /* (the game's own repeating: never) */
-			wr16(ram, REC_B + 0xc, 0x7fff);    /* and B goes as far as A takes it */
+			wr16(ram, REC_B + 0xc, 0x7fff);    /* B goes as far as A takes it */
+			if (s->cut_b != B_GAMES) {
+				if (s->loop_b) v %= s->loop_b;
+				else if (s->cut_b == B_SAME) {
+					/* the same columns as A has there */
+					if (v >= s->cut + s->ncols) v -= s->ncols;
+					else if (v >= s->cut) v = from_col[i][v - s->cut] >= 0 ? from_col[i][v - s->cut] : s->cut;
+				}
+				else if (v >= s->cut_b + s->more_b) v -= s->more_b;
+				else if (v >= s->cut_b) v = (v - s->cut_b) % s->cut_b;
+				wr16(ram, REC_B + 2, (uint16_t)(s->map_b + 16 * v - 16));
+				wr16(ram, REC_B + 0x10, 0x4000);   /* (the game's own repeating: never) */
+			}
 		}
 		/* the other colours, from what the scene's own are just now */
 		if (s->nhues) {
@@ -672,11 +757,11 @@ void plus_levels_frame(M92 *m)
 		{
 			const unsigned limit = rd16(ram, REC_A + 0xc), cut_x = 32u * s->cut - 320;
 			uint8_t given = m->mod[MOD_SCENE] == scene + 1 ? m->mod[MOD_GIVEN] : 0, now = 0;
-			for (int k = 0; k < s->nstops && k < 8; k++)
-				if (limit > cut_x + s->stops[k].x) {
+			for (int k = 0; k < stop_n[i]; k++)
+				if (limit > cut_x + stop_x[i][k]) {
 					now |= (uint8_t)(1 << k);
 					if (!(given & (1 << k))) {
-						const unsigned t = ram[TIME] + s->stops[k].time;
+						const unsigned t = ram[TIME] + stop_time[i][k];
 						ram[TIME] = (uint8_t)(t > 60 ? 60 : t);
 					}
 				}

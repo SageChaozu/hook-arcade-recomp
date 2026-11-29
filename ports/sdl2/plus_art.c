@@ -20,7 +20,7 @@
  * hit may begin: shown shorter, with a new picture every other frame, a chain read as a figure flickering. One
  * that goes up or comes down is the same tiles placed a little higher each two frames, along a curve.
  *   the roll   the roll a player comes back into the game with: the game's own pictures and box
- *   the clear  the desperation move: nothing of ours, the game's script
+ *   the clear  the special attack: nothing of ours, the game's script
  *
  * How the game draws (found by reading how it builds its sprite list): a
  * picture record of a script names sprite definitions: an even number is an
@@ -899,7 +899,7 @@ unsigned plus_art_build(M92 *m, uint8_t *p, const uint8_t *rom, unsigned at, uns
 		dump_count = 0;
 		const uint32_t req = far_at(rom, REQUEST_LISTS + 4u * (unsigned)ch);
 		if (req < PLAYER_SEG || req >= PLAYER_SEG + 0x10000) continue;
-		const unsigned stand = rd16(rom, req + 6), desperate = rd16(rom, req + 10);
+		const unsigned stand = rd16(rom, req + 6), special = rd16(rom, req + 10);
 		/* the character's own pictures that the moves are made of: standing, its jumping attack, its diving
 		 * attack, and the roll it comes back into the game with (where the script it is first given jumps to) */
 		static Pic sp[6], kp[16], dp[16], rp[16], lp[8], hp[16];
@@ -1040,8 +1040,8 @@ unsigned plus_art_build(M92 *m, uint8_t *p, const uint8_t *rom, unsigned at, uns
 				t->until = (uint8_t)((move == NEWMOVE_U1 || move == NEWMOVE_U2) && hold_last ? hold_last : 255);
 			}
 		}
-		/* ---- the clearing of the place round one: the game's desperation move, as it is ---- */
-		move_script[ch][NEWMOVE_CLEAR] = (uint16_t)desperate;
+		/* ---- the clearing of the place round one: the game's special attack, as it is ---- */
+		move_script[ch][NEWMOVE_CLEAR] = (uint16_t)special;
 		/* the character's attacks are read from the longer list from now on */
 		wr16(p, ATTACK_LISTS + 4u * (unsigned)ch, 0xbc80u + 0x180u * (unsigned)ch);
 		wr16(p, ATTACK_LISTS + 4u * (unsigned)ch + 2, 0x2040);

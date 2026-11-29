@@ -25,9 +25,9 @@
  *   last hit turns its ending into three hits of ours, the last a launcher
  *   that throws who it hits across the screen (the enemy is put into the
  *   script the game has for one that a player has thrown); special is the
- *   desperation move, forward and special the roll a player comes back
- *   into the game with, each for the health the desperation move costs;
- *   special held with a full super bar is the super desperation. A script
+ *   special attack, forward and special the roll a player comes back
+ *   into the game with, each for the health the special attack costs;
+ *   special held with a full super bar is the EX special attack. A script
  *   is started as the game starts one: its offset into the object's +0x30,
  *   and the picture timer and loop count cleared.
  * - The boss rush: of each stage only its last scene is played, the one its
@@ -36,7 +36,7 @@
  *   quarter of their health, the bosses half as much again.
  * - (Switched off for now, RALLY_ON.) The team move, the rally: two, three or four players who stand close
  *   and press attack and jump together within a fifth of a second of each
- *   other all go into their desperation moves at once, are given some health back, and for four
+ *   other all go into their special attacks at once, are given some health back, and for four
  *   seconds every hit of the players takes half as much again for each
  *   player beyond the first who joined.
  *
@@ -129,8 +129,8 @@ const char *plus_option_help(int option)
 		"How much each of their hits takes from you.",
 		"How long they stand about before they make their next move.",
 		"How much each of your hits takes from them.",
-		"Hold forward at the combo's end: three more hits and a launcher. Special: desperation; forward + Special: the roll; hold Special with a full bar: super.",
-		"Stage 1 is twice as long: more of the pirate town and its tavern, with new fights.",
+		"Hold forward at the combo's end: three more hits and a launcher. Special: the Special Attack; forward + Special: the roll; hold Special with a full bar: the EX Special Attack.",
+		"Longer stages with new fights: stage 1 twice as long, stages 2 to 5 about half as long again.",
 		"The game's own stages, or the bosses one after another.",
 	};
 	return help[option];
@@ -447,7 +447,7 @@ void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 #define MOD_AGE 48              /* [48..51] frames since the player last stood or walked */
 #define MOD_MINE 52             /* [52..55] frames one of our moves has been going (so that it is seen before it is cut short) */
 #define MOD_BAR 60              /* [60..63] the super bar */
-#define MOD_SUPER 64            /* [64..67] frames of a super desperation still to run */
+#define MOD_SUPER 64            /* [64..67] frames of a EX special attack still to run */
 #define MOD_BOTH 68             /* [68..71] frames attack and jump have been held together */
 #define MOD_PAID 72             /* [72..75] the roll going on has taken its health */
 #define MOD_CHAIN 76            /* [76..79] hits of the game's combo landed in the chain so far ([80..83]: one had landed the frame before; [84..87]: frames standing) */
@@ -471,8 +471,8 @@ void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 #define FLY_SPEED 0x600         /* 256ths of a dot a frame */
 #define HEAVY_WAIT 40
 #define BUFFER_FRAMES 14
-#define HOLD_FRAMES 14          /* special held this long into the desperation move, with the bar full: the super */
-#define MOVE_COST 9             /* what the desperation move takes when it hits, and so the roll */
+#define HOLD_FRAMES 14          /* special held this long into the special attack, with the bar full: the super */
+#define MOVE_COST 9             /* what the special attack takes when it hits, and so the roll */
 #define MOVE_FLOOR 3            /* ... but never to below this; at this or under, neither can be begun */
 #define JUG_UP 1
 #define JUG_DOWN 2
@@ -482,13 +482,13 @@ void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 #define JUG_FRAMES 150          /* the longest one is kept in the air */
 #define JUG_FLOOR_FRAMES 64     /* how long one on the floor can still be hit */
 #define JUG_REACH 32            /* in the air, it is kept this far ahead of who is fighting it there */
-#define SUPER_BLAST_AT 26        /* frames into the super desperation at which everyone on the screen is thrown */
-#define SUPER_BLAST_DAMAGE 24     /* what the blast takes from everyone on the screen: more than twice what a desperation move's blow takes (7 to 10) */
+#define SUPER_BLAST_AT 26        /* frames into the EX special attack at which everyone on the screen is thrown */
+#define SUPER_BLAST_DAMAGE 24     /* what the blast takes from everyone on the screen: more than twice what a special attack's blow takes (7 to 10) */
 #define DRAW_TO 30              /* one of our hits draws the player on to this far from who is ahead */
 #define DRAW_STEP 2             /* ... by at most this many dots a frame, for its first frames */
 #define DRAW_FRAMES 10
 #define LOW_HEALTH 14           /* at or under this (of 50) the bar builds twice as fast */
-#define RALLY_ON 0              /* the team move is switched off for now (as it stood it made little sense: each who joined only did a desperation move) */
+#define RALLY_ON 0              /* the team move is switched off for now (as it stood it made little sense: each who joined only did a special attack) */
 #define RALLY_WINDOW 12
 #define RALLY_FRAMES 240
 #define RALLY_REACH_X 96
@@ -664,14 +664,14 @@ void plus_frame(M92 *m, const PlusRules *r)
 	 *                      A press with the stick another way begins a route the chain has not been through
 	 *                      yet; once in the air it is the air route to its end. Who is put in the air or on
 	 *                      the floor by these can be fought there (see MOD_FLY), ten hits at the most.
-	 *   special            the game's desperation move, as ever: it takes health when it hits, and cannot
+	 *   special            the game's special attack, as ever: it takes health when it hits, and cannot
 	 *                      be begun without health to spare
 	 *   forward + special  the roll (the move a player comes back into the game with): the same price,
 	 *                      the same rule; standing, or as any hit lands
 	 *   special held       with the super bar full (it builds as hits land, twice as fast when health is
-	 *                      low): the desperation move becomes the super desperation, and the bar is spent:
+	 *                      low): the special attack becomes the EX special attack, and the bar is spent:
 	 *                      everyone on the screen thrown outward and hurt (more than twice what the
-	 *                      desperation move's blow takes), and hits three times as hard while it lasts; who
+	 *                      special attack's blow takes), and hits three times as hard while it lasts; who
 	 *                      that finishes is thrown and done for as it lands
 	 *
 	 * Presses are remembered for a moment (made a little before a hit lands, they still count), and the
@@ -702,7 +702,7 @@ void plus_frame(M92 *m, const PlusRules *r)
 			uint8_t *st = &m->ram[(0x8300 + 0x80 * p) & 0xffff];
 			const int ch = m->ram[obj + 0x5a], health = (int8_t)st[0x39];
 			const bool forward = (pad & ((m->ram[obj + 0x16] & 2) ? 2 : 1)) != 0;   /* the stick, the way the player faces */
-			/* the super desperation: the desperation move is going, special has been held since it began, the bar is full */
+			/* the EX special attack: the special attack is going, special has been held since it began, the bar is full */
 			if (!m->mod[MOD_SUPER + p] && state == 0xb4 && m->mod[MOD_BAR + p] >= PLUS_BAR_FULL &&
 				m->mod[MOD_AGE + p] >= HOLD_FRAMES && m->mod[MOD_AGE + p] <= HOLD_FRAMES + 16 && m->mod[MOD_BOTH + p] >= HOLD_FRAMES) {
 				m->mod[MOD_BAR + p] = 0;
@@ -734,7 +734,7 @@ void plus_frame(M92 *m, const PlusRules *r)
 			else if (m->mod[MOD_LINK + p] && (ours || state > 1 || --m->mod[MOD_LINK + p] == 0)) m->mod[MOD_LINK + p] = 0;
 			const int last = ours ? mine : m->mod[MOD_LINK + p] && can ? m->mod[MOD_LINKMOVE + p] - 1 : -1;
 			const bool hit_of_ours = landed && (weak || seen);
-			/* the roll takes its health as the desperation move does: when it hits, and never the last of it */
+			/* the roll takes its health as the special attack does: when it hits, and never the last of it */
 			if (mine == NEWMOVE_ROLL && landed && !m->mod[MOD_PAID + p]) {
 				m->mod[MOD_PAID + p] = 1;
 				const int left = health - MOVE_COST < MOVE_FLOOR ? MOVE_FLOOR : health - MOVE_COST;
@@ -801,7 +801,7 @@ void plus_frame(M92 *m, const PlusRules *r)
 				}
 			}
 			/* The roll asked for but not yet to be had (the hit it is to follow has not landed): the game is not
-			 * shown the jump button meanwhile, or it would begin the desperation move on attack and jump. */
+			 * shown the jump button meanwhile, or it would begin the special attack on attack and jump. */
 			if (move < 0 && m->mod[MOD_BUF + p] && j_held) {
 				if (p < 2) m->in.p1_p2 |= (uint16_t)(0x40 << (8 * p));
 				else m->in.p3_p4 |= (uint16_t)(0x40 << (8 * (p - 2)));
@@ -900,7 +900,7 @@ void plus_frame(M92 *m, const PlusRules *r)
 			if (now < 1) {
 				/* More than it had left. The game has already begun its reeling from a blow it lived through, so
 				 * it is left the last of its health for the next blow to take; but a blow of the super
-				 * desperation throws it across the screen, to be finished as it lands. */
+				 * special attack throws it across the screen, to be finished as it lands. */
 				const int sp = plus_super_player(m);
 				now = sp >= 0 && fly(m, s, obj, 0x8500u + 0x100u * (unsigned)sp, (int16_t)r16(m, obj + 0x22) < (int16_t)r16(m, 0x8522u + 0x100u * (unsigned)sp)) ? 0 : 1;
 			}
@@ -961,7 +961,7 @@ void plus_frame(M92 *m, const PlusRules *r)
 				}
 		}
 		if (blasting && now > 0) {
-			/* the super desperation's blast: everyone on the screen, away from the player whose it is */
+			/* the EX special attack's blast: everyone on the screen, away from the player whose it is */
 			for (int p = 0; p < GAME_PLAYERS; p++) {
 				if (!(blasting & (1u << p))) continue;
 				const uint32_t by = 0x8500u + 0x100u * (unsigned)p;

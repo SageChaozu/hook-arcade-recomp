@@ -49,7 +49,7 @@ int plus_rally(const M92 *m, int *players);
 #define PLUS_BAR_FULL 96
 int plus_bar(const M92 *m, int player);
 void plus_bar_fill(M92 *m, int player);   /* (for the scripted player and tests: the bar as if it had been built) */
-int plus_super(const M92 *m);          /* frames of a super desperation still to run (0: none); PLUS_SUPER_FRAMES as it begins */
+int plus_super(const M92 *m);          /* frames of a EX special attack still to run (0: none); PLUS_SUPER_FRAMES as it begins */
 int plus_super_player(const M92 *m);   /* whose (0-3; -1: none) */
 #define PLUS_SUPER_FRAMES 150
 

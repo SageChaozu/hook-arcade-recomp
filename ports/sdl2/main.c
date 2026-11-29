@@ -729,9 +729,9 @@ static void draw_def(M92 *m, uint32_t *fb, unsigned defp, int x, int y, int z, b
 }
 
 /* Plus's own marks on the picture: each player's super bar (in the manner of the game's health bar, under
- * it in the player's frame: (ox + step * player, oy) is its left end), and the super desperation: the
+ * it in the player's frame: (ox + step * player, oy) is its left end), and the EX special attack: the
  * picture white for a moment as it begins, shaken, its name (about (cx, cy)), and more of whatever the
- * character's desperation move brings on: each beaver, penguin or cart of the game's is drawn again to the
+ * character's special attack brings on: each beaver, penguin or cart of the game's is drawn again to the
  * other side of the player and further out, and Rufio's cart trails fire. (All of it is drawn over the
  * finished picture: the game itself knows nothing of it. Its blows are Plus's, in plus.c.) */
 static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int cx, int cy, bool at_hud)
@@ -836,7 +836,7 @@ static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int
 			fb[q] = (((c >> 16) & 0xff) + 0xff) / 2 << 16 | (((c >> 8) & 0xff) + 0xff) / 2 << 8 | ((c & 0xff) + 0xff) / 2;
 		}
 	if (super && (super > 40 || (super & 4))) {
-		const char *t = "SUPER DESPERATION";
+		const char *t = "EX SPECIAL ATTACK";
 		overlay_text(fb, M92_SCREEN_W, M92_SCREEN_H, cx - 3 * (int)strlen(t), cy, t, 0xffffff);
 	}
 }
