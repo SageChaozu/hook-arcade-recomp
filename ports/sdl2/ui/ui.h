@@ -110,26 +110,11 @@ void intro_hook_draw(UiCanvas *c, const UiCanvas *hook, double t);   /* the hook
 /* a picture scaled, turned (degrees, anticlockwise) and maybe mirrored, centred on (cx, cy) */
 void ui_blit_xform(UiCanvas *dst, const UiCanvas *src, float cx, float cy, float scx, float scy, float rot, bool flip, int alpha);
 
-/* dance.c: the title screen's secret, the Chicken Crew's dance (the logo clicked three times) */
-bool dance_available(void);        /* the pictures it needs are there */
-void dance_start(double now);
-void dance_stop(double now);       /* back to the menus */
-bool dance_active(void);           /* it has the input (going in, or dancing) */
-bool dance_showing(void);          /* it is on the screen (or going) */
-/* the frame: the dance, with the menus (drawn by draw_menu) going or coming back;
- * latency: seconds between the music made and the music heard */
-void dance_draw(UiCanvas *c, double now, double latency, void (*draw_menu)(void *ctx, UiCanvas *c, double t), void *ctx);
 
 /* music.c: original music for the menus, and menu sounds (mono, at the device's rate) */
 void music_init(const char *base_dir, int rate);
 void music_set_playing(bool on);          /* fades in or out */
 void music_start_now(void);               /* from the start at full volume (recording) */
-/* the chicken dance: the title theme from its start, once through, a moment's
- * pause (its ending: a crash, a timpani, the crow) and again; the time into
- * that (seconds; -1 without the title theme, when the dance keeps its own time) */
-void music_dance(bool on);
-double music_dance_time(void);
-double music_dance_length(void);   /* the theme once through and the pause, seconds */
 void music_mix(float *mono, int frames, float music_volume, float sfx_volume);   /* adds into the buffer */
 bool music_render_wav(const char *path, int seconds);
 /* the remix of the stage 1 boss tune (theme.c renders it with the game's own

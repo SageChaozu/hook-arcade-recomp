@@ -236,7 +236,7 @@ static void make_chickens(App *a)
 				for (int x = 0; x < 16; x++) c->px[y * 32 + col * 16 + x] = half[y * 16 + x];
 		}
 	}
-	/* all seven pictures, for the chicken dance: three standing, four running */
+	/* all seven pictures: three standing, four running */
 	for (int k = 0; k < ART_POSES; k++) {
 		static const unsigned pose_codes[ART_POSES] = { 0x5ba, 0x5be, 0x5c2, 0x5c6, 0x5ca, 0x5ce, 0x5d2 };
 		UiCanvas *c = &art.pose[k];
