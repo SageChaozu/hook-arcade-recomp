@@ -7,6 +7,10 @@
 *.zip
 # runtime files
 hook.ini
+hook.hi
+hook_plus.hi
+colors.cfg
+replays/
 coverage_*.txt
 hook_crash.txt
 debug_shot.bmp
