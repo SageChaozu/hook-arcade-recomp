@@ -310,7 +310,7 @@ static void hotkey(App *a, SDL_Keycode k, bool shift)
 		case SDLK_F2: a->cfg.show ^= GSHOW_BOXES; app_message(a, a->cfg.show & GSHOW_BOXES ? "HIT BOXES ON" : "HIT BOXES OFF"); break;
 		case SDLK_F11: a->cfg.fullscreen = !a->cfg.fullscreen; apply_window_mode(a); break;
 		case SDLK_F12: save_screenshot(a); break;
-		case SDLK_F1: case SDLK_BACKQUOTE: case SDLK_F3: case SDLK_F5: case SDLK_F7: case SDLK_F8:
+		case SDLK_F1: case SDLK_F3: case SDLK_F5: case SDLK_F7: case SDLK_F8:
 			app_message(a, "NOT DURING AN ONLINE GAME"); break;
 		default: break;
 		}
@@ -320,7 +320,6 @@ static void hotkey(App *a, SDL_Keycode k, bool shift)
 	case SDLK_ESCAPE: menu_open(a); break;
 	case SDLK_F1: a->paused = !a->paused; break;
 	case SDLK_F2: a->cfg.show ^= GSHOW_BOXES; app_message(a, a->cfg.show & GSHOW_BOXES ? "HIT BOXES ON" : "HIT BOXES OFF"); break;
-	case SDLK_BACKQUOTE: a->paused = !a->paused; break;   /* the key under Esc, by position (P is player 2's Special) */
 	case SDLK_F3: hard_reset(a); break;
 	case SDLK_F4: a->cfg.show_fps = !a->cfg.show_fps; break;
 	case SDLK_F5: if (state_save_slot(a, a->state_slot)) app_message(a, "SAVED STATE %d", a->state_slot); break;
@@ -426,7 +425,7 @@ static void handle_events(App *a)
 				a->cfg.fullscreen = !a->cfg.fullscreen;
 				apply_window_mode(a);
 			} else {
-				hotkey(a, e.key.keysym.scancode == SDL_SCANCODE_GRAVE ? SDLK_BACKQUOTE : e.key.keysym.sym, (e.key.keysym.mod & KMOD_SHIFT) != 0);
+				hotkey(a, e.key.keysym.sym, (e.key.keysym.mod & KMOD_SHIFT) != 0);
 			}
 		}
 		if (e.type == SDL_CONTROLLERBUTTONDOWN && e.cbutton.button == SDL_CONTROLLER_BUTTON_GUIDE)

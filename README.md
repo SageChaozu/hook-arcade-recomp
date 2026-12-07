@@ -118,7 +118,7 @@ Everything can be rebound in **Settings → Controls**.
 | `F6` / `Shift+F6` | Next / previous state slot (10 slots) |
 | `Tab` (hold) | Fast forward |
 | `Backspace` (hold) | Rewind (10 seconds by default) |
-| `~` (the key under `Esc`) or `F1` | Pause |
+| `F1` | Pause |
 | `F8` | Advance one frame |
 | `F3` | Reset the game |
 | `F2` | Show / hide hit boxes |

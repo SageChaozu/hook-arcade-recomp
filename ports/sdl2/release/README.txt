@@ -35,7 +35,7 @@ HOTKEYS
   or Start+Back
   F5 / F7 / F6      save state / load state / next slot
   Tab (hold)        fast forward        Backspace (hold)  rewind
-  ~ or F1 / F8      pause / one frame   F3                reset
+  F1 / F8           pause / one frame   F3                reset
   F2                hit boxes           F4                frame rate
   F11, Alt+Enter    fullscreen          F12               screenshot
   9                 service coin
