@@ -1,55 +1,60 @@
 HOOK RECOMPILED
 ===============
 
-A native Windows port of Hook (Irem, 1992), made by translating the arcade
-program to C. You need your own MAME ROM set: hook.zip (World).
+Irem's 1992 arcade game Hook, translated to run natively on Windows, with
+online play for up to 4, a remixed Plus mode, training tools and a colour editor.
+
+NO GAME FILES ARE INCLUDED. You need your own MAME ROM set: hook.zip (World).
+The US (hooku) and Japanese (hookj) sets are not supported.
+
+The full guide (controls, online play, Plus moves, troubleshooting) is the
+README on the project's GitHub page.
 
 FIRST RUN
-  Start hook.exe. It looks for hook.zip beside the program and in your
-  Downloads, Desktop and Documents; if it can't find it, a file browser opens
-  by itself: pick hook.zip (or any file in a folder of its unzipped ROMs). You
-  can also drop hook.zip on the window. It is remembered for next time. It shows the set's name and three CHECK WORDS: friends you play
-  online with must see the same words.
+  1. Keep every file in this folder together (hook.exe, SDL2.dll, assets\).
+  2. Start hook.exe. If SmartScreen warns you: More info > Run anyway.
+  3. It looks for hook.zip beside the program, in rom\ or roms\, and in your
+     Downloads, Desktop and Documents. If none is found a file browser opens;
+     you can also drop hook.zip on the window. It is remembered.
+  4. The first time, the title screen's pictures and music are built from your
+     ROM set (about half a minute, in the background).
+  5. PLAY > ARCADE for the original game, PLAY > PLUS for the remix.
+     Coin then Start (keys 5 then 1; pad Back then Start).
 
-PLAYING ONLINE (no server, no accounts)
-  Host: PLAY ONLINE > HOST A GAME, then send friends the GAME CODE (C copies it).
-  Join: PLAY ONLINE > JOIN WITH A GAME CODE, paste it (Ctrl+V).
-  Can't connect? The joiner's screen shows a JOIN-BACK CODE: the host chooses
-  ADD A FRIEND'S JOIN-BACK CODE and types it in. That opens the way through most
-  routers without forwarding ports. Otherwise the host's lobby says which UDP
-  port to forward. Up to 4 players (the host sets the cabinet to 2 or 4).
-
-CONTROLS            Player 1        Player 2        Gamepad
-  Move              arrows          I J K L         d-pad / left stick
-  Attack            Z               U               A / X
-  Jump              X               O               B / Y
-  Start / coin      1 / 5           2 / 6           Start / Back
-  Players 3 and 4: keypad and 3/7, 4/8 (bindable in the menu).
+CONTROLS            Player 1     Player 2     Player 3     Controller
+  Move              arrows       I J K L      keypad 8456  d-pad / left stick
+  Attack            Z            U            keypad 7     A (or X)
+  Jump              X            O            keypad 9     B
+  Special (Plus)    C            P            keypad +     Y, LB or RB
+  Start / coin      1 / 5        2 / 6        3 / 7        Start / Back
+  Player 4: Start 4, coin 8; use a controller or bind keys in SETTINGS > CONTROLS.
+  Special = Attack + Jump together (your Special Attack).
 
 HOTKEYS
-  Esc, pad Guide or menu (the game pauses): states, replays, video, audio,
-  Start+Back        game settings, controls, reset, quit. The mouse works too.
+  Esc, pad Guide,   in-game menu (pauses)
+  or Start+Back
   F5 / F7 / F6      save state / load state / next slot
   Tab (hold)        fast forward        Backspace (hold)  rewind
-  P / F8            pause / one frame   F3                reset
+  ~ or F1 / F8      pause / one frame   F3                reset
+  F2                hit boxes           F4                frame rate
   F11, Alt+Enter    fullscreen          F12               screenshot
-  F2 (hold)         test mode           9                 service coin
+  9                 service coin
+  (States, rewind, pause and fast forward are off in online games.)
 
-THE TITLE SCREEN
-  The first time the menu opens it takes its pictures and its music from
-  your ROM set (a minute or so, while you look around), and keeps them in
-  art_cache.bin and title_music_cache.bin. The music, "Title Theme", is a
-  new piece inspired by the stage 1 boss tune, played by the game's own
-  sound chips with the game's own instruments (and chickens);
-  SETTINGS > AUDIO & MUSIC can switch it to an original pirate jig or turn
-  it off. Keep the assets folder
-  beside hook.exe (the menus' fonts).
+PLAYING ONLINE (no server, no accounts)
+  Host: PLAY ONLINE > HOST A GAME, send friends the GAME CODE (C copies it).
+  Join: PLAY ONLINE > JOIN WITH A CODE, paste it (Ctrl+V).
+  Everyone needs the same ROM set: the CHECK WORDS on screen must match.
+  Can't connect? The joiner's screen shows a JOIN-BACK CODE after a few
+  seconds: the host chooses ADD A JOIN-BACK CODE and types it in. Otherwise
+  forward UDP port 7845 (or pick another under HOST PORT).
+  A game code contains your IP address: share it only with friends.
 
 FILES (beside the program)
-  hook.ini          settings, DIP switches, key bindings
-  hook.hi           the high score tables
-  states\           save states          replays\         saved replays
-  screenshots\      F12 pictures         hook_crash.txt   written on a crash
+  hook.ini          settings, switches, keys     colors.cfg   your colour sets
+  hook.hi           high scores (hook_plus.hi for Plus)
+  states\  replays\  screenshots\                hook_crash.txt  on a crash
+  art_cache.bin, title_music_cache.bin: made from your ROM set. Don't share them.
 
-Every game is recorded from the reset; REPLAYS in the menu saves it or plays
-one back.
+Not affiliated with or endorsed by Irem or the rights holders of Hook.
+Licence: MIT (LICENSE.txt). Third-party licences: NOTICES.txt.

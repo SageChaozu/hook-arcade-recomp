@@ -1,5 +1,7 @@
 # Third-party notices
 
+The project's own code is under the MIT License (`LICENSE`). The parts below keep their own licences.
+
 This project contains no ROM data and nothing extracted from ROMs. The C the
 recompiler writes (`src/`) is made from the player's own ROM set and is not
 part of the repository.
