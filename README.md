@@ -8,6 +8,14 @@ arcade board that matches MAME frame for frame. On top of the arcade game you ge
 online play for up to four players, an optional remixed **Plus** mode, training
 tools, a colour editor, save states, rewind and replays.
 
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=pPM_0_xGyS8" title="Watch the trailer on YouTube">
+    <img src="https://img.youtube.com/vi/pPM_0_xGyS8/maxresdefault.jpg" alt="Hook Recompiled trailer" width="720">
+  </a>
+  <br>
+  <sub>▶ <a href="https://www.youtube.com/watch?v=pPM_0_xGyS8"><b>Watch the trailer</b></a> (opens YouTube)</sub>
+</p>
+
 > [!IMPORTANT]
 > **No game files are included.** You need your own copy of the arcade ROM set,
 > MAME's `hook.zip` (Hook, World version). This project does not provide ROMs, will
