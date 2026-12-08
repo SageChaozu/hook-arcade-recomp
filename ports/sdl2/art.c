@@ -406,7 +406,9 @@ bool art_update(App *a, int frames_per_call)
 	for (int k = 0; k < frames_per_call && frame <= LAST_FRAME; k++, frame++) {
 		const Shot *s = next_shot < NSHOTS && shots[next_shot].frame == frame ? &shots[next_shot] : NULL;
 		a->m->layer_mask = s ? s->layers : 0xf;
+		a->m->no_draw = !s;   /* (only the frames taken are drawn: drawing is most of a frame's work, and the game cannot tell) */
 		m92_run_frame(a->m);
+		a->m->no_draw = false;
 		while (m92_sound_take(a->snd, sink, 4096) > 0) {}
 		if (s) {
 			take(a->m, s);
@@ -427,7 +429,9 @@ bool art_update(App *a, int frames_per_call)
 		if (f == 1) m92_reset(a->m);
 		a->m->in.coins = (uint16_t)(f >= 600 && f < 608 ? 0x7b : f >= 640 && f < 648 ? 0x7e : 0x7f);
 		a->m->in.p1_p2 = (uint16_t)(f >= 720 && (f - 720) % 40 < 8 ? 0xff7f : 0xffff);
+		a->m->no_draw = f != MAP_FRAME;
 		m92_run_frame(a->m);
+		a->m->no_draw = false;
 		while (m92_sound_take(a->snd, sink, 4096) > 0) {}
 		if (f == MAP_FRAME) {
 			free_img(&art.map);

@@ -704,7 +704,7 @@ static void draw_preparing(App *a, UiCanvas *c, double t)
 	int y = heading(c, 200, 280, "Unpacking your ROM set");
 	y = body(c, 200, y, UI_W - 400, "The title screen's pictures and music are not part of this program: they are made from "
 		"your own ROM set by playing the arcade game's attract mode and tunes, unseen. This happens once for each ROM set, and "
-		"takes a minute or less; next time it is already done.", UI_CREAM);
+		"takes a few seconds; next time it is already done.", UI_CREAM);
 	/* the bar */
 	const int bx = 200, bw = UI_W - 400, by = y + 40, bh = 44;
 	ui_round_rect(c, bx, by, bw, bh, 12, UI_RGBA(20, 14, 10, 230), UI_RGBA(36, 24, 14, 230), UI_GOLD, 3);

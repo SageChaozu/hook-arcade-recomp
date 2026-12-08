@@ -873,7 +873,7 @@ float app_prepare_progress(const App *a, const char **what)
 	/* (by about how long each takes) */
 	const float pictures = art_progress(a), music = title_music_progress(a);
 	if (what) *what = pictures < 1.0f ? "The title screen's pictures" : "The title music";
-	return 0.6f * pictures + 0.4f * music;
+	return 0.55f * pictures + 0.45f * music;
 }
 
 /* most of a frame's time to it, the loading screen and the jig going on meanwhile */
@@ -1480,7 +1480,7 @@ int main(int argc, char **argv)
 				chicken_sounds_update(a);
 				if (app_preparing(a)) {
 					/* the ROM set is new here: what is taken from it, before anything else */
-					prepare_step(a, 0.010);
+					prepare_step(a, 0.014);
 					music_use_remix(false);
 				} else if (!menu_theme_update(a)) {
 					/* the board is free: the pictures, about 5 ms a frame */
@@ -1541,7 +1541,8 @@ int main(int argc, char **argv)
 		static int cursor = -1;
 		int want_cursor = a->mode == MODE_LAUNCHER || a->menu_open;
 		if (want_cursor != cursor) { SDL_ShowCursor(want_cursor ? SDL_ENABLE : SDL_DISABLE); cursor = want_cursor; }
-		present(a);
+		/* (the loading screen: drawn ten times a second, the time between given to the unpacking) */
+		if (!(a->mode == MODE_LAUNCHER && app_preparing(a) && loop_count % 6)) present(a);
 		/* pacing: the board's own frame rate (60.01 Hz), audio queue as the guide */
 		next += frame_secs;
 		double now = (double)SDL_GetPerformanceCounter() / freq;

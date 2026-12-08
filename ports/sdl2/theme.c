@@ -85,7 +85,9 @@ bool chip_capture_step(App *a, int frames)
 	float sink[4096];
 	for (int k = 0; k < frames && clog_frame < clog_frames; k++, clog_frame++) {
 		theme_jukebox_frame(a->m, clog_frame, clog_tune);
+		a->m->no_draw = true;   /* (only the chips are listened to) */
 		m92_run_frame(a->m);
+		a->m->no_draw = false;
 		while (m92_sound_take(a->snd, sink, 4096) > 0) {}
 	}
 	if (clog_frame < clog_frames) return false;
