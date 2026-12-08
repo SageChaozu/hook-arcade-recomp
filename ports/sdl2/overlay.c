@@ -158,7 +158,7 @@ static void menu_act(App *a, int dir)
 		switch (ids[sel]) {
 		case MI_RESUME: if (!dir) menu_close(a); break;
 		case MI_SAVE: if (!dir && state_save_slot(a, a->state_slot)) { app_message(a, "SAVED STATE %d", a->state_slot); menu_close(a); } break;
-		case MI_LOAD: if (!dir) { if (state_load_slot(a, a->state_slot)) { replay_invalidate(); app_message(a, "LOADED STATE %d", a->state_slot); menu_close(a); } else app_message(a, "NO STATE %d", a->state_slot); } break;
+		case MI_LOAD: if (!dir) { if (state_load_slot(a, a->state_slot)) { replay_invalidate(); app_message(a, "LOADED STATE %d", a->state_slot); menu_close(a); } else app_message(a, "%s", state_load_error()); } break;
 		case MI_SLOT: a->state_slot = (a->state_slot + (dir ? dir : 1) + 10) % 10; break;
 		case MI_REPLAYS: if (!dir) { page = PAGE_REPLAYS; sel = 0; rep_count = replay_list(a, rep_names, 12); } break;
 		case MI_TRAIN: if (!dir) { page = PAGE_TRAIN; sel = 0; } break;
@@ -184,7 +184,7 @@ static void menu_act(App *a, int dir)
 		} else if (sel <= rep_count) {
 			if (!dir) {
 				if (replay_play(a, rep_names[sel - 1])) { app_message(a, "PLAYING %s", rep_names[sel - 1]); menu_close(a); a->mode = MODE_GAME; }
-				else app_message(a, "CANNOT READ %s", rep_names[sel - 1]);
+				else app_message(a, "%s", replay_play_error());
 			}
 		} else if (!dir) { go_main(a); }
 		break;

@@ -22,7 +22,7 @@ encryption (7.16 MHz) runs the sound program, driving a **YM2151** and the
 | Part | Where | What it does |
 |---|---|---|
 | Recompiler | `tools/necrecomp/` | Decodes V33/V35 code exactly as MAME's core fetches it (decrypting the V35's opcodes), finds code by recursive traversal from the reset and interrupt vectors, recovers jump tables (`ps:[reg+table]` and the sound driver's table-dispatch helper), groups blocks into C functions and emits C |
-| Driver | `tools/recompile.py` | Builds both programs from your ROM set into `src/main/` and `src/sound/` |
+| Driver | `tools/recompile.py` | Builds both programs from your ROM set into `src/main/` and `src/sound/` (US: `src/mainu/`; Japan: `src/mainj/` and `src/soundj/`) |
 | CPU core | `runtime/cpu/` | The V33/V35 semantics as shared C helpers (`nec_ops.h`): MAME's lazy flags, its cycle tables and prefetch model, REP loops that yield when the time slice ends. The same helpers back a small interpreter (`nec_interp.inc`) used for anything not translated |
 | Board | `runtime/m92/` | Memory/port maps, the 8259 interrupt controller, sound latches, the GA21/GA22 video (3 playfields, rowscroll, priority groups, sprites, palette DMA), the V35's peripherals, YM2151 (ymfm) and GA20, scheduled like MAME (attosecond time, slices between timer events) |
 | Port | `ports/sdl2/` | The window, input, audio, menu, save states, rewind |
@@ -80,8 +80,8 @@ its memory. Plus writes longer lists into free space of its private copy of the 
 before each frame (from the scroll position alone, so replays, loaded states and online rollback agree). The new
 stretch is put together at run time from your ROM's own tiles: columns as they are, mirrored, or in other colours (a
 palette swap into colour sets the scene leaves unused, made each frame from the scene's own so that they fade with
-it), plus one board lettered over existing plank tiles. It is made for the World set (`hook`); with another set the
-option does nothing. Checked by scripted runs only (a player that walks the stage and fights, `sweep` in the demo
+it), plus one board lettered over existing plank tiles. It was made on the World set (`hook`) and installs identically on the US
+and Japanese ones (every stretch's map hash is checked first; with any other data the option does nothing). Checked by scripted runs only (a player that walks the stage and fights, `sweep` in the demo
 scripts): every stage plays through to its boss and on to the next, the tavern's wall breaks when it is hit, and two
 runs give identical memory. Recordings of those runs were made for looking over each stage by eye. A stretch is a multiple of 16 columns, the width of video memory: the game draws a few
 things (that wall as it breaks) straight into it at a fixed place.
@@ -170,6 +170,30 @@ prints how long each peer's tick took: with two players the worst was under
 delay there. Not yet tried between two machines over the internet. Settings:
 `[online]` in `hook.ini` (`name`, `net_port` — 7845 by default, `net_delay` —
 0 is Auto).
+
+## The three versions
+
+World (`hook`), US (`hooku`) and Japan (`hookj`) differ in their main program (the US one in about 17 KB, mostly
+text; the Japanese one is laid out anew) and, for Japan, the sound program; the graphics and samples are shared.
+
+- **Translation.** Each version's programs are translated on their own (`recompile.py --set`, or from the zip's
+  name). Each translation keeps the CRC32 of the program it was made from (`hook_<name>_rom_crc`), and
+  `runtime/m92/m92_programs.c` registers only the one whose CRC matches the ROM loaded. Anything else, or a version
+  whose translation wasn't built, runs in the interpreter, which is slower but right. The seeds are per version too
+  (`seeds/mainu.txt`, `seeds/mainj.txt`; the coverage files are named the same way).
+- **Checked.** `cpu_diff` passes on all three (0 mismatches), and `lockstep.py` (it takes MAME's set name from the
+  zip) shows the attract mode and five minutes of two-player play pixel-identical to MAME 0.289 for `hooku` and
+  `hookj`. `net_test ... stages 2 7` plays the whole game online on each.
+- **What the port reads.** RAM objects, the fighters' tables (segment 2040) and the free ROM space Plus writes into
+  are at the same places in all three. Japan moves some of the routines the port names and its high score table
+  (EA6B7 instead of EA6AD). `game.c` tells the layout from the program (`game_layout`) and translates World's
+  routine offsets (`game_routine`): each Japanese one was found as the unique match of the 32 bytes that begin it in
+  World's, or of the calls Japan's own scripts make. Plus builds byte-for-byte the same moves and levels on all three
+  (`HOOK_PLUS_DEBUG`, `HOOK_LEVELS_DEBUG`).
+- **Title pictures.** The attract modes run on their own times. `art.c` keeps how much later each picture is: the
+  US ones match World's exactly; the Japanese ones match but for Japan's own colours.
+- **Files.** Save states (`HOOKST02`) and replays (a `VERS` tag at the end) name their version, and are refused by
+  another. Older files are World's.
 
 ## Checking it
 

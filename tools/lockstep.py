@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 from imgcmp import read_png, read_ppm, diff  # noqa: E402
-from hook_rom import default_rom_path  # noqa: E402
+from hook_rom import default_rom_path, guess_set  # noqa: E402
 
 PALS = ["m92_a-3m-.ic11", "m92_a-7j-.ic41", "m92_a-9j-.ic51", "m92_d-3j-c.ic26", "m92_d-3p-.ic29"]
 
@@ -37,6 +37,7 @@ def main():
     ap.add_argument("--work", default=None)
     a = ap.parse_args()
     rom = os.path.abspath(a.rom or default_rom_path())
+    set_name = guess_set(rom)   # hook, hooku or hookj (MAME finds a clone's other files in hook.zip beside it)
     work = a.work or tempfile.mkdtemp(prefix="hook_lockstep_")
     os.makedirs(work, exist_ok=True)
     frames = a.seconds * 60
@@ -59,7 +60,7 @@ def main():
     env = dict(os.environ, HOOK_INPUTS=script, HOOK_SNAP_FRAMES=",".join(map(str, snaps)), HOOK_SNAP_DIR=work)
     rompath = os.path.join(work, "mamerom") + ";" + os.path.dirname(rom)
     print(f"MAME: {frames} frames ...")
-    subprocess.run([a.mame, "hook", "-rompath", rompath, "-autoboot_script", os.path.join(HERE, "mame", "inputs.lua"),
+    subprocess.run([a.mame, set_name, "-rompath", rompath, "-autoboot_script", os.path.join(HERE, "mame", "inputs.lua"),
                     "-nothrottle", "-sound", "none", "-video", "none", "-skip_gameinfo", "-nowindow"],
                    env=env, cwd=work, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     # the port

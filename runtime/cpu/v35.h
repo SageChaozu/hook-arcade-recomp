@@ -53,9 +53,10 @@ unsigned v35_clock_divider(NecCpu *cpu);
 void v35_timebase(NecCpu *cpu, uint64_t clocks);
 extern int v35_use_recompiled;
 
-/* the generated program (src/sound) */
+/* the generated program (src/sound; src/soundj for the Japanese version) */
 void hook_sound_register_units(NecCpu *cpu);
 extern const unsigned hook_sound_unit_count;
+const char *hook_register_sound_program(NecCpu *cpu, const uint8_t *rom);
 
 #ifdef __cplusplus
 }

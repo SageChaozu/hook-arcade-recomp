@@ -306,10 +306,12 @@ M92Sound *m92_sound_create(struct M92 *board, const uint8_t *rom, const uint8_t 
 	}
 	b->rpage[0xff] = rom + 0x1f000;   /* FFFF0-FFFFF: ROM 1FFF0- */
 	v35_init(&s->cpu, &s->ext, b, decrypt);
-	hook_sound_register_units(&s->cpu);
+	hook_register_sound_program(&s->cpu, rom);
 	s->ym = ym2151_create(s);
 	return s;
 }
+
+void m92_sound_program_changed(M92Sound *s) { hook_register_sound_program(&s->cpu, s->rom); }
 
 void m92_sound_reset(M92Sound *s)
 {

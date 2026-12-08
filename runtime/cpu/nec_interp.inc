@@ -747,6 +747,16 @@ void NEC_FN(_register)(NecCpu *cpu, uint32_t lin, NecUnitFn fn)
 	if (lin + 1 > cpu->code_hi) cpu->code_hi = lin + 1;
 }
 
+/* Forget every registered unit (another program is put in the ROM's place). */
+void NEC_FN(_clear_units)(NecCpu *cpu)
+{
+	if (!cpu->dispatch) return;
+	for (int i = 0; i < 4096; i++) free(cpu->dispatch[i]);
+	free(cpu->dispatch);
+	cpu->dispatch = 0;
+	cpu->code_lo = cpu->code_hi = 0;
+}
+
 int NEC_FN(_use_recompiled) = 1;
 
 /* Run one timeslice of `cycles` cycles (MAME execute_run with a fresh

@@ -309,7 +309,9 @@ static uint16_t thrown_seg[16], thrown_off[16], thrown_flight[16], thrown_table[
 static int n_thrown;
 static void find_thrown(const uint8_t *rom)
 {
-	static const uint8_t calls[10] = { 0xfc, 0x86, 0xd8, 0x40, 0x00, 0xfc, 0x1b, 0xd8, 0x40, 0x00 };
+	/* call 0040:D886, call 0040:D81B (World's places) */
+	const uint16_t r1 = game_routine(rom, 0xd886), r2 = game_routine(rom, 0xd81b), r3 = game_routine(rom, 0xd8a8);
+	const uint8_t calls[10] = { 0xfc, (uint8_t)r1, (uint8_t)(r1 >> 8), 0x40, 0x00, 0xfc, (uint8_t)r2, (uint8_t)(r2 >> 8), 0x40, 0x00 };
 	n_thrown = 0;
 	for (uint32_t a = 0x40400; a + 10 < 0xc0000 && n_thrown < 16; a++) {
 		if (memcmp(&rom[a], calls, 10)) continue;
@@ -318,7 +320,7 @@ static void find_thrown(const uint8_t *rom)
 		thrown_seg[n_thrown] = (uint16_t)((base >> 4) | 0x40);
 		/* (the script waits in the thrower's hands, then calls for its speeds and flies: where the flight begins,
 		 * and the table of what can happen in the air that the script sets at its start) */
-		static const uint8_t let_go[5] = { 0xfc, 0xa8, 0xd8, 0x40, 0x00 };
+		const uint8_t let_go[5] = { 0xfc, (uint8_t)r3, (uint8_t)(r3 >> 8), 0x40, 0x00 };   /* call 0040:D8A8 */
 		thrown_flight[n_thrown] = 0;
 		for (uint32_t b = a + 10; b < a + 0x60; b++)
 			if (!memcmp(&rom[b], let_go, 5)) { thrown_flight[n_thrown] = (uint16_t)(b + 5 - 0x400 - base); break; }
@@ -354,7 +356,7 @@ static void find_special_scripts(const uint8_t *rom)
 		if (!tt) continue;
 		for (uint32_t e = PLAYER_SEG + tt + 2; rd16(rom, e) != 0xffff && e < PLAYER_SEG + 0xfff0; e += rd16(rom, e + 4)) {
 			if (rd16(rom, e + 4) < 6) break;
-			if (rd16(rom, e) == 0xc7b8 && rd16(rom, e + 2) == 0x0040 && rd16(rom, e + 4) >= 14) { heavy_script[ch] = rd16(rom, e + 12); break; }
+			if (rd16(rom, e) == game_routine(rom, 0xc7b8) && rd16(rom, e + 2) == 0x0040 && rd16(rom, e + 4) >= 14) { heavy_script[ch] = rd16(rom, e + 12); break; }
 		}
 	}
 }
@@ -555,7 +557,7 @@ static bool launch(M92 *m, uint32_t obj, uint32_t by, bool now, int vz)
 	return true;
 }
 #define MOD_ENEMY 0x100
-#define ACTOR_CODE_OFF 0x8fe2
+#define ACTOR_CODE_OFF game_routine(m->rom, GAME_ACTOR_CODE)
 #define ACTOR_CODE_SEG 0x0040
 
 static inline uint16_t r16(const M92 *m, uint32_t a) { return (uint16_t)(m->ram[a & 0xffff] | (m->ram[(a + 1) & 0xffff] << 8)); }

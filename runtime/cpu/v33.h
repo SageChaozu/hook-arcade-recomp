@@ -16,9 +16,12 @@ void v33_set_nmi_line(NecCpu *cpu, int state);
 void v33_register(NecCpu *cpu, uint32_t lin, NecUnitFn fn);
 extern int v33_use_recompiled;
 
-/* the generated program (src/main) */
+/* the generated program (src/main; src/mainu and src/mainj for the US and Japanese versions) */
 void hook_main_register_units(NecCpu *cpu);
 extern const unsigned hook_main_unit_count;
+/* registers the translation made from this program, if there is one (its name, or NULL:
+ * everything then runs in the interpreter) - m92_programs.c */
+const char *hook_register_main_program(NecCpu *cpu, const uint8_t *rom);
 
 #ifdef __cplusplus
 }

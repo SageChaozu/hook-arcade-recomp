@@ -196,10 +196,10 @@ static void choose_rom_file(App *a)
 	SDL_SysWMinfo wm;
 	SDL_VERSION(&wm.version);
 	if (a->win && SDL_GetWindowWMInfo(a->win, &wm)) o.hwndOwner = wm.info.win.window;
-	o.lpstrFilter = "Hook ROM set (hook.zip, or any file of an unzipped set)\0*.zip;*.rom;*.bin;*.ic*;*.*\0MAME zip\0*.zip\0All files\0*.*\0";
+	o.lpstrFilter = "Hook ROM set (hook.zip, hooku.zip, hookj.zip, or any file of an unzipped set)\0*.zip;*.rom;*.bin;*.ic*;*.*\0MAME zip\0*.zip\0All files\0*.*\0";
 	o.lpstrFile = file;
 	o.nMaxFile = sizeof(file);
-	o.lpstrTitle = "Find your Hook ROM set: MAME's hook.zip (or a file in a folder of its unzipped ROMs)";
+	o.lpstrTitle = "Find your Hook ROM set: MAME's hook.zip, hooku.zip or hookj.zip (or a file in a folder of its unzipped ROMs)";
 	o.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER;
 	if (GetOpenFileNameA(&o)) {
 		if (app_load_rom(a, file)) { lpage = L_MAIN; lsel = 0; flash("ROM set found: you are ready to play"); sfx_select(); }
@@ -660,7 +660,7 @@ static const char *settings_help[] = {
 	"How loud the game is, how loud this music is, and the sound's latency.",
 	"The arcade's own switches: lives, difficulty, coins, demo sounds, two or four players.",
 	"Choose each player's keys. Game pads work by themselves.",
-	"Your own copy of the arcade game: MAME's hook.zip, or a folder of its unzipped ROMs.",
+	"Your own copy of the arcade game: MAME's hook.zip (World), hooku.zip (US) or hookj.zip (Japan).",
 	"Back to the main menu.",
 };
 
@@ -763,8 +763,9 @@ static void draw_page(App *a, UiCanvas *c, double t)
 		ui_band(c, 80, 250, UI_W - 160, 330, UI_RGBA(0, 0, 12, 170));
 		y = heading(c, 200, 272, "Welcome aboard, matey!");
 		y = body(c, 200, y, UI_W - 400, "This needs your own copy of the arcade game: MAME's ROM set hook.zip "
-			"(Hook, World version). Find it with the browser, or drop it on this window. A folder of its unzipped "
-			"ROMs works too: pick any file in it. It is only read, never changed, and remembered for next time.", UI_CREAM);
+			"(World version), hooku.zip (US) or hookj.zip (Japan; these two need hook.zip in the same folder). Find it "
+			"with the browser, or drop it on this window. A folder of its unzipped ROMs works too: pick any file in it. "
+			"It is only read, never changed, and remembered for next time.", UI_CREAM);
 		if (a->rom_error[0]) body(c, 200, y + 2, UI_W - 400, a->rom_error, UI_RED);
 		ui_menu(c, UI_W / 2 - 300, 610, 600, BTN_H, BTN_GAP, it, count, lsel, t);
 		break;

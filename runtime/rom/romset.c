@@ -1,6 +1,10 @@
 /*
- * romset.c - read the player's MAME `hook` ROM set (a .zip, or a folder of
+ * romset.c - read the player's MAME Hook ROM set (a .zip, or a folder of
  * the unzipped files) and lay it out into the board's regions.
+ *
+ * Three versions: World (`hook`), US (`hooku`) and Japan (`hookj`). The US
+ * and Japanese sets are MAME clones: kept split, their zips have only the
+ * files they change, and the rest are read from hook.zip beside them.
  *
  * Files are found by CRC32, so any MAME naming works. Includes a small
  * DEFLATE decoder (RFC 1951) for the zip members.
@@ -37,11 +41,27 @@ static const RomFile hook_files[] = {
 	{ 0x88cd0212, 0x80000, "irem", 0x000000, 0, "hook_-da-.ic11" },
 };
 
-/* other versions, recognised to say what a file is (this build plays the World set) */
+/* the US and Japanese versions: MAME clones of hook, with these in place of World's files
+ * (ROM_START( hooku ) / ( hookj )); their other files are World's */
+static const RomFile clone_files[] = {
+	{ 0x84cc239e, 0x40000, "maincpu", 0x000001, 1, "hook_-h0-c.3h" },     /* hooku */
+	{ 0x45e194fe, 0x40000, "maincpu", 0x000000, 1, "hook_-l0-c.5h" },
+	{ 0x5964c886, 0x40000, "maincpu", 0x000001, 1, "hook_-h0-g.3h" },     /* hookj */
+	{ 0x7f7433f2, 0x40000, "maincpu", 0x000000, 1, "hook_-l0-g.5h" },
+	{ 0xbd3d1f61, 0x10000, "soundcpu", 0x00001, 1, "hook_-sh0-a.3l" },
+	{ 0x76371def, 0x10000, "soundcpu", 0x00000, 1, "hook_-sl0-a.3n" },
+};
+typedef struct { const char *set, *title, *country; unsigned first, count; } Version;
+static const Version versions[] = {
+	{ "hook", "Hook (World)", "World", 0, 0 },
+	{ "hooku", "Hook (US)", "US", 0, 2 },
+	{ "hookj", "Hook (Japan)", "Japan", 2, 4 },
+};
+#define NVERSIONS (sizeof(versions) / sizeof(versions[0]))
+
+/* other games' files, recognised to say what a file is */
 typedef struct { const char *set, *title; uint32_t crc[2]; } OtherSet;
 static const OtherSet other_sets[] = {
-	{ "hooku", "Hook (US)", { 0x84cc239e, 0x45e194fe } },
-	{ "hookj", "Hook (Japan)", { 0x5964c886, 0x7f7433f2 } },
 	{ "ppan", "Peter Pan (bootleg of Hook)", { 0xb135dd6e, 0x7785289c } },
 };
 
@@ -61,6 +81,25 @@ void rom_id_words(uint32_t id, char *out, size_t n)
 	snprintf(out, n, "%s %s %s", id_words[(id >> 18) & 63], id_words[(id >> 12) & 63], id_words[(id >> 6) & 63]);
 }
 #define NFILES (sizeof(hook_files) / sizeof(hook_files[0]))
+#define NCLONE (sizeof(clone_files) / sizeof(clone_files[0]))
+#define NALL (NFILES + NCLONE)
+static const RomFile *any_file(unsigned i) { return i < NFILES ? &hook_files[i] : &clone_files[i - NFILES]; }
+
+/* the files of one version, World's with the clone's in their places */
+static unsigned version_files(const Version *v, unsigned *idx)
+{
+	unsigned n = 0;
+	for (unsigned i = 0; i < NFILES; i++) {
+		bool replaced = false;
+		for (unsigned k = 0; k < v->count; k++) {
+			const RomFile *c = &clone_files[v->first + k];
+			if (!strcmp(c->region, hook_files[i].region) && c->offset == hook_files[i].offset) replaced = true;
+		}
+		if (!replaced) idx[n++] = i;
+	}
+	for (unsigned k = 0; k < v->count; k++) idx[n++] = NFILES + v->first + k;
+	return n;
+}
 
 /* ---- CRC32 ------------------------------------------------------------------------ */
 static uint32_t crc_table[256];
@@ -261,9 +300,9 @@ static void place(RomSet *rs, const RomFile *f, const uint8_t *data)
 static uint32_t seen_crcs[512];
 static int nseen;
 
-static int load_zip(RomSet *rs, const uint8_t *z, size_t zlen, uint32_t *found)
+/* every known file in the zip (any version's), into got[] */
+static int load_zip(const uint8_t *z, size_t zlen, uint8_t **got)
 {
-	nseen = 0;
 	/* end of central directory */
 	size_t eocd = (size_t)-1;
 	for (size_t i = zlen >= 22 ? zlen - 22 : 0; i + 1 > 0 && i + 65557 >= zlen; i--) {
@@ -281,29 +320,26 @@ static int load_zip(RomSet *rs, const uint8_t *z, size_t zlen, uint32_t *found)
 		size_t loc = rd32(z + cd + 42);
 		cd += 46 + nlen + xlen + clen;
 		if (nseen < 512) seen_crcs[nseen++] = crc;
-		for (unsigned i = 0; i < NFILES; i++) {
-			if (hook_files[i].crc != crc || (found[i / 32] >> (i % 32)) & 1) continue;
-			if (usize != hook_files[i].size || loc + 30 > zlen) continue;
+		for (unsigned i = 0; i < NALL; i++) {
+			const RomFile *f = any_file(i);
+			if (f->crc != crc || got[i]) continue;
+			if (usize != f->size || loc + 30 > zlen) continue;
 			size_t data = loc + 30 + rd16(z + loc + 26) + rd16(z + loc + 28);
 			if (data + csize > zlen) continue;
 			uint8_t *buf = (uint8_t *)malloc(usize);
 			int ok = 0;
 			if (method == 0 && csize == usize) { memcpy(buf, z + data, usize); ok = 1; }
 			else if (method == 8) ok = inflate_raw(z + data, csize, buf, usize) == (int)usize;
-			if (ok && rom_crc32(buf, usize) == crc) {
-				place(rs, &hook_files[i], buf);
-				found[i / 32] |= 1u << (i % 32);
-			}
-			free(buf);
+			if (ok && rom_crc32(buf, usize) == crc) got[i] = buf;
+			else free(buf);
 		}
 	}
 	return 0;
 }
 
 /* the loose files of an unzipped set: every file of the folder, matched by CRC32 */
-static int load_dir(RomSet *rs, const char *dir, uint32_t *found)
+static int load_dir(const char *dir, uint8_t **got)
 {
-	nseen = 0;
 	int files = 0;
 	char path[1200];
 #ifdef _WIN32
@@ -328,12 +364,15 @@ static int load_dir(RomSet *rs, const char *dir, uint32_t *found)
 		if (!buf) continue;
 		uint32_t crc = rom_crc32(buf, len);
 		if (nseen < 512) seen_crcs[nseen++] = crc;
-		for (unsigned i = 0; i < NFILES; i++)
-			if (hook_files[i].crc == crc && hook_files[i].size == len && !((found[0] >> i) & 1)) {
-				place(rs, &hook_files[i], buf);
-				found[0] |= 1u << i;
+		bool kept = false;
+		for (unsigned i = 0; i < NALL; i++) {
+			const RomFile *f = any_file(i);
+			if (f->crc == crc && f->size == len && !got[i]) {
+				got[i] = kept ? (uint8_t *)memcpy(malloc(len), buf, len) : buf;
+				kept = true;
 			}
-		free(buf);
+		}
+		if (!kept) free(buf);
 		files++;
 #ifdef _WIN32
 	} while (FindNextFileA(h, &fd));
@@ -345,76 +384,134 @@ static int load_dir(RomSet *rs, const char *dir, uint32_t *found)
 	return files;
 }
 
+/* a zip, a file of an unzipped set (its folder is read) or the folder itself; -1: can't be read,
+ * -2: a zip that is damaged */
+static int load_path(const char *path, uint8_t **got)
+{
+	size_t len = 0;
+	uint8_t *z = read_file(path, &len);
+	if (z && len >= 4 && z[0] == 'P' && z[1] == 'K') {
+		int r = load_zip(z, len, got);
+		free(z);
+		return r ? -2 : 0;
+	}
+	bool was_file = z != NULL;
+	free(z);
+	char dir[1024];
+	snprintf(dir, sizeof(dir), "%s", path);
+	if (was_file) {
+		char *cut = NULL;
+		for (char *q = dir; *q; q++) if (*q == '/' || *q == '\\') cut = q;
+		if (cut) *cut = 0; else snprintf(dir, sizeof(dir), ".");
+	}
+	return load_dir(dir, got) < 0 ? -1 : 0;
+}
+
 static bool seen_crc(uint32_t crc)
 {
 	for (int i = 0; i < nseen; i++) if (seen_crcs[i] == crc) return true;
 	return false;
 }
 
+/* the name of a file or folder without its folder or extension, lower case */
+static void stem(const char *path, char *out, size_t n)
+{
+	const char *base = path;
+	for (const char *q = path; *q; q++) if ((*q == '/' || *q == '\\') && q[1]) base = q + 1;
+	size_t k = 0;
+	for (; base[k] && base[k] != '.' && base[k] != '/' && base[k] != '\\' && k + 1 < n; k++)
+		out[k] = (char)(base[k] >= 'A' && base[k] <= 'Z' ? base[k] + 32 : base[k]);
+	out[k] = 0;
+}
+
+static bool have_program(uint8_t **got, const Version *v)
+{
+	if (!v->count) return got[0] && got[1];
+	return got[NFILES + v->first] && got[NFILES + v->first + 1];
+}
+
 int romset_load(RomSet *rs, const char *path, char *err, size_t errlen)
 {
 	memset(rs, 0, sizeof(*rs));
+	nseen = 0;
+	const char *base = path;
+	for (const char *q = path; *q; q++) if ((*q == '/' || *q == '\\') && q[1]) base = q + 1;
+	uint8_t *got[NALL] = { 0 };
+	int r = load_path(path, got);
+	if (r == -2) { snprintf(err, errlen, "%s looks like a zip but can't be read (damaged?).", base); return -1; }
+	if (r == -1) { snprintf(err, errlen, "Cannot read %s.", base); return -1; }
+
+	/* which version: the one the file is named after (a merged set has them all), else the program it has */
+	char name[64];
+	stem(path, name, sizeof(name));
+	const Version *v = NULL;
+	for (unsigned i = 0; i < NVERSIONS; i++) if (!strcmp(name, versions[i].set)) v = &versions[i];
+	for (unsigned i = 0; i < NVERSIONS && !v; i++) if (have_program(got, &versions[i])) v = &versions[i];
+	if (!v) v = &versions[0];
+
+	unsigned idx[NFILES];
+	unsigned nfiles = version_files(v, idx);
+	int missing = 0;
+	for (unsigned i = 0; i < nfiles; i++) if (!got[idx[i]]) missing++;
+	/* a US or Japanese set as MAME keeps it (split): only its own files, the rest are in hook.zip beside it */
+	bool from_parent = false;
+	if (missing && v->count && have_program(got, v)) {
+		char dir[1024], parent[1100];
+		snprintf(dir, sizeof(dir), "%s", path);
+		char *cut = NULL;
+		for (char *q = dir; *q; q++) if (*q == '/' || *q == '\\') cut = q;
+		if (cut && cut[1] == 0) { *cut = 0; cut = NULL; for (char *q = dir; *q; q++) if (*q == '/' || *q == '\\') cut = q; }
+		if (cut) cut[1] = 0; else dir[0] = 0;
+		snprintf(parent, sizeof(parent), "%shook.zip", dir);
+		if (load_path(parent, got) != 0 || !got[2]) {
+			snprintf(parent, sizeof(parent), "%shook", dir);
+			load_path(parent, got);
+		}
+		from_parent = true;
+	}
+
+	missing = 0;
+	int have = 0;
+	char list[256] = "";
+	for (unsigned i = 0; i < nfiles; i++) {
+		if (got[idx[i]]) { have++; continue; }
+		if (missing < 4) {
+			size_t l = strlen(list);
+			snprintf(list + l, sizeof(list) - l, "%s%s", missing ? ", " : "", any_file(idx[i])->name);
+		}
+		missing++;
+	}
+	if (missing) {
+		for (unsigned i = 0; i < NALL; i++) free(got[i]);
+		for (unsigned k = 0; k < sizeof(other_sets) / sizeof(other_sets[0]); k++)
+			if (seen_crc(other_sets[k].crc[0]) || seen_crc(other_sets[k].crc[1])) {
+				snprintf(err, errlen, "%s holds %s (MAME's '%s'), which this does not play. "
+					"It plays Hook: MAME's hook.zip (World), hooku.zip (US) or hookj.zip (Japan).", base, other_sets[k].title, other_sets[k].set);
+				return -1;
+			}
+		if (from_parent)
+			snprintf(err, errlen, "%s holds only what the %s version changes: the rest of it is in hook.zip (World), "
+				"which needs to be in the same folder.", base, v->country);
+		else if (!have)
+			snprintf(err, errlen, "%s has no Hook ROMs in it (another game?). This needs MAME's hook.zip (World), "
+				"hooku.zip (US) or hookj.zip (Japan).", base);
+		else
+			snprintf(err, errlen, "%s is missing %d of %s's %u ROMs (%s%s). Get a complete MAME '%s' set.",
+				base, missing, v->title, nfiles, list, missing > 4 ? ", ..." : "", v->set);
+		return -1;
+	}
 	rs->maincpu = (uint8_t *)malloc(0x100000); memset(rs->maincpu, 0xff, 0x100000);
 	rs->soundcpu = (uint8_t *)malloc(0x20000); memset(rs->soundcpu, 0xff, 0x20000);
 	rs->gfx1 = (uint8_t *)calloc(1, 0x100000);
 	rs->gfx2 = (uint8_t *)calloc(1, 0x400000);
 	rs->samples = (uint8_t *)calloc(1, 0x80000);
-	uint32_t found[1] = { 0 };
-	size_t len = 0;
-	const char *base = path;
-	for (const char *q = path; *q; q++) if (*q == '/' || *q == '\\') base = q + 1;
-	uint8_t *z = read_file(path, &len);
-	bool is_zip = z && len >= 4 && z[0] == 'P' && z[1] == 'K';
-	if (is_zip) {
-		if (load_zip(rs, z, len, found) != 0) {
-			free(z);
-			snprintf(err, errlen, "%s looks like a zip but can't be read (damaged?).", base);
-			return -1;
-		}
-		free(z);
-	} else {
-		/* a file of an unzipped set (read its folder), or the folder itself */
-		bool was_file = z != NULL;
-		free(z);
-		char dir[1024];
-		snprintf(dir, sizeof(dir), "%s", path);
-		if (was_file) {
-			char *cut = NULL;
-			for (char *q = dir; *q; q++) if (*q == '/' || *q == '\\') cut = q;
-			if (cut) *cut = 0; else snprintf(dir, sizeof(dir), ".");
-		}
-		if (load_dir(rs, dir, found) < 0) { snprintf(err, errlen, "Cannot read %s.", base); return -1; }
-		base = "That folder";
-	}
-	int missing = 0, have = 0;
-	char list[256] = "";
-	for (unsigned i = 0; i < NFILES; i++) {
-		if ((found[0] >> i) & 1) { have++; continue; }
-		if (missing < 4) {
-			size_t l = strlen(list);
-			snprintf(list + l, sizeof(list) - l, "%s%s", missing ? ", " : "", hook_files[i].name);
-		}
-		missing++;
-	}
-	if (missing) {
-		/* say what the file is instead */
-		for (unsigned k = 0; k < sizeof(other_sets) / sizeof(other_sets[0]); k++)
-			if (seen_crc(other_sets[k].crc[0]) || seen_crc(other_sets[k].crc[1])) {
-				snprintf(err, errlen, "%s holds %s (MAME's '%s'). This version plays Hook (World), MAME's 'hook': "
-					"use hook.zip (a merged set that has the others inside works too).", base, other_sets[k].title, other_sets[k].set);
-				return -1;
-			}
-		if (!have)
-			snprintf(err, errlen, "%s has no Hook ROMs in it (another game?). This needs MAME's hook.zip, Hook (World).", base);
-		else
-			snprintf(err, errlen, "%s is missing %d of Hook's %u ROMs (%s%s). Get a complete MAME 'hook' set.",
-				base, missing, (unsigned)NFILES, list, missing > 4 ? ", ..." : "");
-		return -1;
-	}
+	for (unsigned i = 0; i < nfiles; i++) place(rs, any_file(idx[i]), got[idx[i]]);
+	for (unsigned i = 0; i < NALL; i++) free(got[i]);
+
 	/* what it is, in technical and human terms */
 	RomInfo *in = &rs->info;
-	snprintf(in->set, sizeof(in->set), "hook");
-	snprintf(in->title, sizeof(in->title), "Hook (World)");
+	snprintf(in->set, sizeof(in->set), "%s", v->set);
+	snprintf(in->title, sizeof(in->title), "%s", v->title);
 	uint32_t c = rom_crc32(rs->maincpu, 0xc0000);
 	c ^= rom_crc32(rs->soundcpu, 0x20000) * 3u;
 	c ^= rom_crc32(rs->gfx1, 0x100000) * 5u;

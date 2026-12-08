@@ -4,7 +4,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define STATE_MAGIC "HOOKST01"
+/* "HOOKST02", the version's set name (12 bytes: "hook", "hooku", "hookj"), u32 size, the state.
+ * ("HOOKST01": the same without the name, from before the other versions could be played: World's) */
+#define STATE_MAGIC "HOOKST02"
+static char load_error[64];
+const char *state_load_error(void) { return load_error; }
 
 static void slot_path(App *a, int slot, char *out, size_t n)
 {
@@ -33,7 +37,9 @@ bool state_save_slot(App *a, int slot)
 	bool ok = false;
 	if (f) {
 		uint32_t len = (uint32_t)n;
-		ok = fwrite(STATE_MAGIC, 1, 8, f) == 8 && fwrite(&len, 4, 1, f) == 1 && fwrite(buf, 1, n, f) == n;
+		char set[12] = { 0 };
+		snprintf(set, sizeof(set), "%s", a->roms.info.set);
+		ok = fwrite(STATE_MAGIC, 1, 8, f) == 8 && fwrite(set, 1, 12, f) == 12 && fwrite(&len, 4, 1, f) == 1 && fwrite(buf, 1, n, f) == n;
 		fclose(f);
 	}
 	free(buf);
@@ -44,12 +50,20 @@ bool state_load_slot(App *a, int slot)
 {
 	char path[1100];
 	slot_path(a, slot, path, sizeof(path));
+	snprintf(load_error, sizeof(load_error), "NO STATE %d", slot);
 	FILE *f = fopen(path, "rb");
 	if (!f) return false;
-	char magic[8];
+	char magic[8], set[13] = "hook";
 	uint32_t len = 0;
 	bool ok = false;
-	if (fread(magic, 1, 8, f) == 8 && !memcmp(magic, STATE_MAGIC, 8) && fread(&len, 4, 1, f) == 1 && len == m92_state_size()) {
+	const bool v1 = fread(magic, 1, 8, f) == 8 && !memcmp(magic, "HOOKST01", 8);
+	const bool v2 = !v1 && !memcmp(magic, STATE_MAGIC, 8) && fread(set, 1, 12, f) == 12;
+	set[12] = 0;
+	if ((v1 || v2) && strcmp(set, a->roms.info.set)) {
+		/* a state of another version of the game: its memory would not suit this program */
+		snprintf(load_error, sizeof(load_error), "STATE %d IS OF THE %s VERSION", slot,
+			!strcmp(set, "hooku") ? "US" : !strcmp(set, "hookj") ? "JAPANESE" : "WORLD");
+	} else if ((v1 || v2) && fread(&len, 4, 1, f) == 1 && len == m92_state_size()) {
 		uint8_t *buf = (uint8_t *)malloc(len);
 		if (fread(buf, 1, len, f) == len) {
 			m92_state_load(a->m, buf);

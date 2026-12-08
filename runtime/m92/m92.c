@@ -485,6 +485,12 @@ void m92_set_program_extra(M92 *m, const uint8_t *block)
 		b->rpage[a >> 12] = block ? block + (a - 0xc0000) : m->rom + (a - 0xc0000);
 }
 
+void m92_programs_changed(M92 *m, const uint8_t *maincpu)
+{
+	hook_register_main_program(&m->main, maincpu);
+	if (m->snd) m92_sound_program_changed(m->snd);
+}
+
 void m92_init(M92 *m, const uint8_t *maincpu, const uint8_t *gfx1, const uint8_t *gfx2)
 {
 	struct M92Sound *snd = m->snd;
@@ -517,7 +523,7 @@ void m92_init(M92 *m, const uint8_t *maincpu, const uint8_t *gfx1, const uint8_t
 	}
 	b->rpage[0xfffff >> 12] = maincpu + 0x7f000;   /* FF000-FFFFF reads ROM 7F000-7FFFF (only FFFF0- is mapped) */
 	v33_init(&m->main, b);
-	hook_main_register_units(&m->main);
+	hook_register_main_program(&m->main, maincpu);
 	/* inputs released, DIP switches at the factory settings */
 	m->in.p1_p2 = 0xffff;
 	m->in.coins = 0xff7f;

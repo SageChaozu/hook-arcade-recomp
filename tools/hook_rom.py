@@ -1,8 +1,11 @@
 """Hook (Irem M92, 1992) ROM set identity and loading.
 
-The player supplies their own MAME `hook` set (World).  Files are matched by
-CRC32 (names differ between MAME versions), then verified by SHA-1 and laid
-out into the regions MAME's m92.cpp ROM_START(hook) describes.
+The player supplies their own MAME set: `hook` (World), `hooku` (US) or
+`hookj` (Japan).  Files are matched by CRC32 (names differ between MAME
+versions), then verified by SHA-1 and laid out into the regions MAME's
+m92.cpp ROM_START(hook) describes. The US and Japanese sets are MAME clones:
+only the files they change, the rest taken from hook.zip beside them (or
+from a merged or non-merged set that has everything).
 
 Nothing in this repository contains ROM data.
 """
@@ -44,6 +47,44 @@ HOOK_FILES = [
     RomFile("irem", 0x000000, 0x080000, 0x88CD0212, "789532f5544b5d024d8af60eb8a5c133ae0d19d4", "plain"),
 ]
 
+# the clones replace these (ROM_START( hooku ) / ( hookj ))
+CLONE_FILES = {
+    "hooku": [
+        RomFile("maincpu", 0x000001, 0x040000, 0x84CC239E, "0a3011cd64cd27336b967b1b2446c8916b8be8e7", "byte"),
+        RomFile("maincpu", 0x000000, 0x040000, 0x45E194FE, "2049f242ea3058d42004bafb8b208759020be5bc", "byte"),
+    ],
+    "hookj": [
+        RomFile("maincpu", 0x000001, 0x040000, 0x5964C886, "fe15f328d0e62b6be09c8ae9892f5b669585fcdb", "byte"),
+        RomFile("maincpu", 0x000000, 0x040000, 0x7F7433F2, "e85c170332ed7195e713fd5a2a20c97d56a7297b", "byte"),
+        RomFile("soundcpu", 0x00001, 0x10000, 0xBD3D1F61, "0c884a0b5519f9c0823128872baf7b0c4078e5c4", "byte"),
+        RomFile("soundcpu", 0x00000, 0x10000, 0x76371DEF, "b7a86fd4eecdd8a538c32e08cd920c27bd50924b", "byte"),
+    ],
+}
+SETS = ("hook", "hooku", "hookj")
+
+
+def set_files(name: str) -> list[RomFile]:
+    files = list(HOOK_FILES)
+    for c in CLONE_FILES.get(name, []):
+        files = [f for f in files if (f.region, f.offset) != (c.region, c.offset)] + [c]
+    return files
+
+
+def guess_set(zip_path: str) -> str:
+    base = os.path.splitext(os.path.basename(zip_path))[0].lower()
+    if base in SETS:
+        return base
+    crcs = set()
+    with zipfile.ZipFile(zip_path) as z:
+        crcs = {i.CRC & 0xFFFFFFFF for i in z.infolist()}
+    if HOOK_FILES[0].crc in crcs:
+        return "hook"
+    for name, files in CLONE_FILES.items():
+        if files[0].crc in crcs:
+            return name
+    return "hook"
+
+
 REGION_SIZES = {
     "maincpu": 0x100000,
     "soundcpu": 0x20000,
@@ -66,16 +107,22 @@ def default_rom_path() -> str:
     raise FileNotFoundError("hook.zip not found: put it in rom/ or pass --rom")
 
 
-def load_regions(zip_path: str) -> dict[str, bytes]:
+def load_regions(zip_path: str, set_name: str | None = None) -> dict[str, bytes]:
+    set_name = set_name or guess_set(zip_path)
     by_crc: dict[int, bytes] = {}
-    with zipfile.ZipFile(zip_path) as z:
-        for info in z.infolist():
-            if info.is_dir():
-                continue
-            by_crc[info.CRC & 0xFFFFFFFF] = z.read(info)
+    paths = [zip_path]
+    parent = os.path.join(os.path.dirname(os.path.abspath(zip_path)), "hook.zip")
+    if set_name != "hook" and os.path.exists(parent):
+        paths.append(parent)
+    for path in paths:
+        with zipfile.ZipFile(path) as z:
+            for info in z.infolist():
+                if info.is_dir() or (info.CRC & 0xFFFFFFFF) in by_crc:
+                    continue
+                by_crc[info.CRC & 0xFFFFFFFF] = z.read(info)
     regions = {name: bytearray(b"\xff" * size) for name, size in REGION_SIZES.items()}
     missing = []
-    for f in HOOK_FILES:
+    for f in set_files(set_name):
         data = by_crc.get(f.crc)
         if data is None:
             missing.append(f"{f.region}@{f.offset:06x} crc {f.crc:08x}")

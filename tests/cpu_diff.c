@@ -106,7 +106,7 @@ int main(int argc, char **argv)
 	bus.read16 = t_read16; bus.write16 = t_write16; bus.in16 = t_in16; bus.out16 = t_out16; bus.irq_ack = t_ack;
 	static NecCpu ca, cb;
 	v33_init(&ca, &bus);
-	hook_main_register_units(&ca);
+	if (!hook_register_main_program(&ca, rs.maincpu)) { fprintf(stderr, "no translation of this program was built%c", 10); return 2; }
 	collect(&ca);
 	printf("%d entries, %d trials each\n", nentries, trials);
 	int fails = 0, runs = 0, skipped = 0;

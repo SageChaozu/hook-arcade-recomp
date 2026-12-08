@@ -41,6 +41,8 @@ class Program:
 
     # ------------------------------------------------------------ discovery
     def add_root(self, lin: int, cs: Optional[int] = None):
+        if not 0 <= lin <= 0xFFFFF:   # (a guess that wrapped: no code can be there)
+            return
         self.roots.add(lin)
         if cs is not None:
             self.seg_of.setdefault(lin, set()).add(cs)
@@ -50,7 +52,7 @@ class Program:
         self.leaders |= self.roots
         while work:
             a = work.popleft()
-            if a in self.insns or a in self.bad:
+            if a in self.insns or a in self.bad or not 0 <= a <= 0xFFFFF:   # (a branch guessed from data can wrap)
                 continue
             try:
                 ins = self.dec.decode(a)
@@ -183,7 +185,7 @@ class Program:
             return True
         return False
 
-    def emit_c(self, out_dir: str, header: str, units_per_file: int = 200):
+    def emit_c(self, out_dir: str, header: str, units_per_file: int = 200, rom_crc: int = 0):
         self.after_no_int = {i.next for i in self.insns.values() if self._inhibits_interrupt(i)}
         os.makedirs(out_dir, exist_ok=True)
         for fn in os.listdir(out_dir):
@@ -212,6 +214,8 @@ class Program:
             fh.write("};\n\n")
             reg = "v35_register" if self.v25 else "v33_register"
             fh.write(f"const unsigned hook_{self.name}_unit_count = {len(roots)};\n")
+            fh.write("/* the program these were made from: they are used only for it */\n")
+            fh.write(f"const uint32_t hook_{self.name}_rom_crc = 0x{rom_crc:08x};\n")
             fh.write(f"void hook_{self.name}_register_units(NecCpu *cpu)\n{{\n")
             fh.write(f"\tfor (unsigned i = 0; i < sizeof(entries) / sizeof(entries[0]); i++)\n")
             fh.write(f"\t\t{reg}(cpu, entries[i].lin, entries[i].fn);\n}}\n")

@@ -51,7 +51,7 @@ void overlay_text(uint32_t *fb, int w, int h, int x, int y, const char *s, uint3
 
 #define PLAYER_OBJ(n) (0xe8500u + 0x100u * (unsigned)(n))
 #define PLAYER_STATUS(n) (0xe8300u + 0x80u * (unsigned)(n))
-#define ACTOR_CODE 0x00408fe2u      /* seg:off of the script player every actor runs */
+#define ACTOR_CODE game_actor_code(m->rom)   /* seg:off of the script player every actor runs */
 #define TABLES 0x20400u
 #define HURT_LISTS (TABLES + 0x7b4c)
 #define ATTACK_LISTS (TABLES + 0x7bd4)
@@ -66,6 +66,38 @@ static inline uint32_t rom_far(const M92 *m, uint32_t a) { return ((uint32_t)rom
 
 /* the game proper is running (not the board's memory test at power-on, which fills
  * work RAM with patterns): its first task is there, with its code in the program's segment and a name */
+/* ---- the versions ---- */
+/* the routines the port names, World's offset (segment 0040) and Japan's: each found in the Japanese program by the
+ * 32 bytes that begin it in World's, which are there once (tools: see docs/TECHNICAL.md) */
+static const uint16_t routines[][2] = {
+	{ 0x8fe2, 0x9098 },   /* the actors' script player */
+	{ 0xc5ac, 0xc66c },   /* what follows is a new attack (plus_art.c) */
+	{ 0xb7ab, 0xb86b },   /* a scene's stop: nothing on getting there (plus_levels.c) */
+	{ 0xb7ac, 0xb86c },   /* and: go on when everyone who must be beaten is (plus_levels.c) */
+	{ 0xc7b8, 0xc878 },   /* what a player's heavy strike is begun with (plus.c) */
+	{ 0xd886, 0xd946 },   /* the two calls a thrown enemy's script begins with (plus.c) */
+	{ 0xd81b, 0xd8db },   /* (this one differs inside by a far call, so matched by its scripts' calls instead) */
+	{ 0xd8a8, 0xd968 },   /* and the one it flies off with */
+};
+
+GameLayout game_layout(const uint8_t *rom)
+{
+	/* the script player begins C6 06 39 00 00 80: at 0040:8FE2 in World's (and the US) program, 0040:9098 in Japan's */
+	static const uint8_t begins[6] = { 0xc6, 0x06, 0x39, 0x00, 0x00, 0x80 };
+	return memcmp(rom + 0x400 + 0x9098, begins, 6) == 0 && memcmp(rom + 0x400 + 0x8fe2, begins, 6) != 0 ? GAME_JAPAN : GAME_WORLD;
+}
+
+uint16_t game_routine(const uint8_t *rom, uint16_t world_offset)
+{
+	if (game_layout(rom) == GAME_WORLD) return world_offset;
+	for (unsigned i = 0; i < sizeof(routines) / sizeof(routines[0]); i++)
+		if (routines[i][0] == world_offset) return routines[i][1];
+	return world_offset;
+}
+
+uint32_t game_actor_code(const uint8_t *rom) { return 0x00400000u | game_routine(rom, GAME_ACTOR_CODE); }
+uint16_t game_hiscore_ram(const uint8_t *rom) { return game_layout(rom) == GAME_JAPAN ? 0xa6b7 : 0xa6ad; }
+
 bool game_running(const M92 *m)
 {
 	if (ram16(m, 0xe0002) != 0x0040 || !ram16(m, 0xe0000)) return false;

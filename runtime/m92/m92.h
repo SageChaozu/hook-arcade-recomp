@@ -131,6 +131,8 @@ void m92_reset(M92 *m);
 /* the program ROM the main CPU reads from now on (1 MB, laid out as the original): changed tables and scripts.
  * The translated code is not changed by it; only what the program reads */
 void m92_set_program(M92 *m, const uint8_t *rom);
+/* another version's programs were copied into the ROM buffers the board was made with: use their translations */
+void m92_programs_changed(M92 *m, const uint8_t *maincpu);
 /* The 64 KB at C0000 are on the board a mirror of the program's first 64 KB (another game's protection reads it
  * there; this one never does). They can be given other bytes to read: room for scripts and tables that have none in
  * the program itself. NULL: the mirror again (as m92_set_program leaves it). */

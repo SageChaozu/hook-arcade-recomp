@@ -8,11 +8,12 @@
  * tables are put back once the game has installed its defaults, and saved
  * when they change.
  */
+#include "game.h"
 #include "app.h"
 #include <stdio.h>
 #include <string.h>
 
-#define HI_RAM 0xa6ad          /* offset in work RAM (E0000-) */
+#define HI_RAM game_hiscore_ram(a->roms.maincpu)   /* offset in work RAM (E0000-): 0xA6AD (Japan's 0xA6B7) */
 #define HI_ROM 0x27b90
 #define HI_LEN 0xf0
 

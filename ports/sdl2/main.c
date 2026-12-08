@@ -339,7 +339,7 @@ static void hotkey(App *a, SDL_Keycode k, bool shift)
 	case SDLK_F3: hard_reset(a); break;
 	case SDLK_F4: a->cfg.show_fps = !a->cfg.show_fps; break;
 	case SDLK_F5: if (state_save_slot(a, a->state_slot)) app_message(a, "SAVED STATE %d", a->state_slot); break;
-	case SDLK_F7: if (state_load_slot(a, a->state_slot)) { replay_invalidate(); app_message(a, "LOADED STATE %d", a->state_slot); } else app_message(a, "NO STATE %d", a->state_slot); break;
+	case SDLK_F7: if (state_load_slot(a, a->state_slot)) { replay_invalidate(); app_message(a, "LOADED STATE %d", a->state_slot); } else app_message(a, "%s", state_load_error()); break;
 	case SDLK_F6: a->state_slot = (a->state_slot + (shift ? 9 : 1)) % 10; app_message(a, "STATE SLOT %d", a->state_slot); break;
 	case SDLK_F8: a->step_frame = true; a->paused = true; break;
 	case SDLK_F11: a->cfg.fullscreen = !a->cfg.fullscreen; apply_window_mode(a); break;
@@ -584,6 +584,7 @@ bool app_load_rom(App *a, const char *path)
 		memcpy(a->roms.samples, rs.samples, 0x80000);
 		a->roms.info = rs.info;
 		romset_free(&rs);
+		m92_programs_changed(a->m, a->roms.maincpu);   /* (another version's: its own translation) */
 		m92_video_invalidate_gfx();
 		m92_reset(a->m);
 		a->np->rom_crc = a->roms.info.id;

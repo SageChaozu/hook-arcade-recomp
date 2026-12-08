@@ -41,6 +41,7 @@
  * they are, mirrored, in the other colours), and what that makes that the game
  * has no block for is written as new blocks into free program ROM.
  */
+#include "game.h"
 #include "plus_levels.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -612,8 +613,8 @@ bool plus_levels_install(M92 *m, uint8_t *program, const uint8_t *rom)
 				while (next < nstops && (x == 0xffff || x >= cut_x)) {
 					if (list_at + 12 > LISTS_TO) return false;
 					wr16(program, list_at, (uint16_t)(cut_x + stops[next].x));
-					wr16(program, list_at + 2, stops[next].reach); wr16(program, list_at + 4, 0x0040);
-					wr16(program, list_at + 6, stops[next].check); wr16(program, list_at + 8, 0x0040);
+					wr16(program, list_at + 2, game_routine(rom, stops[next].reach)); wr16(program, list_at + 4, 0x0040);
+					wr16(program, list_at + 6, game_routine(rom, stops[next].check)); wr16(program, list_at + 8, 0x0040);
 					list_at += 10;
 					next++;
 				}

@@ -62,6 +62,7 @@ typedef struct M92Sound {
 
 M92Sound *m92_sound_create(struct M92 *board, const uint8_t *rom, const uint8_t *samples, const uint8_t *decrypt);
 void m92_sound_reset(M92Sound *s);       /* the V35 reset line */
+void m92_sound_program_changed(M92Sound *s);   /* its ROM now holds another version's program */
 void m92_sound_power_on(M92Sound *s);    /* the whole board */
 /* each write to the YM2151 (offset 0 address, 1 data), timed by s->dbg_samples (55,930 a second) */
 extern void (*m92_ym_log)(M92Sound *s, unsigned offset, uint8_t data);

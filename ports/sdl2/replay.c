@@ -11,6 +11,7 @@
  * u16 coins, u16 p3_p4 }. ("HOOKREP1": the same without the rules: the arcade game.)
  * After that, if the players took colours of their own: "COLR", u32 count, count x { u32 frame, u8 seat,
  * u8 character, u8 on, 16 x u16 } (colors.c). An older file ends before it and plays in the game's colours.
+ * Then "VERS" and the version's set name, 12 bytes ("hook", "hooku", "hookj"); a file without it is World's.
  */
 #include "app.h"
 #include "colors.h"
@@ -135,6 +136,10 @@ bool replay_save(App *a, char *name_out, size_t n)
 		fwrite(&ev[i].p3_p4, 2, 1, f);
 	}
 	colors_replay_write(f);
+	char set[12] = { 0 };
+	snprintf(set, sizeof(set), "%s", a->roms.info.set);
+	fwrite("VERS", 1, 4, f);
+	fwrite(set, 1, 12, f);
 	fclose(f);
 	snprintf(name_out, n, "%s", name);
 	return true;
@@ -173,8 +178,12 @@ int replay_list(App *a, char names[][64], int max)
 
 void hiscore_reset(App *a);
 
+static char play_error[64];
+const char *replay_play_error(void) { return play_error; }
+
 bool replay_play(App *a, const char *name)
 {
+	snprintf(play_error, sizeof(play_error), "CANNOT READ %s", name);
 	char path[1200];
 	snprintf(path, sizeof(path), "%sreplays/%s", a->base_dir, name);
 	FILE *f = fopen(path, "rb");
@@ -196,7 +205,18 @@ bool replay_play(App *a, const char *name)
 	}
 	colors_session(a);
 	if (ok) colors_replay_read(f);
+	/* the version it was played on: the file's last 16 bytes (none: World's) */
+	char tail[16], set[13] = "hook";
+	if (ok && fseek(f, -16, SEEK_END) == 0 && fread(tail, 1, 16, f) == 16 && !memcmp(tail, "VERS", 4)) {
+		memcpy(set, tail + 4, 12);
+		set[12] = 0;
+	}
 	fclose(f);
+	if (ok && strcmp(set, a->roms.info.set)) {
+		snprintf(play_error, sizeof(play_error), "THAT REPLAY IS OF THE %s VERSION",
+			!strcmp(set, "hooku") ? "US" : !strcmp(set, "hookj") ? "JAPANESE" : "WORLD");
+		ok = false;
+	}
 	if (!ok) { nev = 0; recording_valid = false; return false; }
 	/* the board as the game started: reset, its DIP switches and high scores */
 	a->cfg.dsw = rec_dsw;

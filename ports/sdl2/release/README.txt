@@ -4,8 +4,8 @@ HOOK RECOMPILED
 Irem's 1992 arcade game Hook, translated to run natively on Windows, with
 online play for up to 4, a remixed Plus mode, training tools and a colour editor.
 
-NO GAME FILES ARE INCLUDED. You need your own MAME ROM set: hook.zip (World).
-The US (hooku) and Japanese (hookj) sets are not supported.
+NO GAME FILES ARE INCLUDED. You need your own MAME ROM set: hook.zip (World),
+hooku.zip (US) or hookj.zip (Japan; these two need hook.zip in the same folder).
 
 The full guide (controls, online play, Plus moves, troubleshooting) is the
 README on the project's GitHub page.

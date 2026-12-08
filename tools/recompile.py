@@ -1,9 +1,12 @@
 """Translate Hook's main (V33) and sound (V35) programs to C.
 
-    python tools/recompile.py [--rom PATH] [--check] [--cpu main|sound|all]
+    python tools/recompile.py [--rom PATH] [--set hook|hooku|hookj] [--check] [--cpu main|sound|all]
 
 The C is made from the player's own ROM set and written to src/ (never
-committed). Code reached only through computed jumps is found from the seed
+committed). Each version of the game is translated on its own: World
+(`hook`: src/main, src/sound), US (`hooku`: src/mainu; its sound program is
+World's) and Japan (`hookj`: src/mainj, src/soundj). The game uses whichever
+matches the ROM set it is given, and runs anything else in its interpreter. Code reached only through computed jumps is found from the seed
 files in seeds/ (addresses only, no ROM data), which the runtime extends:
 every address the fallback interpreter runs is logged to
 <user dir>/coverage_<cpu>.txt; `--import-coverage FILE` merges one.
@@ -14,12 +17,13 @@ import argparse
 import os
 import sys
 import time
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
-from hook_rom import load_regions, default_rom_path, MAIN_ROM_SIZE  # noqa: E402
+from hook_rom import load_regions, default_rom_path, guess_set, MAIN_ROM_SIZE  # noqa: E402
 from necrecomp.program import Program  # noqa: E402
 from necrecomp.jumptables import (find_jump_tables, plausible_code, find_imm_pointers,  # noqa: E402
                                   find_after_terminators)
@@ -56,7 +60,11 @@ def read_seeds(path):
     return out
 
 
-def main_program(rom: bytes) -> Program:
+# what each version's translations are called (None: the World one serves)
+NAMES = {"hook": ("main", "sound"), "hooku": ("mainu", None), "hookj": ("mainj", "soundj")}
+
+
+def main_program(rom: bytes, name: str = "main") -> Program:
     def rd(a):
         if a < MAIN_ROM_SIZE:
             return rom[a]
@@ -65,38 +73,38 @@ def main_program(rom: bytes) -> Program:
         if 0xFFFF0 <= a <= 0xFFFFF:
             return rom[0x7FFF0 + (a - 0xFFFF0)]
         return None
-    p = Program("main", rd, v25=False)
+    p = Program(name, rd, v25=False)
     p.add_root(0xFFFF0, 0xFFFF)
     for v in range(256):
         off = rom[v * 4] | (rom[v * 4 + 1] << 8)
         seg = rom[v * 4 + 2] | (rom[v * 4 + 3] << 8)
         if plausible_code(p, (seg << 4) + off):
             p.add_root((seg << 4) + off, seg)
-    for a in read_seeds(os.path.join(ROOT, "seeds", "main.txt")):
+    for a in read_seeds(os.path.join(ROOT, "seeds", name + ".txt")):
         p.add_root(a)
     return p
 
 
-def sound_program(rom: bytes) -> Program:
+def sound_program(rom: bytes, name: str = "sound") -> Program:
     def rd(a):
         if a < 0x20000:
             return rom[a]
         if 0xFFFF0 <= a <= 0xFFFFF:
             return rom[0x1FFF0 + (a - 0xFFFF0)]
         return None
-    p = Program("sound", rd, v25=True, decrypt=bytes(HOOK_DECRYPTION_TABLE))
+    p = Program(name, rd, v25=True, decrypt=bytes(HOOK_DECRYPTION_TABLE))
     p.add_root(0xFFFF0, 0xFFFF)
     for v in range(256):
         off = rom[v * 4] | (rom[v * 4 + 1] << 8)
         seg = rom[v * 4 + 2] | (rom[v * 4 + 3] << 8)
         if (seg << 4) + off < 0x20000 and plausible_code(p, (seg << 4) + off):
             p.add_root((seg << 4) + off, seg)
-    for a in read_seeds(os.path.join(ROOT, "seeds", "sound.txt")):
+    for a in read_seeds(os.path.join(ROOT, "seeds", name + ".txt")):
         p.add_root(a)
     return p
 
 
-def build(p: Program, header: str, out_dir: str, check: bool, rom: bytes, aggressive: bool = True):
+def build(p: Program, header: str, out_dir: str, check: bool, rom: bytes, aggressive: bool = True, crc_size: int = 0):
     t0 = time.time()
     # 1. trusted discovery: direct flow, jump tables, far pointers built by code, seeds
     for _ in range(300):
@@ -130,13 +138,15 @@ def build(p: Program, header: str, out_dir: str, check: bool, rom: bytes, aggres
         print(f"[{p.name}]   interp {a:05x}: {p.insns[a].note}")
     if check:
         return
-    files = p.emit_c(out_dir, header)
+    files = p.emit_c(out_dir, header, rom_crc=zlib.crc32(rom[:crc_size]) & 0xFFFFFFFF)
     print(f"[{p.name}] wrote {len(files)} files to {out_dir}")
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rom", default=None)
+    ap.add_argument("--set", default=None, choices=["hook", "hooku", "hookj"],
+                    help="which version to translate (default: from the file's name or contents)")
     ap.add_argument("--check", action="store_true", help="analyse only, write nothing")
     ap.add_argument("--cpu", default="all", choices=["main", "sound", "all"])
     ap.add_argument("--out", default=os.path.join(ROOT, "src"))
@@ -145,18 +155,23 @@ def main():
     a = ap.parse_args()
     for cov in a.import_coverage:
         import_coverage(cov)
-    regions = load_regions(a.rom or default_rom_path())
+    rom = a.rom or default_rom_path()
+    set_name = a.set or guess_set(rom)
+    regions = load_regions(rom, set_name)
+    main_name, sound_name = NAMES[set_name]
     if a.cpu in ("main", "all"):
-        build(main_program(regions["maincpu"]), HEADER_MAIN, os.path.join(a.out, "main"), a.check, regions["maincpu"])
-    if a.cpu in ("sound", "all"):
-        build(sound_program(regions["soundcpu"]), HEADER_SOUND, os.path.join(a.out, "sound"), a.check, regions["soundcpu"],
-              aggressive=False)   # the sound driver is small and reached entirely through its tables
+        build(main_program(regions["maincpu"], main_name), HEADER_MAIN, os.path.join(a.out, main_name), a.check,
+              regions["maincpu"], crc_size=MAIN_ROM_SIZE)
+    if a.cpu in ("sound", "all") and sound_name:
+        build(sound_program(regions["soundcpu"], sound_name), HEADER_SOUND, os.path.join(a.out, sound_name), a.check,
+              regions["soundcpu"], aggressive=False,   # the sound driver is small and reached entirely through its tables
+              crc_size=0x20000)
 
 
 def import_coverage(path):
     """coverage_main.txt / coverage_sound.txt -> seeds/<cpu>.txt"""
     name = os.path.basename(path)
-    cpu = "sound" if "sound" in name else "main"
+    cpu = os.path.splitext(name)[0].replace("coverage_", "")   # main, mainu, mainj, sound, soundj
     seeds_path = os.path.join(ROOT, "seeds", cpu + ".txt")
     have = set(read_seeds(seeds_path))
     add = []

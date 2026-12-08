@@ -32,6 +32,7 @@
  * A player's attacks are four bytes each in a list (far pointers at
  * 2040:7BD4), beginning with the offset of a box in the script segment.
  */
+#include "game.h"
 #include "plus_art.h"
 #include <string.h>
 #include <stdlib.h>
@@ -529,7 +530,8 @@ static void o16(Out *o, unsigned v) { o8(o, v & 0xff); o8(o, v >> 8); }
 static void o_name(Out *o, const char *six) { o8(o, 0xfb); for (int i = 0; i < 6; i++) o8(o, (unsigned char)six[i]); }
 static void o_setb(Out *o, unsigned field, unsigned v) { o8(o, 0xfd); o16(o, field); o8(o, v); }
 static void o_setw(Out *o, unsigned field, unsigned v) { o8(o, 0xfe); o16(o, field); o16(o, v); }
-static void o_call(Out *o, unsigned off) { o8(o, 0xfc); o16(o, off); o16(o, 0x0040); }
+static const uint8_t *call_rom;   /* the program the calls are into (their routines' places differ by version) */
+static void o_call(Out *o, unsigned off) { o8(o, 0xfc); o16(o, game_routine(call_rom, (uint16_t)off)); o16(o, 0x0040); }
 static void o_sound(Out *o, unsigned s) { if (s) { o8(o, 0xfa); o8(o, s); } }
 static void o_jump(Out *o, unsigned to) { o8(o, 0xff); o16(o, 0xffff); o16(o, to); o16(o, 0x3040); }   /* (back to the game's own, in its own segment) */
 static void o_loop(Out *o, unsigned times, unsigned to) { o8(o, 0xff); o16(o, times); o16(o, to); o16(o, PLUS_ART_SEG); }
@@ -880,6 +882,7 @@ static int shadow_body(M92 *m, int half, uint8_t shade)
 
 unsigned plus_art_build(M92 *m, uint8_t *p, const uint8_t *rom, unsigned at, unsigned limit, const uint16_t heavy[5], const uint16_t flurry[5])
 {
+	call_rom = rom;
 	static const uint32_t palette_at[5] = { 0x25963, 0x25fe3, 0x26063, 0x25983, 0x25b23 };   /* the five's colours, in the program */
 	/* the copy of the players' script segment the new scripts live in (see plus_art.h): the game's own bytes,
 	 * and ours over a part of it no player's script, box or table is in */

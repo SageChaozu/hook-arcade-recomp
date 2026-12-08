@@ -28,6 +28,17 @@ typedef struct GameActor {
 /* a box on the screen, in the picture's dots (320x240): floor: its footprint on the ground */
 typedef struct GameBox { int x0, y0, x1, y1; } GameBox;
 
+/* The three versions of the game (World, US, Japan) keep things in the same places, but for these: the Japanese
+ * program is laid out differently, so some of its routines are elsewhere, and its high score tables are 10 bytes
+ * further on. A version is told by its program (the ROM given, or the board's). */
+typedef enum { GAME_WORLD, GAME_JAPAN } GameLayout;   /* (the US version is laid out as World's) */
+GameLayout game_layout(const uint8_t *rom);
+/* where one of the game's routines in segment 0040 is in this program, given where it is in World's */
+uint16_t game_routine(const uint8_t *rom, uint16_t world_offset);
+#define GAME_ACTOR_CODE 0x8fe2u      /* (World's) the script player every actor runs: 0040:8FE2 */
+uint32_t game_actor_code(const uint8_t *rom);   /* it as seg:off (segment in the high word) */
+uint16_t game_hiscore_ram(const uint8_t *rom);  /* the high score tables' offset in work RAM */
+
 bool game_running(const M92 *m);                    /* the game proper is up (not the board's memory test at power-on) */
 bool game_in_play(const M92 *m);                    /* someone is playing (not the attract mode) */
 int game_active_players(const M92 *m);              /* bit n: player n+1 is in */

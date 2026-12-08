@@ -34,10 +34,17 @@ static const Shot shots[] = {
 	{ 10500, 0x6, K_BG, 3, 240 },         /* on deck */
 };
 #define NSHOTS ((int)(sizeof(shots) / sizeof(shots[0])))
-#define LAST_FRAME 10500
+/* The US and Japanese versions' attract modes run the same scenes on other times (the US one opens with the story,
+ * Japan's shows the portraits first): how much later each picture is there (frames; matched to World's pictures:
+ * the US ones exactly, the Japanese ones but for their own colours) */
+static const int us_later[NSHOTS] = { 510, 508, 510, 510, 510, 510, 510, 508, 508, 1014, 1020 };
+static const int japan_later[NSHOTS] = { -420, -360, -420, -420, -420, -420, -420, -156, -366, -354, -360 };
+static const int *later;   /* the version being taken from: one of those, or NULL (World) */
+static int shot_frame(int i) { return shots[i].frame + (later ? later[i] : 0); }
+#define LAST_FRAME shot_frame(NSHOTS - 1)
 /* then, from a reset: a coin at 600, start at 640, the button from 720 (Peter
  * Pan is chosen), and at 900 the map of Neverland the game opens on */
-#define MAP_FRAME 900
+#define MAP_FRAME (later == japan_later ? 980 : 900)   /* (Japan's select screen runs longer) */
 
 static UiArt art;
 /* The Butcher's chickens and the Butcher (for the title theme, whose choice is hidden, and the chicken dance, kept
@@ -403,12 +410,13 @@ bool art_update(App *a, int frames_per_call)
 		a->m->in.p1_p2 = a->m->in.p3_p4 = 0xffff;   /* nobody at the controls */
 		a->m->in.coins = 0x7f;
 		a->m->in.dsw3 = 0xff;
+		later = !strcmp(a->roms.info.set, "hooku") ? us_later : !strcmp(a->roms.info.set, "hookj") ? japan_later : NULL;
 		frame = 0;
 		next_shot = 0;
 	}
 	float sink[4096];
 	for (int k = 0; k < frames_per_call && frame <= LAST_FRAME; k++, frame++) {
-		const Shot *s = next_shot < NSHOTS && shots[next_shot].frame == frame ? &shots[next_shot] : NULL;
+		const Shot *s = next_shot < NSHOTS && shot_frame(next_shot) == frame ? &shots[next_shot] : NULL;
 		a->m->layer_mask = s ? s->layers : 0xf;
 		a->m->no_draw = !s;   /* (only the frames taken are drawn: drawing is most of a frame's work, and the game cannot tell) */
 		m92_run_frame(a->m);

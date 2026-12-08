@@ -18,7 +18,8 @@ tools, a colour editor, save states, rewind and replays.
 
 > [!IMPORTANT]
 > **No game files are included.** You need your own copy of the arcade ROM set,
-> MAME's `hook.zip` (Hook, World version). This project does not provide ROMs, will
+> MAME's `hook.zip` (Hook, World version), `hooku.zip` (US) or `hookj.zip` (Japan).
+> This project does not provide ROMs, will
 > not say where to get them, and will close any issue that asks.
 
 ---
@@ -49,13 +50,13 @@ tools, a colour editor, save states, rewind and replays.
    `C:\Games\Hook`). Keep the files together, including the `assets` folder.
 2. **Run `hook.exe`.** If Windows SmartScreen warns about an unrecognised app,
    choose **More info → Run anyway**. The program isn't code-signed.
-3. **Point it at `hook.zip`.** It searches beside the program, in a `rom` or
+3. **Point it at `hook.zip`** (or `hooku.zip` / `hookj.zip`, see below). It searches beside the program, in a `rom` or
    `roms` folder there, and in your Downloads, Desktop and Documents. If it
    finds nothing, a file browser opens by itself. You can also drag the zip onto
    the window. The choice is remembered.
-4. **Wait for the first launch to finish.** The title screen's pictures and music
-   are built from your ROM set, which takes about half a minute in the background
-   the first time only.
+4. **Wait for the first launch to finish.** The title screen's pictures are built
+   from your ROM set, which takes a few seconds behind a loading bar, the first
+   time only (and once more for each other version you load).
 5. Choose **Play → Arcade** for the original game, or **Play → Plus** for the
    remix. Press **5** to insert a coin and **1** to start, or **Back** and
    **Start** on a controller.
@@ -70,17 +71,31 @@ tools, a colour editor, save states, rewind and replays.
 
 | | |
 |---|---|
-| **File** | `hook.zip` |
-| **Game** | Hook (World), Irem 1992, M92 hardware |
-| **MAME short name** | `hook` |
+| **File** | `hook.zip` (World), `hooku.zip` (US) or `hookj.zip` (Japan) |
+| **Game** | Hook, Irem 1992, M92 hardware |
+| **MAME short name** | `hook`, `hooku` or `hookj` |
 | **Files inside** | 15 ROMs, matched by CRC, so file names inside the zip don't matter |
 | **Unzipped is fine** | pick any one file in the folder of unzipped ROMs |
 
-If your MAME set is current and `hook` passes MAME's audit, it will work here.
+If your MAME set is current and passes MAME's audit, it will work here.
 
-**Not supported:** `hooku` (US) and `hookj` (Japan). The program recognises them
-and tells you so in plain words rather than failing silently. Only the World
-version's program was translated.
+**All three versions play.** Each one's program is translated on its own and
+checked against MAME frame by frame. The differences are the arcade's own:
+- the US version opens its attract mode with the story;
+- the Japanese version has its own colours for the Lost Boys and its own
+  attract order.
+
+Everything in this program works with all three: Plus, Training, the costume
+editor, online play, replays and save states.
+
+- **US or Japanese set:** MAME usually keeps these "split". `hooku.zip` and
+  `hookj.zip` hold only the few files that differ from World, so keep
+  `hook.zip` in the same folder, as MAME does. A merged or non-merged set works
+  by itself.
+- **Merged set:** if your `hook.zip` holds all three versions, it plays World.
+- **Online:** everyone must use the same version. Their check words differ.
+- **Replays and save states:** these belong to the version they were made on,
+  and another version will refuse to load them.
 
 **Check words.** Once a set is loaded, the launcher shows something like:
 
@@ -336,11 +351,12 @@ never affect gameplay.
 ## Troubleshooting and FAQ
 
 <details>
-<summary><b>"This version plays Hook (World)" or "missing ROMs"</b></summary>
+<summary><b>"Holds only what the US/Japan version changes" or "missing ROMs"</b></summary>
 
-You have the US (`hooku`) or Japanese (`hookj`) set, or an incomplete or outdated
-`hook.zip`. You need a complete, current MAME `hook` set. The message names
-exactly which ROMs are missing.
+A split `hooku.zip` or `hookj.zip` needs `hook.zip` in the same folder, because
+that's where the rest of its files are. Otherwise your set is incomplete or
+outdated: you need a complete, current MAME set. The message names exactly which
+ROMs are missing.
 </details>
 
 <details>
@@ -433,6 +449,8 @@ from [SDL's releases](https://github.com/libsdl-org/SDL/releases), unpacked as
 
 ```powershell
 python tools/recompile.py --rom C:\path\to\hook.zip   # translates the game into src/ (from YOUR ROM set)
+python tools/recompile.py --rom C:\path\to\hooku.zip  # optional: the US version (src/mainu)
+python tools/recompile.py --rom C:\path\to\hookj.zip  # optional: the Japanese version (src/mainj, src/soundj)
 cmake -S . -B build/msvc
 cmake --build build/msvc --config Release             # -> build/bin/hook.exe
 pwsh tools/make_release.ps1                           # optional: dist/Hook-<version>-win64.zip

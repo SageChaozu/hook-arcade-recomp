@@ -1,7 +1,9 @@
 /*
  * coverage.c - where the fallback interpreter had to run code the
  * recompiler did not translate: every address control reached it at is
- * written to coverage_main.txt / coverage_sound.txt beside the program.
+ * written to coverage_main.txt / coverage_sound.txt beside the program
+ * (coverage_mainu.txt for the US version, coverage_mainj.txt and
+ * coverage_soundj.txt for the Japanese one).
  *   python tools/recompile.py --import-coverage coverage_main.txt coverage_sound.txt
  * makes them seeds, so the next translation covers them.
  */
@@ -42,7 +44,9 @@ void coverage_install(App *a)
 
 void coverage_write(App *a)
 {
-	static const char *names[2] = { "coverage_main.txt", "coverage_sound.txt" };
+	const char *set = a->roms.info.set;
+	const char *names[2] = { !strcmp(set, "hooku") ? "coverage_mainu.txt" : !strcmp(set, "hookj") ? "coverage_mainj.txt" : "coverage_main.txt",
+		!strcmp(set, "hookj") ? "coverage_soundj.txt" : "coverage_sound.txt" };
 	for (int i = 0; i < 2; i++) {
 		if (!seen[i] || !count[i]) continue;
 		char path[1100];

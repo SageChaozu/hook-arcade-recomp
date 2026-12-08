@@ -9,8 +9,8 @@ extern "C" {
 
 /* what a ROM set is, in technical and human terms */
 typedef struct RomInfo {
-	char set[12];         /* MAME's short name: "hook" */
-	char title[48];       /* "Hook (World)" */
+	char set[12];         /* MAME's short name: "hook", "hooku" or "hookj" */
+	char title[48];       /* "Hook (World)", "Hook (US)", "Hook (Japan)" */
 	uint32_t id;          /* a checksum of everything the board uses */
 	char id_text[12];     /* "3E46-39FF" */
 	char words[48];       /* the same as words to say aloud: "PARROT LAGOON SWORD" */

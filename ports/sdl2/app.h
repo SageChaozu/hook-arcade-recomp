@@ -126,6 +126,7 @@ int audio_queued_ms(App *a);
 /* states.c */
 bool state_save_slot(App *a, int slot);
 bool state_load_slot(App *a, int slot);
+const char *state_load_error(void);   /* why the last load failed, for the message ("NO STATE 3") */
 void rewind_init(App *a);
 void rewind_push(App *a);
 bool rewind_pop(App *a);
@@ -156,6 +157,7 @@ void replay_frame(App *a);
 bool replay_save(App *a, char *name_out, size_t n);
 int replay_list(App *a, char names[][64], int max);
 bool replay_play(App *a, const char *name);
+const char *replay_play_error(void);  /* why the last replay_play failed */
 void replay_stop(App *a);
 
 /* demo.c: the game played from a list of steps, for recordings */
