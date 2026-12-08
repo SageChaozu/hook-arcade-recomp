@@ -218,13 +218,19 @@ static void debug_shot(App *a, bool game, bool ui)
 	draw_layers(a, game, ui);
 }
 
+/* Something to see in the menu has happened (a key, a button, the mouse): online, where the game goes on behind the
+ * menu, it is drawn again only then (drawing it took 11 ms of every 16.7 here, and on a slower PC, or one running
+ * frames again after corrections, the game behind it lagged and its sound broke up) */
+static uint32_t ui_events;
+
 static void present(App *a)
 {
 	const double t = SDL_GetTicks() / 1000.0;
 	UiCanvas *c = ui_canvas();
 	const bool launcher = a->mode == MODE_LAUNCHER;
 	const bool toast = a->message[0] && SDL_GetTicks() < a->message_until;
-	bool ui = false;
+	bool ui = false, game_ui = false;
+	static bool ui_drawn;   /* the texture holds the menu over the game, as last drawn */
 	/* the high-resolution layer: the launcher, the menu, messages */
 	if (launcher) {
 		if (a->menu_open) { ui_scene_draw(c, t, 120); menu_draw(a, c, t); }
@@ -232,12 +238,22 @@ static void present(App *a)
 		if (toast && a->menu_open) ui_toast(c, a->message, UI_RGBA(255, 226, 140, 255));
 		ui = true;
 	} else if (a->menu_open || toast) {
-		ui_clear(c, 0);
-		if (a->menu_open) menu_draw(a, c, t);
-		if (toast) ui_toast(c, a->message, UI_RGBA(255, 226, 140, 255));
+		/* (what the picture depends on: when it is the same as last time, last time's picture is shown again) */
+		static uint32_t drawn_key;
+		const uint32_t key = ui_events * 2654435761u ^ (a->menu_open ? 1u : 0u) ^ (toast ? 2u ^ rom_crc32((const uint8_t *)a->message, strlen(a->message)) : 0u);
+		if (a->mode != MODE_NETGAME || !ui_drawn || key != drawn_key) {
+			ui_clear(c, 0);
+			if (a->menu_open) menu_draw(a, c, t);
+			if (toast) ui_toast(c, a->message, UI_RGBA(255, 226, 140, 255));
+			SDL_UpdateTexture(a->ui_tex, NULL, c->px, UI_W * 4);
+			drawn_key = key;
+		}
+		ui_drawn = true;
 		ui = true;
+		game_ui = true;
 	}
-	if (ui) SDL_UpdateTexture(a->ui_tex, NULL, c->px, UI_W * 4);
+	if (!game_ui) ui_drawn = false;   /* (the texture is the launcher's now, or nothing is over the game) */
+	if (ui && launcher) SDL_UpdateTexture(a->ui_tex, NULL, c->px, UI_W * 4);
 	if (launcher) {
 		/* the game is not running: only the title screen and its menus */
 		draw_layers(a, false, true);
@@ -390,6 +406,7 @@ static void handle_events(App *a)
 	SDL_Event e;
 	nav_repeat(a);
 	while (SDL_PollEvent(&e)) {
+		if (a->menu_open) ui_events++;   /* (the menu may look different now) */
 		if (e.type == SDL_CONTROLLERAXISMOTION) nav_stick(a, &e);
 		if (e.type == SDL_CONTROLLERBUTTONDOWN && menus_up(a) && e.cbutton.button >= SDL_CONTROLLER_BUTTON_DPAD_UP &&
 			e.cbutton.button <= SDL_CONTROLLER_BUTTON_DPAD_RIGHT && nav_button != e.cbutton.button + 100 && nav_button != e.cbutton.button) {
