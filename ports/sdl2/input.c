@@ -44,6 +44,67 @@ void input_handle_device_event(App *a, const SDL_Event *e)
 	}
 }
 
+/* ---- the pads' buttons, as bindings ---- */
+#define PB(b) (1u << SDL_CONTROLLER_BUTTON_##b)
+
+void input_pad_defaults(uint32_t pad[BTN_COUNT])
+{
+	pad[BTN_UP] = PB(DPAD_UP);
+	pad[BTN_DOWN] = PB(DPAD_DOWN);
+	pad[BTN_LEFT] = PB(DPAD_LEFT);
+	pad[BTN_RIGHT] = PB(DPAD_RIGHT);
+	pad[BTN_ATTACK] = PB(A) | PB(X);
+	pad[BTN_JUMP] = PB(B);
+	pad[BTN_START] = PB(START);
+	pad[BTN_COIN] = PB(BACK);
+	pad[BTN_SPECIAL] = PB(Y) | PB(LEFTSHOULDER) | PB(RIGHTSHOULDER);
+}
+
+static const char *pad_short[] = { "A", "B", "X", "Y", "Back", "Guide", "Start", "LS", "RS", "LB", "RB",
+	"D-Up", "D-Down", "D-Left", "D-Right", "Misc", "Paddle 1", "Paddle 2", "Paddle 3", "Paddle 4", "Touchpad" };
+
+void input_pad_label(uint32_t mask, char *out, size_t n)
+{
+	size_t k = 0;
+	out[0] = 0;
+	for (int i = 0; i < 26; i++) {
+		if (!(mask & (1u << i))) continue;
+		const char *t = i == 24 ? "LT" : i == 25 ? "RT" : i < (int)(sizeof(pad_short) / sizeof(pad_short[0])) ? pad_short[i] : "?";
+		k += (size_t)snprintf(out + k, k < n ? n - k : 0, "%s%s", k ? "/" : "", t);
+		if (k >= n) break;
+	}
+}
+
+void input_pad_to_ini(uint32_t mask, char *out, size_t n)
+{
+	size_t k = 0;
+	out[0] = 0;
+	for (int i = 0; i < 26; i++) {
+		if (!(mask & (1u << i))) continue;
+		const char *t = i == 24 ? SDL_GameControllerGetStringForAxis(SDL_CONTROLLER_AXIS_TRIGGERLEFT) :
+			i == 25 ? SDL_GameControllerGetStringForAxis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT) :
+			SDL_GameControllerGetStringForButton((SDL_GameControllerButton)i);
+		if (!t) continue;
+		k += (size_t)snprintf(out + k, k < n ? n - k : 0, "%s%s", k ? "," : "", t);
+		if (k >= n) break;
+	}
+}
+
+uint32_t input_pad_from_ini(const char *s)
+{
+	uint32_t m = 0;
+	char buf[256];
+	snprintf(buf, sizeof(buf), "%s", s);
+	for (char *t = strtok(buf, ", "); t; t = strtok(NULL, ", ")) {
+		SDL_GameControllerButton b = SDL_GameControllerGetButtonFromString(t);
+		SDL_GameControllerAxis x = SDL_GameControllerGetAxisFromString(t);
+		if (b != SDL_CONTROLLER_BUTTON_INVALID && b < 24) m |= 1u << b;
+		else if (x == SDL_CONTROLLER_AXIS_TRIGGERLEFT) m |= PADB_LT;
+		else if (x == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) m |= PADB_RT;
+	}
+	return m;
+}
+
 static void read_player(App *a, int p, int held[BTN_COUNT])
 {
 	const Uint8 *ks = SDL_GetKeyboardState(NULL);
@@ -56,16 +117,17 @@ static void read_player(App *a, int p, int held[BTN_COUNT])
 		const int dz = 12000;
 		int lx = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTX);
 		int ly = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTY);
-		held[BTN_UP] |= SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_DPAD_UP) || ly < -dz;
-		held[BTN_DOWN] |= SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_DPAD_DOWN) || ly > dz;
-		held[BTN_LEFT] |= SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_DPAD_LEFT) || lx < -dz;
-		held[BTN_RIGHT] |= SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_DPAD_RIGHT) || lx > dz;
-		held[BTN_ATTACK] |= SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_A) || SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_X);
-		held[BTN_JUMP] |= SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_B);
-		held[BTN_SPECIAL] |= SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_Y) || SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) ||
-			SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
-		held[BTN_START] |= SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_START);
-		held[BTN_COIN] |= SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_BACK);
+		held[BTN_UP] |= ly < -dz;
+		held[BTN_DOWN] |= ly > dz;
+		held[BTN_LEFT] |= lx < -dz;
+		held[BTN_RIGHT] |= lx > dz;
+		uint32_t down = 0;
+		for (int i = 0; i < SDL_CONTROLLER_BUTTON_MAX && i < 24; i++)
+			if (SDL_GameControllerGetButton(gc, (SDL_GameControllerButton)i)) down |= 1u << i;
+		if (SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 16000) down |= PADB_LT;
+		if (SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 16000) down |= PADB_RT;
+		for (int b = 0; b < BTN_COUNT; b++)
+			if (down & a->cfg.pad[p][b]) held[b] = 1;
 	}
 	/* the joystick can't be held both ways at once (an 8-way stick) */
 	if (held[BTN_UP] && held[BTN_DOWN]) held[BTN_UP] = held[BTN_DOWN] = 0;

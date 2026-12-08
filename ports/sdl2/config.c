@@ -37,6 +37,7 @@ void settings_defaults(Settings *s)
 	memcpy(s->keys[1], p2, sizeof(p2));
 	memcpy(s->keys[2], p3, sizeof(p3));
 	memcpy(s->keys[3], p4, sizeof(p4));
+	for (int p = 0; p < 4; p++) input_pad_defaults(s->pad[p]);
 }
 
 static void trim(char *t)
@@ -98,6 +99,10 @@ void settings_load(Settings *s, const char *path)
 				plus_clamp(&s->plus);
 			}
 		}
+		else if (k[0] == 'p' && k[1] >= '1' && k[1] <= '4' && !strncmp(k + 2, "_pad_", 5)) {
+			for (int b = 0; b < BTN_COUNT; b++)
+				if (!strcmp(k + 7, btn_names[b])) s->pad[k[1] - '1'][b] = input_pad_from_ini(v);
+		}
 		else if (!strncmp(k, "p", 1) && k[1] >= '1' && k[1] <= '4' && k[2] == '_') {
 			for (int b = 0; b < BTN_COUNT; b++)
 				if (!strcmp(k + 3, btn_names[b])) {
@@ -129,5 +134,13 @@ void settings_save(const Settings *s, const char *path)
 	for (int p = 0; p < 4; p++)
 		for (int b = 0; b < BTN_COUNT; b++)
 			fprintf(f, "p%d_%s = %s\n", p + 1, btn_names[b], s->keys[p][b] ? SDL_GetScancodeName(s->keys[p][b]) : "");
+	fprintf(f, "[pads]\n# SDL's names: a b x y back guide start leftstick rightstick leftshoulder rightshoulder dpup dpdown dpleft dpright\n"
+		"# misc1 paddle1-4 touchpad lefttrigger righttrigger; several with commas, or nothing. The left stick always moves.\n");
+	for (int p = 0; p < 4; p++)
+		for (int b = 0; b < BTN_COUNT; b++) {
+			char t[256];
+			input_pad_to_ini(s->pad[p][b], t, sizeof(t));
+			fprintf(f, "p%d_pad_%s = %s\n", p + 1, btn_names[b], t);
+		}
 	fclose(f);
 }

@@ -187,7 +187,16 @@ Everything can be rebound in **Settings → Controls**.
 
 - **Player 4** has only Start (`4`) and Coin (`8`) on the keyboard by default.
   Use a controller, or bind the keys in Settings → Controls.
-- Up to four controllers are assigned in the order they're connected.
+- Up to four controllers are assigned in the order they're connected. To
+  change which player a controller belongs to, select that player in
+  Settings → Controls and press **Left** or **Right** to swap pads with the
+  next player.
+- **Changing the controls:** in Settings → Controls, choose a player, then a
+  button, and press the new key **or** controller button (triggers work too).
+  Each button has one key and its own controller buttons, shown as
+  `key | pad`. On that page **Left** clears the key, **Right** clears the
+  controller button, and **Defaults** puts that player's controls back. The
+  left stick always moves.
 - **Special** is a shortcut for pressing Attack and Jump together, as in Streets
   of Rage 2. In the arcade game Attack + Jump is already the Special Attack.
 
@@ -438,7 +447,9 @@ written beside the program. Please attach it to a bug report.
 
 Controllers that Windows sees as Xbox-style (XInput) work out of the box. Others
 may need Steam Input or a remapper such as DS4Windows. Connect controllers before
-starting a game, and rebind buttons in Settings → Controls.
+starting a game. Settings → Controls shows each player's controller by name;
+there you can swap controllers between players and rebind any button by
+pressing it.
 </details>
 
 <details>

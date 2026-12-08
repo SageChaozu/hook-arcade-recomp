@@ -369,6 +369,7 @@ static void nav_press(int button, SDL_JoystickID which)
 /* a stick event to a D-pad press, once per push past the threshold */
 static void nav_stick(App *a, const SDL_Event *e)
 {
+	if (menu_binding()) { nav_button = -1; return; }   /* (waiting for a new button: the stick is not a press) */
 	if (e->caxis.axis != SDL_CONTROLLER_AXIS_LEFTX && e->caxis.axis != SDL_CONTROLLER_AXIS_LEFTY) return;
 	SDL_GameController *gc = SDL_GameControllerFromInstanceID(e->caxis.which);
 	if (!gc) return;
@@ -395,7 +396,7 @@ static void nav_stick(App *a, const SDL_Event *e)
 static void nav_repeat(App *a)
 {
 	if (nav_button < 0) return;
-	if (!menus_up(a)) { nav_button = -1; return; }
+	if (!menus_up(a) || menu_binding()) { nav_button = -1; return; }
 	if (SDL_GetTicks() < nav_next) return;
 	nav_next = SDL_GetTicks() + 110;
 	nav_press(nav_button % 100, nav_pad);
@@ -408,7 +409,7 @@ static void handle_events(App *a)
 	while (SDL_PollEvent(&e)) {
 		if (a->menu_open) ui_events++;   /* (the menu may look different now) */
 		if (e.type == SDL_CONTROLLERAXISMOTION) nav_stick(a, &e);
-		if (e.type == SDL_CONTROLLERBUTTONDOWN && menus_up(a) && e.cbutton.button >= SDL_CONTROLLER_BUTTON_DPAD_UP &&
+		if (e.type == SDL_CONTROLLERBUTTONDOWN && menus_up(a) && !menu_binding() && e.cbutton.button >= SDL_CONTROLLER_BUTTON_DPAD_UP &&
 			e.cbutton.button <= SDL_CONTROLLER_BUTTON_DPAD_RIGHT && nav_button != e.cbutton.button + 100 && nav_button != e.cbutton.button) {
 			/* a real D-pad press: it repeats while held */
 			nav_button = e.cbutton.button;

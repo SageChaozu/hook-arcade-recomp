@@ -38,6 +38,7 @@ typedef struct Settings {
 	int audio_latency_ms;
 	int recompiled;         /* 0: interpreter only (for comparison) */
 	SDL_Scancode keys[4][BTN_COUNT];
+	uint32_t pad[4][BTN_COUNT];   /* the pad's buttons for each: bit n = SDL_GameControllerButton n, PADB_LT/RT the triggers */
 	char rom_path[1024];
 	char player_name[16];   /* shown to the others online */
 	int net_port;           /* the UDP port to host on */
@@ -109,6 +110,12 @@ void settings_load(Settings *s, const char *path);
 void settings_save(const Settings *s, const char *path);
 
 /* input.c */
+#define PADB_LT (1u << 24)   /* (the triggers, in Settings.pad) */
+#define PADB_RT (1u << 25)
+void input_pad_defaults(uint32_t pad[BTN_COUNT]);
+void input_pad_label(uint32_t mask, char *out, size_t n);         /* "A/X", "RB", "LT" */
+void input_pad_to_ini(uint32_t mask, char *out, size_t n);        /* "a,x", "lefttrigger" */
+uint32_t input_pad_from_ini(const char *s);
 void input_open_pads(App *a);
 void input_close_pads(App *a);
 void input_handle_device_event(App *a, const SDL_Event *e);
@@ -137,6 +144,7 @@ void overlay_text(uint32_t *fb, int w, int h, int x, int y, const char *s, uint3
 void app_message(App *a, const char *fmt, ...);
 void menu_open(App *a);
 bool menu_event(App *a, const SDL_Event *e);   /* true if consumed */
+bool menu_binding(void);   /* waiting for a new key or pad button */
 void menu_draw(App *a, struct UiCanvas *c, double t);   /* over a game (dimmed) or the launcher */
 void menu_open_page(App *a, int which);   /* 0 video, 1 audio, 2 game settings, 3 controls, 4 replays */
 

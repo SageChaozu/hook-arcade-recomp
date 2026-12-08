@@ -104,7 +104,7 @@ static int items_on_page(void)
 	case PAGE_AUDIO: return 4;
 	case PAGE_GAME: return 9;
 	case PAGE_CONTROLS: return 5;
-	case PAGE_BIND: return BTN_COUNT + 1;
+	case PAGE_BIND: return BTN_COUNT + 2;
 	case PAGE_TRAIN: return 5 + (menu_app->sess.training && menu_app->mode == MODE_GAME ? 5 : 0);
 	}
 	return 1;
@@ -131,6 +131,16 @@ void menu_open_page(App *a, int which)
 }
 
 static void menu_close(App *a) { a->menu_open = false; bind_button = -1; from_launcher = false; }
+
+bool menu_binding(void) { return menu_app && menu_app->menu_open && page == PAGE_BIND && bind_button >= 0; }
+
+/* a pad's button or trigger, pressed while waiting: it becomes the button's only pad binding */
+static void bind_pad(App *a, uint32_t mask)
+{
+	a->cfg.pad[bind_player][bind_button] = mask;
+	bind_button = -1;
+	sfx_select();
+}
 
 static void go_main(App *a)
 {
@@ -243,11 +253,34 @@ static void menu_act(App *a, int dir)
 		break;
 	}
 	case PAGE_CONTROLS:
-		if (sel < 4) { if (!dir) { page = PAGE_BIND; bind_player = sel; sel = 0; bind_button = -1; } }
+		if (sel < 4) {
+			if (!dir) { page = PAGE_BIND; bind_player = sel; sel = 0; bind_button = -1; }
+			else {
+				/* Left/Right: this player's pad changes places with the next (or previous) player's */
+				const int o = (sel + (dir > 0 ? 1 : 3)) % 4;
+				SDL_GameController *t = a->pads[sel];
+				a->pads[sel] = a->pads[o];
+				a->pads[o] = t;
+				sel = o;
+			}
+		}
 		else if (!dir) { go_main(a); }
 		break;
 	case PAGE_BIND:
-		if (sel < BTN_COUNT) { if (!dir) bind_button = sel; else if (dir < 0) s->keys[bind_player][sel] = SDL_SCANCODE_UNKNOWN; }
+		if (sel < BTN_COUNT) {
+			if (!dir) bind_button = sel;
+			else if (dir < 0) s->keys[bind_player][sel] = SDL_SCANCODE_UNKNOWN;   /* Left: no key */
+			else s->pad[bind_player][sel] = 0;                                    /* Right: no pad button */
+		}
+		else if (sel == BTN_COUNT) {
+			if (!dir) {
+				/* this player's keys and pad buttons as they first were */
+				Settings d;
+				settings_defaults(&d);
+				memcpy(s->keys[bind_player], d.keys[bind_player], sizeof(s->keys[bind_player]));
+				memcpy(s->pad[bind_player], d.pad[bind_player], sizeof(s->pad[bind_player]));
+			}
+		}
 		else if (!dir) { page = PAGE_CONTROLS; sel = bind_player; }
 		break;
 	}
@@ -291,6 +324,20 @@ bool menu_event(App *a, const SDL_Event *e)
 		default: return true;
 		}
 	}
+	if (menu_binding()) {
+		/* waiting for the new button: any pad button or trigger is it (Guide: keep the old one) */
+		if (e->type == SDL_CONTROLLERBUTTONDOWN) {
+			if (e->cbutton.button == SDL_CONTROLLER_BUTTON_GUIDE) { bind_button = -1; sfx_back(); }
+			else if (e->cbutton.button < 24) bind_pad(a, 1u << e->cbutton.button);
+			return true;
+		}
+		if (e->type == SDL_CONTROLLERAXISMOTION) {
+			if (e->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT && e->caxis.value > 20000) bind_pad(a, PADB_LT);
+			else if (e->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT && e->caxis.value > 20000) bind_pad(a, PADB_RT);
+			return true;
+		}
+		if (e->type == SDL_CONTROLLERBUTTONUP) return true;
+	}
 	if (e->type == SDL_CONTROLLERBUTTONDOWN) {
 		switch (e->cbutton.button) {
 		case SDL_CONTROLLER_BUTTON_DPAD_UP: menu_move(-1); return true;
@@ -314,7 +361,8 @@ bool menu_event(App *a, const SDL_Event *e)
 		if (e->button.button == SDL_BUTTON_RIGHT) { menu_back(a); return true; }
 		if (e->button.button != SDL_BUTTON_LEFT) return true;
 		int i = ui_hit(x, y);
-		if (i >= 0 && i < items_on_page()) { sel = i; menu_act(a, ui_hit_side(x, i)); }
+		/* (on the controls page a click is always "change this one": its sides would clear the key or pad button) */
+		if (i >= 0 && i < items_on_page()) { sel = i; menu_act(a, page == PAGE_BIND ? 0 : ui_hit_side(x, i)); }
 		return true;
 	}
 	if (e->type == SDL_MOUSEWHEEL) {
@@ -421,22 +469,27 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 		*title = "Controls";
 		for (int p = 0; p < 4; p++) {
 			static const char *pl[4] = { "Player 1", "Player 2", "Player 3", "Player 4" };
-			ITEM(pl[p], a->pads[p] ? "keys + pad" : "keys");
+			ITEM(pl[p], a->pads[p] ? VAL("keys + %.22s", SDL_GameControllerName(a->pads[p]) ? SDL_GameControllerName(a->pads[p]) : "pad") : "keys");
 		}
 		ITEM("Back", NULL);
-		*help = "Pads: the stick or pad moves, A or X attacks, B jumps, Y or a shoulder is Special in Plus games (attack and jump together), Start starts, Back adds a coin, Guide opens this menu.";
+		*help = "Enter: change a player's keys and pad buttons. Left/Right: swap pads between players. Start and Back together, or Guide, opens this menu.";
 		break;
 	case PAGE_BIND: {
 		static char t[32];
-		snprintf(t, sizeof(t), "Player %d Keys", bind_player + 1);
+		snprintf(t, sizeof(t), "Player %d Controls", bind_player + 1);
 		*title = t;
 		static const char *bl[BTN_COUNT] = { "Up", "Down", "Left", "Right", "Attack", "Jump", "Start", "Coin", "Special (Plus)" };
 		for (int b = 0; b < BTN_COUNT; b++) {
 			SDL_Scancode sc = s->keys[bind_player][b];
-			ITEM(bl[b], bind_button == b ? "press a key..." : (sc ? VAL("%s", SDL_GetScancodeName(sc)) : "-"));
+			char pl[64];
+			input_pad_label(s->pad[bind_player][b], pl, sizeof(pl));
+			ITEM(bl[b], bind_button == b ? "press a key or pad button..." :
+				VAL("%s  |  %s", sc ? SDL_GetScancodeName(sc) : "-", pl[0] ? pl : "-"));
 		}
+		ITEM("Defaults", NULL);
 		ITEM("Back", NULL);
-		*help = "Enter: choose a new key  -  Left: clear it  -  Esc while waiting: keep the old one";
+		*help = bind_button >= 0 ? "Press the new key or pad button. Esc or Guide: keep the old one." :
+			"Key | pad button.  Enter: change one (press a key or a pad button)  -  Left: clear the key  -  Right: clear the pad button. The left stick always moves.";
 		break;
 	}
 	case PAGE_REPLAYS:
@@ -480,7 +533,8 @@ void menu_draw(App *a, UiCanvas *c, double t)
 		if (w < UI_W - 300) ui_text(c, FONT_TEXT, 24, (UI_W - w) / 2, 810, help, UI_RGBA(205, 198, 220, 255));
 		else ui_wrap(c, FONT_TEXT, 24, 170, 792, UI_W - 340, help, UI_RGBA(205, 198, 220, 255));
 	}
-	if (page == PAGE_BIND && bind_button >= 0) ui_prompts(c, "A:Any key:Bind|B:Esc:Keep the old one");
+	if (page == PAGE_BIND && bind_button >= 0) ui_prompts(c, "A:Any key or button:Bind|B:Esc:Keep the old one");
+	else if (page == PAGE_BIND) ui_prompts(c, "+:Arrows:Move|A:Enter:Change|B:Esc:Back");
 	else if (page == PAGE_MAIN && !from_launcher) ui_prompts(c, "+:Arrows:Move|A:Enter:Select|B:Esc:Resume");
 	else ui_prompts(c, "+:Arrows:Move|+:Left/Right:Change|A:Enter:Select|B:Esc:Back");
 }
