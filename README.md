@@ -77,7 +77,9 @@ tools, a colour editor, save states, rewind and replays.
 | **Files inside** | 15 ROMs, matched by CRC, so file names inside the zip don't matter |
 | **Unzipped is fine** | pick any one file in the folder of unzipped ROMs |
 
-If your MAME set is current and passes MAME's audit, it will work here.
+If every ROM in your set matches the [exact ROM list](#exact-rom-list) below,
+it will work here, whatever the files are called. Older sets with the old file
+names work too.
 
 **All three versions play.** Each one's program is translated on its own and
 checked against MAME frame by frame. The differences are the arcade's own:
@@ -108,6 +110,63 @@ ID E39F-1C67 - VERIFIED
 The three check words are a fingerprint of all 15 ROMs. Two people can play
 online together only if their words match, so compare them over voice chat
 before you connect.
+
+### Exact ROM list
+
+These are the ROMs the program checks for, with the checksums MAME 0.289 uses.
+Use them with a ROM manager (ClrMamePro, RomVault and so on) if your set is
+refused. The names are MAME 0.289's, with older names in brackets. Names don't
+matter here, only the checksums.
+
+<details>
+<summary><b><code>hook.zip</code></b>: Hook (World), the parent set, 15 ROMs</summary>
+
+| File (older name) | Size | CRC32 | SHA-1 | Holds |
+|---|---:|---|---|---|
+| hook_-h0-d.ic25 (h-h0-d.3h) | 262,144 | `40189ff6` | `ed86a566f0f47c03dd0628cda8b31a167788116c` | main program |
+| hook_-l0-d.ic38 (h-l0-d.3h) | 262,144 | `14567690` | `74ddc300e81b006fdc57a4a86f5f178a30732dd8` | main program |
+| hook_-h1-.ic24 (h-h1.rom) | 131,072 | `264ba1f0` | `49ecf9b3e5375629607fb747abe264406065580b` | main program |
+| hook_-l1-.ic37 (h-l1.rom) | 131,072 | `f9913731` | `be7871d6843e76f66fae6b501c5ee83ccc366463` | main program |
+| hook_-sh0-.ic27 (h-sh0.rom) | 65,536 | `86a4e56e` | `61163010e713be64368a4126f17d33cbdcf0c5ed` | sound program |
+| hook_-sl0-.ic28 (h-sl0.rom) | 65,536 | `10fd9676` | `1b51181a8f0711997e107e9a8b8f44341d08ea81` | sound program |
+| hook_-c0-.ic4 (hook-c0.rom) | 262,144 | `dec63dcf` | `e9869110f832d782c460b123928b042c65fdf8bd` | background tiles |
+| hook_-c1-.ic3 (hook-c1.rom) | 262,144 | `e4eb0b92` | `159da3ec973490a153c69c96c1373cf4e0290736` | background tiles |
+| hook_-c2-.ic2 (hook-c2.rom) | 262,144 | `a52b320b` | `1522562239bb3b93ef552c47445daa4ee021495c` | background tiles |
+| hook_-c3-.ic1 (hook-c3.rom) | 262,144 | `7ef67731` | `af0b0ee6e1c06af04c609af7e077d4a7d76d8817` | background tiles |
+| hook_-000-.ic33 (hook-000.rom) | 1,048,576 | `ccceac30` | `16e2b4393840344debe869034135feead7450184` | sprites |
+| hook_-010-.ic34 (hook-010.rom) | 1,048,576 | `8ac8da67` | `a9b962cb0bc0d8bc3bda8a0ed1ce06641d666b41` | sprites |
+| hook_-020-.ic35 (hook-020.rom) | 1,048,576 | `8847af9a` | `f82cdbd640fac373136219422172ca9fbf5d1830` | sprites |
+| hook_-030-.ic36 (hook-030.rom) | 1,048,576 | `239e877e` | `445e1096619c4e3a2d5b50a645fd45bd7c501590` | sprites |
+| hook_-da-.ic11 (hook-da.rom) | 524,288 | `88cd0212` | `789532f5544b5d024d8af60eb8a5c133ae0d19d4` | sound samples |
+
+</details>
+
+<details>
+<summary><b><code>hooku.zip</code></b>: Hook (US), 2 ROMs of its own, the rest from <code>hook.zip</code></summary>
+
+| File (older name) | Size | CRC32 | SHA-1 | Replaces |
+|---|---:|---|---|---|
+| hook_-h0-c.ic25 (h-h0-c.3h) | 262,144 | `84cc239e` | `0a3011cd64cd27336b967b1b2446c8916b8be8e7` | hook_-h0-d (main program) |
+| hook_-l0-c.ic38 (h-l0-c.5h) | 262,144 | `45e194fe` | `2049f242ea3058d42004bafb8b208759020be5bc` | hook_-l0-d (main program) |
+
+</details>
+
+<details>
+<summary><b><code>hookj.zip</code></b>: Hook (Japan), 4 ROMs of its own, the rest from <code>hook.zip</code></summary>
+
+| File (older name) | Size | CRC32 | SHA-1 | Replaces |
+|---|---:|---|---|---|
+| hook_-h0-g.ic25 (h-h0-g.3h) | 262,144 | `5964c886` | `fe15f328d0e62b6be09c8ae9892f5b669585fcdb` | hook_-h0-d (main program) |
+| hook_-l0-g.ic38 (h-l0-g.5h) | 262,144 | `7f7433f2` | `e85c170332ed7195e713fd5a2a20c97d56a7297b` | hook_-l0-d (main program) |
+| hook_-sh0-a.ic27 (h-sh0-a.3l) | 65,536 | `bd3d1f61` | `0c884a0b5519f9c0823128872baf7b0c4078e5c4` | hook_-sh0- (sound program) |
+| hook_-sl0-a.ic28 (h-sl0-a.3n) | 65,536 | `76371def` | `b7a86fd4eecdd8a538c32e08cd920c27bd50924b` | hook_-sl0- (sound program) |
+
+</details>
+
+**PAL files are not needed.** Recent MAME versions also list five 279-byte PAL
+chip dumps under `hook`: `m92_a-3m-.ic11`, `m92_a-7j-.ic41`, `m92_a-9j-.ic51`,
+`m92_d-3j-c.ic26` and `m92_d-3p-.ic29`. This program never reads them, so a set
+without them works here, even though MAME's own audit calls it incomplete.
 
 ---
 
