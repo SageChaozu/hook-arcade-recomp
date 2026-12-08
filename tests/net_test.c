@@ -189,8 +189,13 @@ static uint8_t stages_input(Peer *p, int frame)
 			w->last_x = me->x; w->last_scroll = scroll;
 			v |= NPB_RIGHT;
 			if (w->around > 0) { w->around--; if (w->around > 45) v |= NPB_DOWN; if (w->around % 12 < 2) v |= NPB_ATTACK; }
-		} else if (me->x > 262) v |= NPB_LEFT;
-		else if (me->x < 250) v |= NPB_RIGHT;
+		} else {
+			/* the screen held for enemies the bot does not aim at (in the air, out of reach, or held over a
+			 * player's head: it once waited for ever with one held up, never thrown): to the middle, hitting */
+			if (me->x > 262) v |= NPB_LEFT;
+			else if (me->x < 250) v |= NPB_RIGHT;
+			if (frame % 20 < 2) v |= NPB_ATTACK;
+		}
 		return v;
 	}
 	const int side = en->x >= me->x ? 1 : -1;
@@ -552,7 +557,7 @@ int main(int argc, char **argv)
 		stages = argc > 4 ? atoi(argv[4]) : 2;
 		latency = argc > 5 ? atoi(argv[5]) : 60;
 		loss = argc > 6 ? atoi(argv[6]) : 5;
-		frames = 90000;   /* (the most it may take) */
+		frames = stages >= 7 ? 240000 : 90000;   /* (the most it may take; 7: the whole game, its ending and a new game after) */
 	}
 	if (players < 2 || players > 4) players = 2;
 	RomSet rs;
@@ -588,7 +593,7 @@ int main(int argc, char **argv)
 		r.turbo = (uint8_t)plus_turbo;
 		memcpy(set.plus, &r, sizeof(r));
 	}
-	if (!np_host(&peers[0].np, 47845, players > 2 ? 4 : 2, &set)) { fprintf(stderr, "host failed\n"); return 1; }
+	if (!np_host(&peers[0].np, getenv("NET_TEST_PORT") ? (uint16_t)atoi(getenv("NET_TEST_PORT")) : 47845, players > 2 ? 4 : 2, &set)) { fprintf(stderr, "host failed\n"); return 1; }
 	/* the host's setup thread asks the router and STUN; wait for it */
 	while (peers[0].np.phase == NP_HOST_SETUP) { np_tick(&peers[0].np, 0); sleep_ms(10); }
 	printf("ROM set: %s [%s] %s - %s%c", rs.info.title, rs.info.set, rs.info.id_text, rs.info.words, 10);
@@ -643,7 +648,38 @@ int main(int argc, char **argv)
 			if (p->np.phase == NP_PLAYING && p->np.cur < min_cur) min_cur = p->np.cur;
 			if (p->np.phase != NP_PLAYING) min_cur = 0;
 		}
-		if (min_cur >= frames) { if (stage_mode) { fprintf(stderr, "stages: not through in %d frames\n", frames); return 1; } break; }
+		if (min_cur >= frames) {
+			if (stage_mode) {
+				fprintf(stderr, "stages: not through in %d frames\n", frames);
+				/* where each board is stuck, a picture of it (NET_TEST_SHOTS) and whether they still agree */
+				for (int i = 0; i < players; i++) {
+					const M92 *m = peers[i].m;
+					static GameActor act[GAME_MAX_ACTORS];
+					const int na = game_actors(m, act, GAME_MAX_ACTORS);
+					fprintf(stderr, "board %d: in play %d, scene %d, frame %d, desynced %d, scroll %d;", i, game_in_play(m), m->ram[0x2e],
+						peers[i].np.cur, peers[i].np.desynced, m->ram[0x64] | (m->ram[0x65] << 8));
+					for (int j = 0; j < na; j++)
+						fprintf(stderr, " [%s%d x%d y%d z%d hp%d]", act[j].player >= 0 ? "P" : "e", act[j].player >= 0 ? act[j].player : act[j].type,
+							act[j].x, act[j].y, act[j].z, act[j].health);
+					fprintf(stderr, "\n");
+					if (getenv("NET_TEST_SHOTS")) {
+						char fn[300];
+						snprintf(fn, sizeof(fn), "%s/stuck_board%d.ppm", getenv("NET_TEST_SHOTS"), i);
+						FILE *f = fopen(fn, "wb");
+						if (f) {
+							fprintf(f, "P6 %d %d 255\n", M92_SCREEN_W, M92_SCREEN_H);
+							for (int q = 0; q < M92_SCREEN_W * M92_SCREEN_H; q++) {
+								const uint32_t c = m->frame_rgb[q];
+								fputc((c >> 16) & 255, f); fputc((c >> 8) & 255, f); fputc(c & 255, f);
+							}
+							fclose(f);
+						}
+					}
+				}
+				return 1;
+			}
+			break;
+		}
 		ticks++;
 		if (stage_mode) {
 			/* the scene each board is in (0-14; the stages begin at scenes 0 2 4 6 8 11) */
@@ -662,6 +698,49 @@ int main(int argc, char **argv)
 				shown_scene = lowest;
 			}
 			if (stages > 0 && stages < 7 && lowest >= first_scene[stages]) break;
+			if (stages >= 7) {
+				/* the whole game: past the last stage, what the boards do (an ending, the attract, a new game) and that
+				 * the players can start again, all in step */
+				static int reached_last, was_playing = -1, ended_at = -1, again_at = -1, last_state = -1;
+				if (lowest >= first_scene[5]) reached_last = 1;
+				int playing = 0;
+				for (int i = 0; i < players; i++) playing += game_in_play(peers[i].m);
+				const int state = playing * 1000 + peers[0].m->ram[0x2e];
+				if (reached_last && state != last_state) {
+					printf("frame %6d: %d of %d boards have a game in play, scene %d%c", min_cur, playing, players, peers[0].m->ram[0x2e], 10);
+					fflush(stdout);
+					last_state = state;
+				}
+				if (reached_last && was_playing > 0 && playing == 0 && ended_at < 0) {
+					ended_at = min_cur;
+					printf("frame %6d: THE GAME IS OVER on every board (still in step: %s)%c", min_cur, peers[0].np.desynced ? "NO" : "yes", 10);
+				}
+				/* (Hook does not end the game after its ending: the players are taken round again from stage 1) */
+				static int seen_end;
+				if (reached_last && playing == players && peers[0].m->ram[0x2e] >= first_scene[6]) seen_end = 1;
+				if (seen_end && ended_at < 0 && playing == players && peers[0].m->ram[0x2e] == 0) {
+					ended_at = min_cur;
+					printf("frame %6d: past the ending, round again from stage 1 with every player still in%c", min_cur, 10);
+				}
+				if (ended_at >= 0 && playing == players && again_at < 0) {
+					again_at = min_cur;
+					printf("frame %6d: a new game has begun, %d frames after the end, scene %d%c", min_cur, again_at - ended_at, peers[0].m->ram[0x2e], 10);
+				}
+				if (getenv("NET_TEST_SHOTS") && seen_end && (ended_at < 0 || min_cur < ended_at + 600) && min_cur % 300 == 0) {
+					/* (what the players see past the last boss, a picture each 5 seconds) */
+					char fn[300];
+					snprintf(fn, sizeof(fn), "%s/end_%06d.ppm", getenv("NET_TEST_SHOTS"), min_cur);
+					FILE *f = fopen(fn, "wb");
+					if (f) {
+						fprintf(f, "P6 %d %d 255%c", M92_SCREEN_W, M92_SCREEN_H, 10);
+						for (int q = 0; q < M92_SCREEN_W * M92_SCREEN_H; q++) { const uint32_t c = peers[0].m->frame_rgb[q]; fputc((c >> 16) & 255, f); fputc((c >> 8) & 255, f); fputc(c & 255, f); }
+						fclose(f);
+					}
+				}
+				was_playing = playing;
+				if (again_at >= 0 && min_cur > again_at + 3600) break;   /* (a minute of the new game) */
+				if (ended_at >= 0 && again_at < 0 && min_cur > ended_at + 30000) { fprintf(stderr, "stages: no new game began after the end%c", 10); return 1; }
+			}
 			/* as fast as the boards go: a short rest now and then so the packets cross */
 			if (ticks % 4 == 0) sleep_ms(1);
 			continue;
