@@ -91,10 +91,12 @@ static void send_all(Netplay *n, const Pkt *p)
 /* ---- setup ------------------------------------------------------------------------------ */
 void np_init(Netplay *n, const NpGame *game, uint32_t rom_crc, const char *name)
 {
+	/* (the menus pass &n->game itself when they start afresh: copied before the clear, or it is lost) */
+	const NpGame g = *game;
 	void *q = n->delayq;
 	memset(n, 0, sizeof(*n));
 	n->delayq = q;
-	n->game = *game;
+	n->game = g;
 	n->rom_crc = rom_crc;
 	snprintf(n->my_name, sizeof(n->my_name), "%s", name && name[0] ? name : "PLAYER");
 	n->sock.fd = -1;
@@ -117,15 +119,34 @@ void np_set_rom_names(Netplay *n, const char *title, const char *words)
 static void p_text(Pkt *p, const char *s, int len) { for (int i = 0; i < len; i++) p_u8(p, (uint8_t)(i < (int)strlen(s) ? s[i] : 0)); }
 static void r_text(Rd *r, char *out, int len) { for (int i = 0; i < len; i++) out[i] = (char)r_u8(r); out[len - 1] = 0; }
 
+/* Goodbye, and why (empty: this one is leaving of its own accord), to everyone, three times over: it is the last
+ * thing said before the socket closes, so it goes out now and not through the testing delay; and one of three gets
+ * through a lossy line where one alone might not, so the others hear why and need not wait out the timeout */
+#define BYE_REASON 48
+static void send_goodbye(Netplay *n, const char *why)
+{
+	if (n->sock.fd == -1) return;
+	Pkt p;
+	p_begin(&p, P_BYE);
+	p_text(&p, why, BYE_REASON);
+	for (int i = 0; i < 3; i++)
+		for (int s = 0; s < NP_MAX_PLAYERS; s++) {
+			if (!n->peers[s].used) continue;
+			if (n->sim_loss && (rand() % 100) < n->sim_loss) continue;
+			net_send(&n->sock, &n->peers[s].addr, p.b, p.n);
+		}
+	/* (a joiner the host has taken in, but whose welcome has not arrived yet: to wherever it was knocking, or the host
+	 * keeps a place for it that nobody fills) */
+	if (!n->host && !n->peers[0].used)
+		for (int i = 0; i < 3; i++)
+			for (int t = 0; t < n->ntargets; t++) net_send(&n->sock, &n->targets[t], p.b, p.n);
+	n->ndelayq = 0;
+}
+
 void np_leave(Netplay *n)
 {
 	if (n->phase == NP_OFF) return;
-	if (n->sock.fd != -1) {
-		Pkt p;
-		p_begin(&p, P_BYE);
-		for (int i = 0; i < 3; i++) send_all(n, &p);
-		n->ndelayq = 0;
-	}
+	send_goodbye(n, "");
 	if (n->setup_thread) {
 #ifdef _WIN32
 		WaitForSingleObject((HANDLE)n->setup_thread, 4000);
@@ -147,9 +168,7 @@ void np_leave(Netplay *n)
 static void end_match(Netplay *n, const char *why)
 {
 	snprintf(n->end_reason, sizeof(n->end_reason), "%s", why);
-	Pkt p;
-	p_begin(&p, P_BYE);
-	send_all(n, &p);
+	send_goodbye(n, why);
 	net_close(&n->sock);
 	n->sock.fd = -1;
 	nat_upnp_unmap(&n->upnp);
@@ -758,7 +777,14 @@ static void guest_packet(Netplay *n, const NetAddr *from, Rd *r, int type)
 		break;
 	case P_HASH: { int32_t f = (int32_t)r_u32(r); hash_received(n, f, r_u32(r)); break; }
 	case P_LOOK: looks_received(n, r, -1); break;
-	case P_BYE: end_match(n, n->phase == NP_PLAYING ? "THE HOST LEFT THE GAME" : "THE HOST CLOSED THE GAME"); break;
+	case P_BYE: {
+		/* the host ends it for everyone: why, if it said (another player left, or was lost) */
+		char why[BYE_REASON];
+		why[0] = 0;
+		if (r->n - r->pos >= BYE_REASON) r_text(r, why, BYE_REASON);
+		end_match(n, why[0] ? why : n->phase == NP_PLAYING ? "THE HOST LEFT THE GAME" : "THE HOST CLOSED THE GAME");
+		break;
+	}
 	}
 }
 

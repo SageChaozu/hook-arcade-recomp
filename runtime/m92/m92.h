@@ -120,6 +120,9 @@ typedef struct M92 {
 	bool no_draw;                   /* the frame is run but not drawn (one run again after a correction online: nobody sees it,
 	                                 * and drawing is two thirds of a frame's work). The game cannot tell: drawing changes nothing it reads */
 	bool no_tunes;                  /* recordings: the game's commands to play a tune (1-0x1F) never reach the sound board: effects only */
+	uint8_t *power_on_state;        /* the whole saved state just after the first reset: every later reset starts from it, so a
+	                                 * board that has been running (menus, the title screen's art and music, another game) begins
+	                                 * exactly as a fresh one. Online matches and replays depend on it */
 } M92;
 
 /* the board */

@@ -13,6 +13,7 @@
 #include "../ports/sdl2/net/netplay.h"
 #include "../ports/sdl2/plus.h"
 #include "../ports/sdl2/plus_art.h"
+#include "../ports/sdl2/game.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,6 +46,8 @@ typedef struct Peer { M92 *m; M92Sound *snd; Netplay np; uint32_t rng; uint8_t h
  * player mashing attack with the stick held some way, so that the rules' own step between frames, its hits and
  * what it does to the enemies are all run forward, taken back and run again like the rest of the game */
 static int plus_on, plus_turbo;
+static int stage_mode;   /* "stages": see stages_help */
+static void stages_help(M92 *m);
 static const uint8_t *program_rom;
 static int plus_frames_seen;   /* frames in which a player was in one of Plus's own moves (on the first peer, as shown) */
 
@@ -85,6 +88,7 @@ static void np_run(void *ctx, const uint8_t in[4], bool presented)
 	Peer *p = (Peer *)ctx;
 	inputs_to_board(p->m, in);
 	p->m->no_draw = !presented;   /* (as the game does: a frame run again after a correction is not drawn) */
+	if (stage_mode) stages_help(p->m);
 	if (plus_on) {
 		plus_frame(p->m, &p->rules);
 		if (presented && p->np.my_slot == 0)
@@ -124,6 +128,273 @@ static uint8_t random_input(Peer *p, int frame)
 	if (frame % 900 >= 600 && frame % 900 < 606) v |= NPB_COIN;
 	if (frame % 900 >= 640 && frame % 900 < 646) v |= NPB_START;
 	return v;
+}
+
+/* "stages": the players play on through the game, to see the match hold across stages, maps and bosses.
+ * Every board is given the same help before each frame (as Training gives it: health, lives and the clock held,
+ * the enemies' hits passing through; and every enemy left one point of health), so it is part of the game being
+ * simulated, the same on every peer and in every frame run again. Each player's controls are worked out from its
+ * own board as it stands, as a person would play: walk on to the right, go for the nearest enemy, hit it. */
+static void stages_help(M92 *m)
+{
+	static const GameTraining t = { true, true, true, true, false };
+	if (!game_in_play(m)) return;
+	game_training_apply(m, &t);
+	static GameActor act[GAME_MAX_ACTORS];
+	const int n = game_actors(m, act, GAME_MAX_ACTORS);
+	for (int i = 0; i < n; i++)
+		if (act[i].player < 0 && act[i].health > 1) { m->ram[(act[i].obj + 0x6e) & 0xffff] = 1; m->ram[(act[i].obj + 0x6f) & 0xffff] = 0; }
+}
+
+typedef struct Sweep { int last_x, last_scroll, still, around, at_x, at_y, held_up, breaking; } Sweep;
+static Sweep sweeps[4];
+
+static uint8_t stages_input(Peer *p, int frame)
+{
+	const int me_slot = p->np.my_slot;
+	Sweep *w = &sweeps[me_slot & 3];
+	uint8_t v = 0;
+	/* in: a coin, start, and the select screen's button (each player a little after the one before) */
+	const int k = 24 * me_slot;
+	if (frame >= 600 + k && frame < 606 + k) v |= NPB_COIN;
+	if (frame >= 650 + k && frame < 656 + k) v |= NPB_START;
+	if ((frame >= 760 + k && frame < 768 + k) || (frame >= 820 + k && frame < 828 + k)) v |= NPB_ATTACK;
+	if (frame < 900) return v;
+	static GameActor act[GAME_MAX_ACTORS];
+	const M92 *m = p->m;
+	const int n = game_actors(m, act, GAME_MAX_ACTORS);
+	const GameActor *me = NULL, *en = NULL;
+	for (int i = 0; i < n; i++) if (act[i].player == me_slot) me = &act[i];
+	if (!me) {
+		/* not on the screen: a map, a stage's end, a scene changing; or out of the game: come back in */
+		if (frame % 600 < 6) v |= NPB_COIN;
+		if (frame % 600 >= 40 && frame % 600 < 46) v |= NPB_START;
+		if (frame % 30 < 3) v |= NPB_ATTACK;
+		return v;
+	}
+	int bd = 1 << 30;
+	for (int i = 0; i < n; i++) {
+		const GameActor *e = &act[i];
+		if (e->player >= 0 || e->health <= 0 || e->hurt == 0xff || e->z != 0 || e->x < 120 || e->x > 400) continue;
+		const int d = abs(e->x - me->x) + 2 * abs(e->y - me->y);
+		if (d < bd) { bd = d; en = e; }
+	}
+	const uint8_t *ram = m->ram;
+	if (!en) {
+		const bool held = (ram[0xa8] | ram[0xa9]) && ram[0x64] == ram[0xa5da] && ram[0x65] == ram[0xa5db];
+		if (!held) {
+			const int scroll = ram[0x64] | (ram[0x65] << 8);
+			if (me->x == w->last_x && scroll == w->last_scroll) w->still++; else w->still = 0;
+			if (w->still > 40) { w->around = 90; w->still = 0; }
+			w->last_x = me->x; w->last_scroll = scroll;
+			v |= NPB_RIGHT;
+			if (w->around > 0) { w->around--; if (w->around > 45) v |= NPB_DOWN; if (w->around % 12 < 2) v |= NPB_ATTACK; }
+		} else if (me->x > 262) v |= NPB_LEFT;
+		else if (me->x < 250) v |= NPB_RIGHT;
+		return v;
+	}
+	const int side = en->x >= me->x ? 1 : -1;
+	const int want = en->x - side * 27, dx = want - me->x, dy = en->y - me->y;
+	if (dx > 4) v |= NPB_RIGHT; else if (dx < -4) v |= NPB_LEFT;
+	if (dy > 2) v |= NPB_UP; else if (dy < -2) v |= NPB_DOWN;
+	if (abs(dx) < 12 && abs(dy) < 6) {
+		if (me->left != (side < 0) && !(v & (NPB_LEFT | NPB_RIGHT))) v |= side > 0 ? NPB_RIGHT : NPB_LEFT;
+		if (frame % 12 < 2) v |= NPB_ATTACK;
+	} else {
+		if (me->x == w->at_x && me->y == w->at_y) w->held_up++; else w->held_up = 0;
+		w->at_x = me->x; w->at_y = me->y;
+		if (w->held_up > 30) { w->breaking = 60; w->held_up = 0; }
+		if (w->breaking > 0) { w->breaking--; if (w->breaking % 12 < 2) v |= NPB_ATTACK; }
+	}
+	return v;
+}
+
+/* "drops": people leaving and coming back, on purpose and not (three players, so one is always looking on).
+ * Each scenario prints what every peer was left with; it fails if a peer is left hanging, a match goes out of step,
+ * or a new match cannot be made with the same people after one ended. */
+static RomSet *drops_rs;
+
+static void drops_peer_new(Peer *p, int i)
+{
+	p->m = (M92 *)calloc(1, sizeof(M92));
+	p->snd = m92_sound_create(p->m, drops_rs->soundcpu, drops_rs->samples, hook_sound_decryption_table);
+	p->m->snd = p->snd;
+	m92_init(p->m, drops_rs->maincpu, drops_rs->gfx1, drops_rs->gfx2);
+	p->m->snd = p->snd;
+	m92_reset(p->m);
+	p->rng = 0x5678u + (uint32_t)i * 7919u;
+	NpGame g = { p, m92_state_size(), np_save, np_load, np_run, game_start };
+	char name[16];
+	snprintf(name, sizeof(name), "PEER%d", i + 1);
+	np_init(&p->np, &g, drops_rs->info.id, name);
+	np_set_rom_names(&p->np, drops_rs->info.title, drops_rs->info.words);
+}
+
+/* afresh for a new match, as the menus do it (np_init given the peer's own callbacks back) */
+static void drops_reset(Peer *p, int i)
+{
+	char name[16];
+	snprintf(name, sizeof(name), "PEER%d", i + 1);
+	np_init(&p->np, &p->np.game, drops_rs->info.id, name);
+	np_set_rom_names(&p->np, drops_rs->info.title, drops_rs->info.words);
+	p->np.sim_latency = 30;
+	p->np.sim_loss = 3;
+}
+
+/* real time, 60 ticks a second, for the peers whose bit is set in `live` */
+static void drops_run(Peer *ps, int n, unsigned live, int ticks)
+{
+	for (int t = 0; t < ticks; t++) {
+		const uint32_t t0 = net_ms();
+		for (int i = 0; i < n; i++) if (live & (1u << i)) np_tick(&ps[i].np, random_input(&ps[i], ps[i].np.local_next));
+		const int32_t wait = 16 - (int32_t)(net_ms() - t0);
+		if (wait > 0) sleep_ms(wait);
+	}
+}
+
+static bool drops_lobby(Peer *ps, int n, uint16_t port)
+{
+	for (int i = 0; i < n; i++) drops_reset(&ps[i], i);
+	NpSettings set = { 0xffbf, (uint8_t)(n > 2), 2 };
+	if (!np_host(&ps[0].np, port, n > 2 ? 4 : 2, &set)) return false;
+	while (ps[0].np.phase == NP_HOST_SETUP) { np_tick(&ps[0].np, 0); sleep_ms(10); }
+	char addr[32];
+	snprintf(addr, sizeof(addr), "127.0.0.1:%u", ps[0].np.sock.port);
+	for (int i = 1; i < n; i++) np_join(&ps[i].np, addr);
+	bool all_in = false;
+	for (int t = 0; t < 600 && !all_in; t++) {
+		drops_run(ps, n, 0xf, 1);
+		all_in = np_player_count(&ps[0].np) == n;
+		for (int i = 1; i < n; i++) if (ps[i].np.phase != NP_JOIN_LOBBY) all_in = false;
+	}
+	return all_in;
+}
+
+static const char *drops_phase(const Netplay *np)
+{
+	static const char *names[] = { "off", "host setup", "host lobby", "join setup", "joining", "join lobby", "starting", "PLAYING", "ENDED" };
+	return names[np->phase];
+}
+
+static void drops_report(Peer *ps, int n, const char *what)
+{
+	printf("  %s%c", what, 10);
+	for (int i = 0; i < n; i++)
+		printf("    peer %d: %-10s frame %6d%s%s%s%c", i + 1, drops_phase(&ps[i].np), ps[i].np.cur, ps[i].np.desynced ? "  DESYNC" : "",
+			ps[i].np.phase == NP_ENDED ? "  - " : "", ps[i].np.phase == NP_ENDED ? ps[i].np.end_reason : "", 10);
+}
+
+/* every peer's checksums of the same frames agree, and at least one was compared */
+static bool drops_in_step(Peer *ps, int n)
+{
+	int compared = 0;
+	for (int i = 0; i < n; i++) if (ps[i].np.desynced) return false;
+	for (int k = 0; k < 8; k++) {
+		const int32_t f = ps[0].np.my_hash_frame[k];
+		if (f < 0) continue;
+		for (int i = 1; i < n; i++)
+			for (int j = 0; j < 8; j++)
+				if (ps[i].np.my_hash_frame[j] == f) { compared++; if (ps[i].np.my_hash[j] != ps[0].np.my_hash[k]) return false; }
+	}
+	return compared > 0;
+}
+
+static int drops_test(RomSet *rs)
+{
+	enum { N = 3 };
+	drops_rs = rs;
+	Peer ps[N];
+	memset(ps, 0, sizeof(ps));
+	for (int i = 0; i < N; i++) drops_peer_new(&ps[i], i);
+	int fails = 0;
+	#define CHECK(c, msg) do { bool ok_ = (c); printf("  %s %s%c", ok_ ? "ok  " : "FAIL", msg, 10); if (!ok_) fails++; } while (0)
+	const bool ended_all = true; (void)ended_all;
+
+	printf("1. a joiner leaves the lobby and comes back before the start%c", 10);
+	CHECK(drops_lobby(ps, N, 47901), "three in the lobby");
+	np_leave(&ps[2].np);
+	drops_run(ps, N, 0x3, 60);
+	CHECK(np_player_count(&ps[0].np) == 2, "the host's lobby shows two after peer 3 left");
+	drops_reset(&ps[2], 2);
+	{ char addr[32]; snprintf(addr, sizeof(addr), "127.0.0.1:%u", ps[0].np.sock.port); np_join(&ps[2].np, addr); }
+	for (int t = 0; t < 600 && np_player_count(&ps[0].np) < N; t++) drops_run(ps, N, 0x7, 1);
+	CHECK(np_player_count(&ps[0].np) == N, "peer 3 is back in the lobby");
+	/* and gone again the moment the host takes it in, before its welcome has come back */
+	np_leave(&ps[2].np);
+	drops_run(ps, N, 0x3, 60);
+	CHECK(np_player_count(&ps[0].np) == 2, "a joiner leaving while its join is still on the way is let go at once");
+	drops_reset(&ps[2], 2);
+	{ char addr[32]; snprintf(addr, sizeof(addr), "127.0.0.1:%u", ps[0].np.sock.port); np_join(&ps[2].np, addr); }
+	for (int t = 0; t < 600 && !(np_player_count(&ps[0].np) == N && ps[2].np.phase == NP_JOIN_LOBBY); t++) drops_run(ps, N, 0x7, 1);
+	CHECK(np_player_count(&ps[0].np) == N && ps[2].np.phase == NP_JOIN_LOBBY, "peer 3 is back in the lobby again");
+	CHECK(np_start(&ps[0].np), "the host can start");
+	drops_run(ps, N, 0x7, 600);
+	CHECK(ps[0].np.phase == NP_PLAYING && ps[1].np.phase == NP_PLAYING && ps[2].np.phase == NP_PLAYING, "all three playing");
+	CHECK(drops_in_step(ps, N), "all three in step");
+
+	printf("2. a joiner quits in the middle of the match%c", 10);
+	np_leave(&ps[2].np);
+	{
+		int t = 0;
+		for (; t < 600 && !(ps[0].np.phase == NP_ENDED && ps[1].np.phase == NP_ENDED); t++) drops_run(ps, N, 0x3, 1);
+		drops_report(ps, N, "after peer 3 quit:");
+		printf("    (the others were told in %d ms)%c", t * 16, 10);
+	}
+	CHECK(ps[0].np.phase == NP_ENDED && ps[1].np.phase == NP_ENDED, "the host and peer 2 are told the match is over");
+
+	printf("3. the same three make a new match (coming back after a drop)%c", 10);
+	CHECK(drops_lobby(ps, N, 47901), "three in the lobby again, on the same port");
+	CHECK(np_start(&ps[0].np), "the host can start");
+	drops_run(ps, N, 0x7, 900);
+	CHECK(ps[0].np.phase == NP_PLAYING && ps[1].np.phase == NP_PLAYING && ps[2].np.phase == NP_PLAYING, "all three playing");
+	CHECK(drops_in_step(ps, N), "all three in step");
+
+	printf("4. a joiner's connection is cut for 3 seconds, then comes back%c", 10);
+	{
+		const int32_t before = ps[0].np.cur;
+		const uint32_t stalls0 = ps[0].np.stalls;
+		drops_run(ps, N, 0x3, 180);   /* (peer 3 sends and hears nothing) */
+		const int32_t during = ps[0].np.cur - before;
+		drops_run(ps, N, 0x7, 600);
+		drops_report(ps, N, "after the outage and 10 s more:");
+		printf("    (the host ran %d frames during the 180 of the outage; %u stalls)%c", during, ps[0].np.stalls - stalls0, 10);
+	}
+	CHECK(ps[0].np.phase == NP_PLAYING && ps[1].np.phase == NP_PLAYING && ps[2].np.phase == NP_PLAYING, "all three still playing");
+	CHECK(drops_in_step(ps, N), "all three in step after it");
+
+	printf("5. a joiner vanishes without a word (its game crashed, its cable pulled)%c", 10);
+	{
+		int t = 0;
+		for (; t < 900 && !(ps[0].np.phase == NP_ENDED && ps[1].np.phase == NP_ENDED); t++) drops_run(ps, N, 0x3, 1);
+		drops_report(ps, N, "after peer 3 went silent:");
+		printf("    (the others knew in %.1f s)%c", t * 16 / 1000.0, 10);
+	}
+	CHECK(ps[0].np.phase == NP_ENDED && ps[1].np.phase == NP_ENDED, "the host and peer 2 are told the match is over");
+	np_leave(&ps[2].np);
+
+	printf("6. the host vanishes without a word%c", 10);
+	CHECK(drops_lobby(ps, N, 47901), "three in the lobby again");
+	CHECK(np_start(&ps[0].np), "the host can start");
+	drops_run(ps, N, 0x7, 600);
+	{
+		int t = 0;
+		for (; t < 900 && !(ps[1].np.phase == NP_ENDED && ps[2].np.phase == NP_ENDED); t++) drops_run(ps, N, 0x6, 1);
+		drops_report(ps, N, "after the host went silent:");
+		printf("    (the joiners knew in %.1f s)%c", t * 16 / 1000.0, 10);
+	}
+	CHECK(ps[1].np.phase == NP_ENDED && ps[2].np.phase == NP_ENDED, "both joiners are told the match is over");
+	np_leave(&ps[0].np);
+
+	printf("7. after all that, a new match with the same people%c", 10);
+	CHECK(drops_lobby(ps, N, 47901), "three in the lobby");
+	CHECK(np_start(&ps[0].np), "the host can start");
+	drops_run(ps, N, 0x7, 900);
+	CHECK(ps[0].np.phase == NP_PLAYING && ps[1].np.phase == NP_PLAYING && ps[2].np.phase == NP_PLAYING, "all three playing");
+	CHECK(drops_in_step(ps, N), "all three in step");
+	for (int i = 0; i < N; i++) np_leave(&ps[i].np);
+	#undef CHECK
+	printf("%s: %d check(s) failed%c", fails ? "FAIL" : "PASS", fails, 10);
+	return fails ? 1 : 0;
 }
 
 /* rollback self-test: a board that keeps loading back its own states
@@ -202,6 +473,68 @@ int main(int argc, char **argv)
 		return selftest(&rs, argc > 3 ? atoi(argv[3]) : 3000);
 	}
 	if (argc < 2) { fprintf(stderr, "usage: net_test hook.zip [players|punch] [frames] [latency] [loss] [plus [turbo]]\n"); return 2; }
+	if (argc > 2 && !strcmp(argv[2], "resettest")) {
+		/* a board reset after a different past must then run exactly as a fresh one (every match starts so) */
+		static RomSet rs;
+		char err[256];
+		if (romset_load(&rs, argv[1], err, sizeof(err))) { fprintf(stderr, "%s%c", err, 10); return 2; }
+		drops_rs = &rs;
+		Peer a, b;
+		memset(&a, 0, sizeof(a)); memset(&b, 0, sizeof(b));
+		drops_peer_new(&a, 0); drops_peer_new(&b, 1);
+		const int past = argc > 3 ? atoi(argv[3]) : 3000;
+		for (int f = 0; f < past; f++) { uint8_t in[4] = { random_input(&b, f), 0, 0, 0 }; np_run(&b, in, true); }
+		NpSettings set = { 0xffbf, 0, 2 };
+		game_start(&a, &set); game_start(&b, &set);
+		const size_t sz = m92_state_size();
+		uint8_t *sa = (uint8_t *)malloc(sz), *sb = (uint8_t *)malloc(sz);
+		Peer drv;
+		memset(&drv, 0, sizeof(drv));
+		drv.rng = 99;
+		int differed = 0;
+		for (int f = 0; f <= 1200; f++) {
+			if (f % 60 == 0 || f < 3) {
+				m92_state_save(a.m, sa); m92_state_save(b.m, sb);
+				size_t first = sz, count = 0;
+				for (size_t k = 0; k < sz; k++) if (sa[k] != sb[k]) { if (first == sz) first = k; count++; }
+				if (count) { differed++; printf("frame %d: %zu of %zu state bytes differ, the first at offset %zu%c", f, count, sz, first, 10); }
+				if (count && f == 60) {
+					/* where: the board's parts (offsets from its saved region's start) */
+					const size_t base = offsetof(M92, main);
+					const struct { const char *name; size_t at; } part[] = {
+						{ "main cpu", offsetof(M92, main) - base }, { "ram", offsetof(M92, ram) - base }, { "vram", offsetof(M92, vram) - base },
+						{ "spriteram", offsetof(M92, spriteram) - base }, { "spriteram_buffer", offsetof(M92, spriteram_buffer) - base },
+						{ "paletteram", offsetof(M92, paletteram) - base }, { "palette", offsetof(M92, palette) - base },
+						{ "dmacontrol..", offsetof(M92, dmacontrol) - base }, { "pic", offsetof(M92, pic) - base },
+						{ "soundlatch", offsetof(M92, soundlatch) - base }, { "mod", offsetof(M92, mod) - base },
+						{ "scheduling", offsetof(M92, frame_time) - base }, { "events", offsetof(M92, events) - base },
+						{ "frame_number", offsetof(M92, frame_number) - base }, { "(cpu fix-ups)", offsetof(M92, in) - base },
+						{ "sound board", offsetof(M92, in) - base + sizeof(NecCpu) } };
+					const int np = (int)(sizeof(part) / sizeof(part[0]));
+					for (size_t k = 0; k < sz; k++) {
+						if (sa[k] == sb[k]) continue;
+						size_t e = k;
+						while (e + 1 < sz && (sa[e + 1] != sb[e + 1] || (e + 2 < sz && sa[e + 2] != sb[e + 2]))) e++;
+						int q = 0;
+						while (q + 1 < np && part[q + 1].at <= k) q++;
+						printf("    %zu-%zu (%zu bytes): %s +0x%zx%c", k, e, e - k + 1, part[q].name, k - part[q].at, 10);
+						k = e;
+					}
+				}
+				else if (f % 600 == 0) printf("frame %d: identical%c", f, 10);
+			}
+			uint8_t in[4] = { random_input(&drv, f), 0, 0, 0 };
+			np_run(&a, in, true); np_run(&b, in, true);
+		}
+		printf("a board reset after %d frames of its own %s a fresh one%c", past, differed ? "does NOT run as" : "runs exactly as", 10);
+		return differed ? 1 : 0;
+	}
+	if (argc > 2 && !strcmp(argv[2], "drops")) {
+		static RomSet rs;
+		char err[256];
+		if (romset_load(&rs, argv[1], err, sizeof(err))) { fprintf(stderr, "%s%c", err, 10); return 2; }
+		return drops_test(&rs);
+	}
 	plus_on = argc > 6 && !strcmp(argv[6], "plus");
 	plus_turbo = argc > 7 ? atoi(argv[7]) : 0;
 	/* "punch": two players; "punch3", "punch4": that many, every joiner brought in by its own join-back code */
@@ -210,6 +543,17 @@ int main(int argc, char **argv)
 	int frames = argc > 3 ? atoi(argv[3]) : 1800;
 	int latency = argc > 4 ? atoi(argv[4]) : 60;
 	int loss = argc > 5 ? atoi(argv[5]) : 5;
+	/* "stages [players=2] [stages=2] [latency_ms=60] [loss_percent=5]": played on until that many stages are
+	 * cleared (the next one has begun), as fast as the boards go rather than in real time */
+	int stages = 0;
+	if (argc > 2 && !strcmp(argv[2], "stages")) {
+		stage_mode = 1;
+		players = argc > 3 ? atoi(argv[3]) : 2;
+		stages = argc > 4 ? atoi(argv[4]) : 2;
+		latency = argc > 5 ? atoi(argv[5]) : 60;
+		loss = argc > 6 ? atoi(argv[6]) : 5;
+		frames = 90000;   /* (the most it may take) */
+	}
 	if (players < 2 || players > 4) players = 2;
 	RomSet rs;
 	char err[256];
@@ -288,7 +632,7 @@ int main(int argc, char **argv)
 			Peer *p = &peers[i];
 			if (p->np.phase == NP_ENDED) { fprintf(stderr, "peer %d ended: %s\n", i, p->np.end_reason); return 1; }
 			const uint64_t c0 = tick_clock();
-			np_tick(&p->np, random_input(p, p->np.local_next));
+			np_tick(&p->np, stage_mode ? stages_input(p, p->np.local_next) : random_input(p, p->np.local_next));
 			const double ms = (double)(tick_clock() - c0) * 1000.0 / (double)tick_freq();
 			if (p->np.phase == NP_PLAYING) {
 				if (ms > tick_worst[i]) tick_worst[i] = ms;
@@ -299,8 +643,29 @@ int main(int argc, char **argv)
 			if (p->np.phase == NP_PLAYING && p->np.cur < min_cur) min_cur = p->np.cur;
 			if (p->np.phase != NP_PLAYING) min_cur = 0;
 		}
-		if (min_cur >= frames) break;
+		if (min_cur >= frames) { if (stage_mode) { fprintf(stderr, "stages: not through in %d frames\n", frames); return 1; } break; }
 		ticks++;
+		if (stage_mode) {
+			/* the scene each board is in (0-14; the stages begin at scenes 0 2 4 6 8 11) */
+			static const int first_scene[] = { 0, 2, 4, 6, 8, 11, 15 };
+			static int shown_scene = -1;
+			int lowest = 99;
+			for (int i = 0; i < players; i++) {
+				const int sc = game_in_play(peers[i].m) ? peers[i].m->ram[0x2e] : 0;
+				if (sc < lowest) lowest = sc;
+			}
+			if (lowest != shown_scene) {
+				int st = 0;
+				while (st < 6 && lowest >= first_scene[st + 1]) st++;
+				printf("frame %6d: every board is in scene %d (stage %d), %u rollbacks so far%c", min_cur, lowest, st + 1, peers[0].np.rollbacks, 10);
+				fflush(stdout);
+				shown_scene = lowest;
+			}
+			if (stages > 0 && stages < 7 && lowest >= first_scene[stages]) break;
+			/* as fast as the boards go: a short rest now and then so the packets cross */
+			if (ticks % 4 == 0) sleep_ms(1);
+			continue;
+		}
 		/* real time: one tick every 16.7 ms */
 		uint32_t due = t0 + (uint32_t)(ticks * 1000 / 60);
 		int32_t wait = (int32_t)(due - net_ms());

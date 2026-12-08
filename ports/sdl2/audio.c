@@ -7,6 +7,7 @@
 #include "app.h"
 #include "ui.h"
 #include <math.h>
+#include <stdio.h>
 
 static double src_pos;        /* fractional read position */
 static float last_sample;
@@ -84,10 +85,21 @@ void audio_push_idle(App *a)
 {
 	if (!a->audio) return;
 	int q = audio_queued_ms(a);
-	int want = (a->cfg.audio_latency_ms - q) * a->audio_rate / 1000;
-	int frame = a->audio_rate / 60 + 1;
-	if (want < frame / 2) want = q > a->cfg.audio_latency_ms * 2 ? 0 : frame / 2;
-	if (want > frame * 3) want = frame * 3;
+	if (SDL_getenv("HOOK_DEBUG_AUDIO")) {
+		/* (the menus' music running dry: a gap or a crackle is heard) */
+		static Uint32 last;
+		const Uint32 now = SDL_GetTicks();
+		if (q < 8) fprintf(stderr, "AUDIO: queue %d ms, %u ms since the last top-up%c", q, last ? now - last : 0, 10);
+		last = now;
+	}
+	/* Topped up once a drawn frame: with no more than a frame or so in hand, any slow frame (a busy machine, a covered
+	 * window, the window dragged, the title screen's pictures being made on the first run) ran the music dry and it was
+	 * heard to stutter. On the menus nothing has to be in time with a picture, so a deeper reserve is kept: filled to the
+	 * latency setting and 60 ms more, by as much as it takes (the buffer holds about a third of a second). */
+	const int target_ms = a->cfg.audio_latency_ms + 60;
+	int want = (target_ms - q) * a->audio_rate / 1000;
+	const int most = (int)(sizeof(out_buf) / sizeof(out_buf[0]));
+	if (want > most) want = most;
 	if (want <= 0) return;
 	memset(out_buf, 0, sizeof(float) * (size_t)want);
 	const float vol = a->cfg.volume / 100.0f;

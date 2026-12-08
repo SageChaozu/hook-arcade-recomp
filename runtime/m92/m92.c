@@ -7,6 +7,7 @@
 #include "m92_sound.h"
 #include "../cpu/v33.h"
 #include <string.h>
+#include <stdlib.h>
 #include <stdio.h>
 
 /* ---- timing (MAME integer attoseconds) ------------------------------------ */
@@ -527,6 +528,9 @@ void m92_init(M92 *m, const uint8_t *maincpu, const uint8_t *gfx1, const uint8_t
 
 void m92_reset(M92 *m)
 {
+	/* (a reset leaves some of the CPUs' and the sound board's inner workings as they were: counters, the sound
+	 * CPU's RAM, the chips' internals. From the second reset on, everything is put back as it was after the first) */
+	if (m->power_on_state) m92_state_load(m, m->power_on_state);
 	memset(m->ram, 0, sizeof(m->ram));
 	memset(m->vram, 0, sizeof(m->vram));
 	memset(m->spriteram, 0, sizeof(m->spriteram));
@@ -556,6 +560,10 @@ void m92_reset(M92 *m)
 	m92_video_reset(m);
 	v33_reset(&m->main);
 	m92_sound_power_on(m->snd);
+	if (!m->power_on_state && m->snd) {
+		m->power_on_state = (uint8_t *)malloc(m92_state_size());
+		if (m->power_on_state) m92_state_save(m, m->power_on_state);
+	}
 }
 
 /* ---- the scheduler --------------------------------------------------------------- */

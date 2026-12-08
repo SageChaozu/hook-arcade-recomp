@@ -113,6 +113,16 @@ if(WIN32)
 	if(TARGET SDL2::SDL2main)
 		target_link_libraries(hook_console PRIVATE SDL2::SDL2main)
 	endif()
+	# full debug info for the frontend and the board (not the translated program), so crash logs name
+	# the function and line; the .pdb files stay in build/ and are not shipped
+	if(MSVC)
+		foreach(t hook hook_console hook_runtime)
+			target_compile_options(${t} PRIVATE $<$<CONFIG:Release>:/Zi>)
+		endforeach()
+		foreach(t hook hook_console)
+			target_link_options(${t} PRIVATE $<$<CONFIG:Release>:/DEBUG /OPT:REF /OPT:ICF>)
+		endforeach()
+	endif()
 	# SDL2.dll beside the program
 	add_custom_command(TARGET hook POST_BUILD
 		COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:SDL2::SDL2> $<TARGET_FILE_DIR:hook>)
@@ -137,6 +147,10 @@ if(HOOK_ROM)
 	add_test(NAME netplay_punch COMMAND net_test ${HOOK_ROM} punch 600 30 0)
 	add_test(NAME netplay_punch_4p COMMAND net_test ${HOOK_ROM} punch4 600 60 2)
 	add_test(NAME netplay_plus COMMAND net_test ${HOOK_ROM} 2 3000 100 5 plus 3)
+	add_test(NAME board_reset COMMAND net_test ${HOOK_ROM} resettest 3000)
+	add_test(NAME netplay_drops COMMAND net_test ${HOOK_ROM} drops)
+	add_test(NAME netplay_two_stages COMMAND net_test ${HOOK_ROM} stages 2 2 60 5)
+	add_test(NAME netplay_4p_stage COMMAND net_test ${HOOK_ROM} stages 4 1 120 8)
 endif()
 
 # ---- netplay ---------------------------------------------------------------------------
@@ -147,6 +161,9 @@ add_library(hook_net STATIC
 	ports/sdl2/net/netplay.c
 )
 target_include_directories(hook_net PUBLIC ports/sdl2/net)
+if(MSVC)
+	target_compile_options(hook_net PRIVATE $<$<CONFIG:Release>:/Zi>)
+endif()
 target_link_libraries(hook_net PUBLIC hook_runtime)
 if(WIN32)
 	target_link_libraries(hook_net PUBLIC ws2_32 iphlpapi)

@@ -858,14 +858,24 @@ static void draw_page(App *a, UiCanvas *c, double t)
 				"If it will not, try one it may already let through (left and right), or type your own (Enter). "
 				"If Windows asks about the firewall the first time you host, choose Allow.", UI_CREAM);
 		}
-		if (art && lsel != 3 && lsel != 4) {
-			/* the Lost Boys, as the character select shows them */
-			int px = COL_X + 10;
-			for (int i = 0; i < ART_PORTRAITS; i++) {
-				const UiCanvas *p = &art->portrait[i];
-				if (!p->px) continue;
-				ui_blit_scaled(c, p, (float)px, 640, 2.0f, 255, false);
-				px += p->w * 2 + 14;
+		if (art) {
+			/* the Lost Boys, as the character select shows them: in a row below the menu, whatever is chosen (they once
+			 * stood over its foot, hiding Back and its cursor, and came and went with the choice) */
+			int total = 0, tallest = 0, shown = 0;
+			for (int i = 0; i < ART_PORTRAITS; i++)
+				if (art->portrait[i].px) { total += art->portrait[i].w; if (art->portrait[i].h > tallest) tallest = art->portrait[i].h; shown++; }
+			if (shown) {
+				const int gap = 10;
+				float scale = (float)(COL_W - gap * (shown - 1)) / (float)total;
+				if (scale * (float)tallest > 104.0f) scale = 104.0f / (float)tallest;   /* (between Back and the prompts) */
+				float px = (float)COL_X + ((float)COL_W - (float)total * scale - (float)(gap * (shown - 1))) / 2.0f;
+				const float py = 884.0f - (float)tallest * scale;
+				for (int i = 0; i < ART_PORTRAITS; i++) {
+					const UiCanvas *p = &art->portrait[i];
+					if (!p->px) continue;
+					ui_blit_scaled(c, p, px, py, scale, 255, false);
+					px += (float)p->w * scale + (float)gap;
+				}
 			}
 		}
 		if (editing && (edit_target == 0 || edit_target == 4)) prompts = "A:Enter:Keep|B:Esc:Cancel";
