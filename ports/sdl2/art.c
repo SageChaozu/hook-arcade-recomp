@@ -43,6 +43,7 @@ static UiArt art;
 static int frame = -1, next_shot;
 static bool ready;
 static uint32_t art_rom;
+static uint32_t failed_rom;   /* the ROM set whose pictures could not be made (not tried again: the menus do without) */
 
 static void free_img(UiCanvas *c) { free(c->px); c->px = NULL; c->w = c->h = 0; }
 
@@ -383,6 +384,7 @@ bool art_update(App *a, int frames_per_call)
 {
 	if (!a->have_rom || !a->m) return false;
 	if (ready && art_rom == a->roms.info.id) return false;
+	if (frame < 0 && failed_rom == a->roms.info.id) return false;
 	if (frame < 0) {
 		free_art();
 		ui_set_art(NULL);
@@ -443,7 +445,16 @@ bool art_update(App *a, int frames_per_call)
 	ready = art.logo.px && art.bg[0].px;
 	art_rom = a->roms.info.id;
 	if (ready) { save_cache(a); ui_set_art(&art); }
+	else failed_rom = art_rom;
 	return false;
+}
+
+/* for the loading screen: whether the pictures of the ROM set in use are there (or cannot be made), and how far along */
+bool art_done(const App *a) { return !a->have_rom || (ready && art_rom == a->roms.info.id) || (frame < 0 && failed_rom == a->roms.info.id); }
+float art_progress(const App *a)
+{
+	if (art_done(a)) return 1.0f;
+	return frame < 0 ? 0.0f : (float)frame / (float)(LAST_FRAME + MAP_FRAME + 1);
 }
 
 const UiArt *art_get(void) { return ready ? &art : NULL; }

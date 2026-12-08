@@ -88,6 +88,10 @@ void app_reset(App *a);   /* the board, high scores, rewind and recording */
 void app_to_launcher(App *a, const char *message);
 void app_leave_online(App *a);
 void app_start_local(App *a);                       /* with the rules in a->sess */
+/* What is taken from the ROM set when it is first used (the title screen's pictures, the title music): the loading
+ * screen is shown, and nothing can be chosen, until it is all there. WHAT: the part being made now */
+bool app_preparing(const App *a);
+float app_prepare_progress(const App *a, const char **what);
 void app_start_session(App *a, bool plus, bool training);
 void app_game_frame(App *a);                        /* one frame of the game under the session's rules */
 bool app_load_rom(App *a, const char *path);

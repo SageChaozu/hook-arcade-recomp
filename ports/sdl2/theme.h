@@ -25,6 +25,9 @@ void chip_capture_abort(struct App *a);
  * (the board plays a little of three tunes, then the piece is rendered) and handed to
  * music.c. True while there is more to do */
 bool title_music_update(struct App *a);
+bool title_music_step(struct App *a, double seconds);   /* the same, with a time allowed */
+bool title_music_done(const struct App *a);             /* made (or found in title_music_cache.bin), or cannot be */
+float title_music_progress(const struct App *a);        /* 0-1 */
 void title_music_abort(struct App *a);   /* the game is starting: the board is wanted */
 int title_music_wav(struct App *a, const char *path);
 

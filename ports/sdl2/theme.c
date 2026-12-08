@@ -769,7 +769,30 @@ static void tm_free(void)
 	tm_player.out = NULL;
 }
 
-bool title_music_update(App *a)
+static bool title_music_work(App *a, double seconds);
+bool title_music_update(App *a) { return title_music_work(a, 1.0 / 200); }
+
+/* as much as SECONDS allow (the loading screen gives it most of a frame; the menus, once, gave it 5 ms) */
+bool title_music_step(App *a, double seconds) { return title_music_work(a, seconds); }
+
+bool title_music_done(const App *a) { return !a->have_rom || ((tm_state == TM_DONE || tm_state == TM_FAILED) && tm_rom == a->roms.info.id); }
+
+/* how far along, 0-1: the three tunes played on the chips (by frames), then the piece rendered (by samples) */
+float title_music_progress(const App *a)
+{
+	if (title_music_done(a)) return 1.0f;
+	const float play = (float)(BOSS_SECONDS + SELECT_SECONDS + TITLE_SECONDS);
+	const float sofar = clog_frames ? (float)clog_frame / (float)clog_frames : 0.0f;
+	switch (tm_state) {
+	case TM_BOSS: return 0.7f * (sofar * BOSS_SECONDS) / play;
+	case TM_SELECT: return 0.7f * (BOSS_SECONDS + sofar * SELECT_SECONDS) / play;
+	case TM_TITLE: return 0.7f * (BOSS_SECONDS + SELECT_SECONDS + sofar * TITLE_SECONDS) / play;
+	case TM_RENDER: return 0.7f + 0.3f * (tm_total ? (float)tm_player.pos / (float)tm_total : 0.0f);
+	default: return 0.0f;
+	}
+}
+
+static bool title_music_work(App *a, double seconds)
 {
 	if (!a->m || !a->have_rom) return false;
 	if ((tm_state == TM_DONE || tm_state == TM_FAILED) && tm_rom == a->roms.info.id) return false;
@@ -781,8 +804,8 @@ bool title_music_update(App *a)
 		if (!chip_capture_begin(a, BOSS_TUNE, BOSS_SECONDS, &tm_boss)) { tm_state = TM_FAILED; return false; }
 		tm_state = TM_BOSS;
 	}
-	/* about 5 ms a frame, the menus (and the jig) going on meanwhile */
-	const Uint64 t0 = SDL_GetPerformanceCounter(), budget = SDL_GetPerformanceFrequency() / 200;
+	/* a little each frame, the menus (and the jig) going on meanwhile */
+	const Uint64 t0 = SDL_GetPerformanceCounter(), budget = (Uint64)((double)SDL_GetPerformanceFrequency() * seconds);
 	while (SDL_GetPerformanceCounter() - t0 < budget) {
 		if (tm_state == TM_BOSS) {
 			if (!chip_capture_step(a, 2)) continue;

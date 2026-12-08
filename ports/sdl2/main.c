@@ -407,6 +407,17 @@ static void handle_events(App *a)
 			if (gc && SDL_GameControllerGetButton(gc, (SDL_GameControllerButton)other)) { menu_open(a); continue; }
 		}
 		if (e.type == SDL_QUIT) { a->running = false; continue; }
+		if (a->mode == MODE_LAUNCHER && app_preparing(a)) {
+			/* the loading screen: nothing to choose until it is done (the window can still be closed, made full
+			 * screen or put back, and pads plugged in) */
+			if (e.type == SDL_DROPFILE) SDL_free(e.drop.file);
+			else if (e.type == SDL_KEYDOWN && !e.key.repeat && (e.key.keysym.sym == SDLK_F11 ||
+				(e.key.keysym.sym == SDLK_RETURN && (e.key.keysym.mod & KMOD_ALT)))) {
+				a->cfg.fullscreen = !a->cfg.fullscreen;
+				apply_window_mode(a);
+			} else input_handle_device_event(a, &e);
+			continue;
+		}
 		if (e.type == SDL_DROPFILE) {
 			char path[1024];
 			snprintf(path, sizeof(path), "%s", e.drop.file);
@@ -854,6 +865,29 @@ static const char *headless_play;    /* --play-replay NAME */
  * the ROM set the first time, a little each frame, then keeps it in
  * title_music_cache.bin), or the original jig. True while the remix is still
  * being made (the sound board is in use) */
+/* ---- what is taken from the ROM set, before the menus: the pictures, then the title music ---------------------- */
+bool app_preparing(const App *a) { return a->have_rom && a->m && (!art_done(a) || !title_music_done(a)); }
+
+float app_prepare_progress(const App *a, const char **what)
+{
+	/* (by about how long each takes) */
+	const float pictures = art_progress(a), music = title_music_progress(a);
+	if (what) *what = pictures < 1.0f ? "The title screen's pictures" : "The title music";
+	return 0.6f * pictures + 0.4f * music;
+}
+
+/* most of a frame's time to it, the loading screen and the jig going on meanwhile */
+static void prepare_step(App *a, double seconds)
+{
+	const Uint64 t0 = SDL_GetPerformanceCounter(), budget = (Uint64)((double)SDL_GetPerformanceFrequency() * seconds);
+	if (!art_done(a)) {
+		while (art_update(a, 1) && SDL_GetPerformanceCounter() - t0 < budget) {}
+		if (!art_done(a)) return;
+	}
+	const Uint64 used = SDL_GetPerformanceCounter() - t0;
+	if (used < budget) title_music_step(a, (double)(budget - used) / (double)SDL_GetPerformanceFrequency());
+}
+
 static bool menu_theme_update(App *a)
 {
 	bool want = a->have_rom && a->m && a->cfg.menu_theme == 0;
@@ -1444,7 +1478,11 @@ int main(int argc, char **argv)
 			fps_frames++;
 			if (a->mode == MODE_LAUNCHER) {
 				chicken_sounds_update(a);
-				if (!menu_theme_update(a)) {
+				if (app_preparing(a)) {
+					/* the ROM set is new here: what is taken from it, before anything else */
+					prepare_step(a, 0.010);
+					music_use_remix(false);
+				} else if (!menu_theme_update(a)) {
 					/* the board is free: the pictures, about 5 ms a frame */
 					const Uint64 t0 = SDL_GetPerformanceCounter(), budget = SDL_GetPerformanceFrequency() / 200;
 					while (art_update(a, 1) && SDL_GetPerformanceCounter() - t0 < budget) {}

@@ -557,6 +557,7 @@ void launcher_update(App *a)
 	Netplay *n = a->np;
 	/* a ROM set arrived some other way (dropped on the window) */
 	if (lpage == L_NEED_ROM && a->have_rom) { lpage = L_MAIN; lsel = 0; }
+	if (app_preparing(a)) { lpage = L_MAIN; lsel = 0; return; }   /* the loading screen: nothing else meanwhile */
 	if (auto_browse_at && SDL_GetTicks() >= auto_browse_at && lpage == L_NEED_ROM && !a->menu_open) {
 		auto_browse_at = 0;
 		choose_rom_file(a);
@@ -691,8 +692,33 @@ static void draw_scores(App *a, UiCanvas *c, const UiArt *art)
 static void draw_page(App *a, UiCanvas *c, double t);
 static void draw_page_cb(void *ctx, UiCanvas *c, double t) { draw_page((App *)ctx, c, t); }
 
+/* the loading screen: what is taken from the ROM set when it is first used, with a bar */
+static void draw_preparing(App *a, UiCanvas *c, double t)
+{
+	const char *what = "";
+	const float p = app_prepare_progress(a, &what);
+	char s[96];
+	ui_scene_draw(c, t, 130);
+	ui_page_title(c, "Getting Ready", t);
+	ui_band(c, 80, 250, UI_W - 160, 470, UI_RGBA(0, 0, 12, 170));
+	int y = heading(c, 200, 280, "Unpacking your ROM set");
+	y = body(c, 200, y, UI_W - 400, "The title screen's pictures and music are not part of this program: they are made from "
+		"your own ROM set by playing the arcade game's attract mode and tunes, unseen. This happens once for each ROM set, and "
+		"takes a minute or less; next time it is already done.", UI_CREAM);
+	/* the bar */
+	const int bx = 200, bw = UI_W - 400, by = y + 40, bh = 44;
+	ui_round_rect(c, bx, by, bw, bh, 12, UI_RGBA(20, 14, 10, 230), UI_RGBA(36, 24, 14, 230), UI_GOLD, 3);
+	const int fw = (int)((float)(bw - 12) * (p < 0 ? 0 : p > 1 ? 1 : p));
+	if (fw > 16) ui_round_rect(c, bx + 6, by + 6, fw, bh - 12, 8, UI_RGBA(255, 214, 120, 255), UI_RGBA(214, 132, 40, 255), 0, 0);
+	snprintf(s, sizeof(s), "%s...   %d%%", what, (int)(p * 100.0f));
+	ui_text(c, FONT_TEXT, 28, (UI_W - ui_text_width(FONT_TEXT, 28, s)) / 2, by + bh + 22, s, UI_GOLD);
+	ui_text(c, FONT_TEXT, 22, UI_W - 30 - ui_text_width(FONT_TEXT, 22, "v" HOOK_VERSION), 14, "v" HOOK_VERSION, UI_DIM);
+	ui_prompts(c, "");
+}
+
 void launcher_draw(App *a, UiCanvas *c, double t)
 {
+	if (app_preparing(a)) { draw_preparing(a, c, t); return; }
 	if (lpage == L_MAIN && intro_draw(c, t, draw_page_cb, a)) return;   /* the title's arrival */
 	draw_page(a, c, t);
 }
