@@ -702,8 +702,8 @@ static void draw_preparing(App *a, UiCanvas *c, double t)
 	ui_page_title(c, "Getting Ready", t);
 	ui_band(c, 80, 250, UI_W - 160, 470, UI_RGBA(0, 0, 12, 170));
 	int y = heading(c, 200, 280, "Unpacking your ROM set");
-	y = body(c, 200, y, UI_W - 400, "The title screen's pictures and music are not part of this program: they are made from "
-		"your own ROM set by playing the arcade game's attract mode and tunes, unseen. This happens once for each ROM set, and "
+	y = body(c, 200, y, UI_W - 400, "The title screen's pictures are not part of this program: they are made from "
+		"your own ROM set by playing the arcade game's attract mode, unseen. This happens once for each ROM set, and "
 		"takes a few seconds; next time it is already done.", UI_CREAM);
 	/* the bar */
 	const int bx = 200, bw = UI_W - 400, by = y + 40, bh = 44;

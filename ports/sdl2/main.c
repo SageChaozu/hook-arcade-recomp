@@ -883,14 +883,18 @@ static const char *headless_play;    /* --play-replay NAME */
  * title_music_cache.bin), or the original jig. True while the remix is still
  * being made (the sound board is in use) */
 /* ---- what is taken from the ROM set, before the menus: the pictures, then the title music ---------------------- */
-bool app_preparing(const App *a) { return a->have_rom && a->m && (!art_done(a) || !title_music_done(a)); }
+/* (the title music only when the menus play it: the pirate jig is the program's own, and the title theme's choice
+ * is hidden for now) */
+static bool want_title_music(const App *a) { return a->cfg.menu_theme == 0; }
+
+bool app_preparing(const App *a) { return a->have_rom && a->m && (!art_done(a) || (want_title_music(a) && !title_music_done(a))); }
 
 float app_prepare_progress(const App *a, const char **what)
 {
 	/* (by about how long each takes) */
 	const float pictures = art_progress(a), music = title_music_progress(a);
 	if (what) *what = pictures < 1.0f ? "The title screen's pictures" : "The title music";
-	return 0.55f * pictures + 0.45f * music;
+	return want_title_music(a) ? 0.55f * pictures + 0.45f * music : pictures;
 }
 
 /* most of a frame's time to it, the loading screen and the jig going on meanwhile */
@@ -902,7 +906,7 @@ static void prepare_step(App *a, double seconds)
 		if (!art_done(a)) return;
 	}
 	const Uint64 used = SDL_GetPerformanceCounter() - t0;
-	if (used < budget) title_music_step(a, (double)(budget - used) / (double)SDL_GetPerformanceFrequency());
+	if (want_title_music(a) && used < budget) title_music_step(a, (double)(budget - used) / (double)SDL_GetPerformanceFrequency());
 }
 
 static bool menu_theme_update(App *a)

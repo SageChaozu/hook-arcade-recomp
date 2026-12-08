@@ -40,6 +40,10 @@ static const Shot shots[] = {
 #define MAP_FRAME 900
 
 static UiArt art;
+/* The Butcher's chickens and the Butcher (for the title theme, whose choice is hidden, and the chicken dance, kept
+ * aside): not made for now. 1 makes them again */
+#define MAKE_CHICKENS 0
+
 static int frame = -1, next_shot;
 static bool ready;
 static uint32_t art_rom;
@@ -413,7 +417,7 @@ bool art_update(App *a, int frames_per_call)
 		if (s) {
 			take(a->m, s);
 			if (s->kind == K_LOGO) clean_logo();
-			if (s->kind == K_BG && s->index == 0) {
+			if (MAKE_CHICKENS && s->kind == K_BG && s->index == 0) {
 				make_chickens(a);
 				make_butcher(a, &art.butcher[0], butcher_stand, (int)(sizeof(butcher_stand) / sizeof(Piece)));
 				make_butcher(a, &art.butcher[1], butcher_jump, (int)(sizeof(butcher_jump) / sizeof(Piece)));
