@@ -488,6 +488,13 @@ static void hash_check(Netplay *n)
 	int si = f % NP_STATES;
 	if (n->state_frame[si] != f) { n->hash_next += 120; return; }   /* fell out of the ring */
 	uint32_t crc = rom_crc32(n->states + (size_t)si * n->game.state_size, n->game.state_size);
+	if (getenv("HOOK_NET_DUMP")) {
+		/* (debugging a reported desync: every checked state to a file, to be compared with another player's) */
+		char fn[512];
+		snprintf(fn, sizeof(fn), "%s/net_%06d.bin", getenv("HOOK_NET_DUMP"), (int)f);
+		FILE *df = fopen(fn, "wb");
+		if (df) { fwrite(n->states + (size_t)si * n->game.state_size, 1, n->game.state_size, df); fclose(df); }
+	}
 	int k = (f / 120) & 7;
 	n->my_hash[k] = crc;
 	n->my_hash_frame[k] = f;
@@ -598,8 +605,9 @@ static void host_packet(Netplay *n, const NetAddr *from, Rd *r, int type)
 		if (r->bad) return;
 		r_text(r, their_title, 32);
 		r_text(r, their_words, 40);
+		const uint32_t their_build = r->n - r->pos >= 4 ? r_u32(r) : 0;
 		int reason = 0;
-		if (proto != NP_PROTOCOL) reason = R_PROTO;
+		if (proto != NP_PROTOCOL || their_build != n->game.build) reason = R_PROTO;
 		else if (crc != n->rom_crc) reason = R_ROM;
 		/* the same joiner reaching us by a second path (LAN and internet) */
 		int slot = -1;
@@ -620,6 +628,8 @@ static void host_packet(Netplay *n, const NetAddr *from, Rd *r, int type)
 			send_raw(n, from, &p);
 			if (reason == R_ROM)
 				snprintf(n->status, sizeof(n->status), "%.15s HAS A DIFFERENT ROM SET (%.30s)", name, their_words);
+			else if (reason == R_PROTO)
+				snprintf(n->status, sizeof(n->status), "%.15s HAS ANOTHER VERSION OF HOOK: YOU BOTH NEED THE SAME RELEASE", name);
 			return;
 		}
 		NpPeer *pe = &n->peers[slot];
@@ -797,7 +807,9 @@ static void receive(Netplay *n)
 		if (len < 4 || buf[0] != 'H' || buf[1] != 'K') continue;
 		Rd r = { buf, len, 4, false };
 		int type = buf[3];
-		if (buf[2] != NP_PROTOCOL && type != P_HELLO) continue;
+		/* (a hello and a refusal are read whatever the protocol: a joiner with another version is told so, and is
+		 * not left waiting for an answer it cannot read) */
+		if (buf[2] != NP_PROTOCOL && type != P_HELLO && type != P_REJECT) continue;
 		if (n->host) host_packet(n, &from, &r, type);
 		else guest_packet(n, &from, &r, type);
 		if (n->phase == NP_ENDED || n->phase == NP_OFF) return;
@@ -901,6 +913,7 @@ bool np_tick(Netplay *n, uint8_t local_input)
 			p_u32(&p, n->my_id);
 			p_text(&p, n->rom_title, 32);
 			p_text(&p, n->rom_words, 40);
+			p_u32(&p, n->game.build);
 			for (int i = 0; i < n->ntargets; i++) send_raw(n, &n->targets[i], &p);
 		}
 		if (now - n->join_started > 90000) {

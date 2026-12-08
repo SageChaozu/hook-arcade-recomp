@@ -17,7 +17,7 @@
 #define NP_STATES 16             /* frames of save states kept for rollback */
 #define NP_MAX_ROLLBACK 12       /* the most frames a peer may run ahead of confirmed input */
 #define NP_DEFAULT_PORT 7845
-#define NP_PROTOCOL 5
+#define NP_PROTOCOL 6           /* 6: the game's build is told on joining (np_game.build) */
 #define NP_LOOK 34               /* bytes of how a player looks (the frontend's: the colours taken): not part of the game */
 
 /* a player's input for one frame: what each arcade player's controls do */
@@ -38,6 +38,8 @@ typedef struct NpGame {
 	void (*load)(void *ctx, const uint8_t *in);
 	void (*run)(void *ctx, const uint8_t inputs[NP_MAX_PLAYERS], bool presented);
 	void (*start)(void *ctx, const NpSettings *s);   /* reset the board for a new match */
+	uint32_t build;   /* which build of the game this is: players with different ones are not let in together (two builds
+	                   * can play what looks like the same game and still not be the same, and are then reported out of sync) */
 } NpGame;
 
 typedef enum {

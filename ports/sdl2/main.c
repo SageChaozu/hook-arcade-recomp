@@ -523,7 +523,11 @@ static void create_machine(App *a)
 	v35_use_recompiled = a->cfg.recompiled;
 	coverage_install(a);
 	m92_reset(a->m);
-	NpGame g = { a, m92_state_size(), net_save, net_load, net_run, net_start };
+	NpGame g = { a, m92_state_size(), net_save, net_load, net_run, net_start, 0 };
+	/* the build, as other players are told it: the version, and the board as it is at power-on (which changes when how
+	 * the board is run changes, as it did within 0.2.0: two such builds played the same game and were reported out of sync) */
+	g.build = rom_crc32((const uint8_t *)HOOK_VERSION, strlen(HOOK_VERSION));
+	if (a->m->power_on_state) g.build ^= rom_crc32(a->m->power_on_state, m92_state_size());
 	np_init(a->np, &g, a->roms.info.id, a->cfg.player_name);
 	np_set_rom_names(a->np, a->roms.info.title, a->roms.info.words);
 }
