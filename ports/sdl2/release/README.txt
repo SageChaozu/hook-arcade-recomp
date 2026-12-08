@@ -28,6 +28,12 @@ CONTROLS            Player 1     Player 2     Player 3     Controller
   Special (Plus)    C            P            keypad +     Y, LB or RB
   Start / coin      1 / 5        2 / 6        3 / 7        Start / Back
   Player 4: Start 4, coin 8; use a controller or bind keys in SETTINGS > CONTROLS.
+  SETTINGS > CONTROLS: choose a player, then a button, and press the new key
+  or controller button. Left clears the key, Right the controller button.
+  Left/Right on a player swaps controllers between players.
+  Known issue (0.3.1): coins from a controller may not register; use the
+  keyboard's coin key (5) for now. Rebinding does not change the menus'
+  controls yet; both will be fixed in a later version.
   Special = Attack + Jump together (your Special Attack).
 
 HOTKEYS
