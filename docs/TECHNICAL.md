@@ -214,7 +214,14 @@ text; the Japanese one is laid out anew) and, for Japan, the sound program; the 
   checks that a board loading its own states matches one that never does;
   `net_test hook.zip punch` checks joining through a join-back code.
 - With `-DHOOK_ROM=C:\path\to\hook.zip`, `ctest` runs the differential test, a
-  headless boot, the rollback self-test and the netplay tests.
+  headless boot, the rollback self-test and the netplay tests (2, 3 and 4
+  players). These take about 2½ minutes with `ctest -j4`.
+- The `long` tests (`loop_world_2p` to `loop_jp_4p`) play the whole game
+  online, through the ending and round again to stage 1, with 2, 3 and 4
+  players on each version. They need `hooku.zip` and `hookj.zip` beside
+  `hook.zip`, or `-DHOOK_ROM_US=` / `-DHOOK_ROM_JP=`; a version not found is
+  left out. All nine together take about 14 minutes with `ctest -L long -j9`;
+  or skip them with `ctest -LE long`.
 - `hook.exe --interp` runs everything in the interpreter, for comparison.
 
 ## Layout
