@@ -220,6 +220,18 @@ void app_game_frame(App *a)
 	}
 	m92_run_frame(a->m);
 	if (!a->m->no_draw) colors_frame(a);   /* (the players' own colours: on the finished picture only) */
+	/* scripted runs (HOOK_DEBUG_KEYS): say who is in play each time that changes */
+	static int dbg = -1, was = -1;
+	if (dbg < 0) dbg = SDL_getenv("HOOK_DEBUG_KEYS") != NULL;
+	if (dbg) {
+		const int in = game_active_players(a->m);
+		if (in != was) {
+			printf("debug players in: %s%s%s%s (0x%x) at loop %lu, game frame %llu\n", in & 1 ? "P1 " : "", in & 2 ? "P2 " : "", in & 4 ? "P3 " : "",
+			       in & 8 ? "P4 " : "", in, loop_count, (unsigned long long)a->frames_run);
+			fflush(stdout);
+			was = in;
+		}
+	}
 }
 
 static void hard_reset(App *a)
