@@ -2,7 +2,7 @@
  * intro.c - how the title screen arrives: the game's own map of Neverland, gone
  * brown with age, fills the screen while the rooster crows; on the music's
  * first brass call Captain Hook's arm swings in from the right and his hook
- * slashes it, and again, and on the second call it stabs at you. Where the hook
+ * slashes it, and back again the other way, and on the second call it stabs at you. Where the hook
  * touches the paper it catches fire: the cuts smoulder, and with the stab the
  * map tears apart and burns away to the title and its menu, and the hook
  * slides down into its corner. Any key or click skips it.
@@ -148,7 +148,7 @@ void intro_hook_draw(UiCanvas *c, const UiCanvas *hook, double t) { arm_draw(c, 
 typedef struct { float cx, cy, a0, a1; double t0; bool flip; } Cut;
 static const Cut cuts[2] = {
 	{ 1430, 1340, 96.5f, 162.5f, SLASH1, true },      /* from the right edge down to the bottom */
-	{ 1760, 400, 211.5f, 157.5f, SLASH2, false },     /* backhand: from the bottom up to the top */
+	{ 480, 1680, 115.0f, 46.0f, SLASH2, false },      /* backhand: from the left edge across to the right */
 };
 static float cut_radius(int k) { return hypotf(cuts[k].cx - MARK_X, cuts[k].cy - MARK_Y); }
 
@@ -183,15 +183,16 @@ static bool arm_at(double t, const UiCanvas *hook, double now, Pose *p)
 	const double w0 = SLASH2 - 0.3;
 	if (t < w0) return false;
 	if (t < SLASH2 + SLASH_LEN + 0.22) {
+		/* the hand comes back low at the left, cocked; then across and up to the right, and on, down off the bottom */
 		float a, out = 0;
-		if (t < SLASH2 - 0.06) { float u = ease_out((float)((t - w0) / 0.24)); a = lerpf(244, c2->a0 + 5, u); out = 140 * (1 - u); }
+		if (t < SLASH2 - 0.06) { float u = ease_out((float)((t - w0) / 0.24)); a = lerpf(c2->a0 + 22, c2->a0 + 5, u); out = 420 * (1 - u); }
 		else if (t < SLASH2) a = lerpf(c2->a0 + 5, c2->a0, (float)((t - (SLASH2 - 0.06)) / 0.06));
 		else {
-			a = c2->a0 + (c2->a1 - c2->a0) * (float)((t - SLASH2) / SLASH_LEN);   /* and on, off the top */
+			a = c2->a0 + (c2->a1 - c2->a0) * (float)((t - SLASH2) / SLASH_LEN);   /* and on, past the right edge */
 			float after = (float)((t - SLASH2 - SLASH_LEN) / 0.22);
-			if (after > 0) out = 700 * after * after;
+			if (after > 0) out = 900 * after * after;
 		}
-		*p = (Pose){ c2->cx + out, c2->cy, a, s2, false };
+		*p = (Pose){ c2->cx, c2->cy + out, a, s2, c2->flip };
 		return true;
 	}
 	const double s0 = STAB - 0.3;
