@@ -47,7 +47,9 @@
 #include "plus.h"
 #include "game.h"
 #include "plus_art.h"
-#include "plus_levels.h"
+#include "plus_random.h"
+#include <ctype.h>
+#include <time.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,22 +57,53 @@
 static uint8_t program[0x100000];   /* the private copy */
 
 /* ---- the options --------------------------------------------------------------------------------- */
-static const int choices[PLUS_OPTIONS] = { 4, 4, 3, 3, 4, 2, 2, 2 };
+static const int choices[PLUS_ALL_OPTIONS] = { 4, 4, 3, 3, 4, 2, 2, /* the randomizer's: */ 2, 4, 2, 2, 2, 2, 2, 1 };
 static const int health_pct[4] = { 100, 150, 200, 300 };
 static const int damage_pct[3] = { 100, 150, 200 };
 static const int power_pct[4] = { 100, 125, 150, 75 };
 
-static uint8_t *field(PlusRules *r, int option)
+static int rnd_bit(int option)
 {
 	switch (option) {
-	case PLUS_TURBO: return &r->turbo;
-	case PLUS_ENEMY_HEALTH: return &r->enemy_health;
-	case PLUS_ENEMY_DAMAGE: return &r->enemy_damage;
-	case PLUS_ENEMY_HASTE: return &r->enemy_haste;
-	case PLUS_PLAYER_POWER: return &r->player_power;
-	case PLUS_MOVES: return &r->moves;
-	case PLUS_LEVELS: return &r->levels;
-	default: return &r->boss_rush;
+	case PLUS_RND_ENEMIES: return RND_ENEMIES;
+	case PLUS_RND_BOSS: return RND_BOSS;
+	case PLUS_RND_STRENGTH: return RND_STRENGTH;
+	case PLUS_RND_ITEMS: return RND_ITEMS;
+	case PLUS_RND_COLORS: return RND_COLORS;
+	case PLUS_RND_NEW: return RND_NEW_SEED;
+	default: return 0;
+	}
+}
+
+static int opt_get(const PlusRules *r, int option)
+{
+	switch (option) {
+	case PLUS_TURBO: return r->turbo;
+	case PLUS_ENEMY_HEALTH: return r->enemy_health;
+	case PLUS_ENEMY_DAMAGE: return r->enemy_damage;
+	case PLUS_ENEMY_HASTE: return r->enemy_haste;
+	case PLUS_PLAYER_POWER: return r->player_power;
+	case PLUS_MOVES: return r->moves;
+	case PLUS_BOSS_RUSH: return r->boss_rush;
+	case PLUS_RND_TYPES: return (r->random & RND_TYPES) >> RND_TYPES_SHIFT;
+	case PLUS_RND_SEED: return 0;
+	default: return (r->random & rnd_bit(option)) != 0;
+	}
+}
+
+static void opt_set(PlusRules *r, int option, int v)
+{
+	switch (option) {
+	case PLUS_TURBO: r->turbo = (uint8_t)v; break;
+	case PLUS_ENEMY_HEALTH: r->enemy_health = (uint8_t)v; break;
+	case PLUS_ENEMY_DAMAGE: r->enemy_damage = (uint8_t)v; break;
+	case PLUS_ENEMY_HASTE: r->enemy_haste = (uint8_t)v; break;
+	case PLUS_PLAYER_POWER: r->player_power = (uint8_t)v; break;
+	case PLUS_MOVES: r->moves = (uint8_t)v; break;
+	case PLUS_BOSS_RUSH: r->boss_rush = (uint8_t)v; break;
+	case PLUS_RND_TYPES: r->random = (uint8_t)((r->random & ~RND_TYPES) | ((v << RND_TYPES_SHIFT) & RND_TYPES)); break;
+	case PLUS_RND_SEED: break;
+	default: r->random = (uint8_t)(v ? r->random | rnd_bit(option) : r->random & ~rnd_bit(option)); break;
 	}
 }
 
@@ -82,24 +115,27 @@ void plus_defaults(PlusRules *r)
 	r->enemy_health = 1;
 	r->enemy_haste = 1;
 	r->moves = 1;
-	r->levels = 1;
 	r->team = 0;
+	/* the randomizer: off until asked for, but ready to mix everything up with a new seed each game */
+	r->random = RND_NEW_SEED;
+	plus_new_seed(r);
 }
 
 void plus_clamp(PlusRules *r)
 {
 	r->on = r->on ? 1 : 0;
-	for (int o = 0; o < PLUS_OPTIONS; o++) {
-		uint8_t *f = field(r, o);
-		if (*f >= choices[o]) *f = 0;
-	}
+	for (int o = 0; o < PLUS_RND_FIRST; o++)
+		if (opt_get(r, o) >= choices[o]) opt_set(r, o, 0);
 	r->team = 0;   /* (the team move, the rally, is switched off for now: see plus_frame) */
-	memset(r->reserved, 0, sizeof(r->reserved));   /* (levels is one of the options: clamped above) */
+	memset(r->reserved, 0, sizeof(r->reserved));   /* (every bit of random means something) */
+	r->seed[4] &= 7;
 }
 
 const char *plus_option_name(int option)
 {
-	static const char *names[PLUS_OPTIONS] = { "Game Speed", "Enemy Health", "Enemy Damage", "Enemy Haste", "Player Power", "New Moves", "New and Updated Levels", "Stages" };
+	static const char *names[PLUS_ALL_OPTIONS] = { "Game Speed", "Enemy Health", "Enemy Damage", "Enemy Haste", "Player Power", "New Moves", "Stages",
+		"Mix Up the Enemies", "Kinds in a Group", "Mix Up Boss Helpers", "Mix Up Enemy Strength", "Mix Up Pick-Ups", "Scenery Colours",
+		"New Seed Each Game", "Seed" };
 	return names[option];
 }
 
@@ -109,7 +145,9 @@ const char *plus_option_value(const PlusRules *r, int option)
 	static const char *pct[4] = { "100%", "150%", "200%", "300%" };
 	static const char *haste[3] = { "Normal", "Quick", "Relentless" };
 	static const char *power[4] = { "100%", "125%", "150%", "75%" };
-	const int v = *field((PlusRules *)r, option);
+	static const char *kinds[4] = { "1 to 3, at Random", "1", "Up to 2", "Up to 3" };
+	static char seed[10];
+	const int v = opt_get(r, option);
 	switch (option) {
 	case PLUS_TURBO: return turbo[v];
 	case PLUS_ENEMY_HEALTH: return pct[v];
@@ -117,29 +155,40 @@ const char *plus_option_value(const PlusRules *r, int option)
 	case PLUS_ENEMY_HASTE: return haste[v];
 	case PLUS_PLAYER_POWER: return power[v];
 	case PLUS_BOSS_RUSH: return v ? "Boss Rush" : "The Game's";
+	case PLUS_RND_TYPES: return kinds[v & 3];
+	case PLUS_RND_COLORS: return v ? "Weather and Time of Day" : "The Game's";
+	case PLUS_RND_SEED: plus_seed_text(plus_seed(r), seed); return seed;
 	default: return v ? "On" : "Off";
 	}
 }
 
 const char *plus_option_help(int option)
 {
-	static const char *help[PLUS_OPTIONS] = {
+	static const char *help[PLUS_ALL_OPTIONS] = {
 		"The whole game runs faster: everyone moves, hits and reacts sooner.",
 		"How much the pirates and the bosses can take.",
 		"How much each of their hits takes from you.",
 		"How long they stand about before they make their next move.",
 		"How much each of your hits takes from them.",
 		"Hold forward at the combo's end: three more hits and a launcher. Special: the Special Attack; forward + Special: the roll; hold Special with a full bar: the EX Special Attack.",
-		"Longer stages with new fights: stage 1 twice as long, stages 2 to 5 about half as long again.",
 		"The game's own stages, or the bosses one after another.",
+		"Each group of pirates that comes is made of other kinds: where, when and how many are the game's own.",
+		"How many different kinds of pirate make up one group.",
+		"The pirates who join in a boss fight are other kinds.",
+		"Each pirate is any of its kind's three strengths, not the one the game put there.",
+		"The food and the treasure lying about are other things.",
+		"Each scene has its own weather or time of day: a golden evening, an overcast morning, a moonlit night...",
+		"On: every game is a new adventure, with its seed shown as it starts. Off: the seed below is kept, to play an adventure again.",
+		"The same seed makes the same adventure. Enter: type a friend's seed. Left/Right: a new one.",
 	};
 	return help[option];
 }
 
 void plus_option_step(PlusRules *r, int option, int dir)
 {
-	uint8_t *f = field(r, option);
-	*f = (uint8_t)((*f + (dir < 0 ? choices[option] - 1 : 1)) % choices[option]);
+	if (option == PLUS_RND_SEED) { plus_new_seed(r); return; }
+	const int v = opt_get(r, option);
+	opt_set(r, option, (v + (dir < 0 ? choices[option] - 1 : 1)) % choices[option]);
 }
 
 void plus_summary(const PlusRules *r, char *out, size_t n)
@@ -147,13 +196,86 @@ void plus_summary(const PlusRules *r, char *out, size_t n)
 	if (!r->on) { snprintf(out, n, "Arcade: the game as it was"); return; }
 	size_t k = (size_t)snprintf(out, n, "Plus");
 	for (int o = 0; o < PLUS_OPTIONS && k < n; o++) {
-		if (!*field((PlusRules *)r, o)) continue;
+		if (!opt_get(r, o)) continue;
 		if (o == PLUS_MOVES) k += (size_t)snprintf(out + k, n - k, ", new moves");
-		else if (o == PLUS_LEVELS) k += (size_t)snprintf(out + k, n - k, ", new levels");
 		else if (o == PLUS_BOSS_RUSH) k += (size_t)snprintf(out + k, n - k, ", boss rush");
 		else if (o == PLUS_TURBO) k += (size_t)snprintf(out + k, n - k, ", turbo %d", r->turbo);
 		else k += (size_t)snprintf(out + k, n - k, ", %s %s", plus_option_name(o), plus_option_value(r, o));
 	}
+	if ((r->random & RND_ANY) && k < n) {
+		char seed[10];
+		plus_seed_text(plus_seed(r), seed);
+		snprintf(out + k, n - k, ", randomizer (seed %s)", seed);
+	}
+}
+
+void plus_random_summary(const PlusRules *r, char *out, size_t n)
+{
+	char seed[10];
+	plus_seed_text(plus_seed(r), seed);
+	if (!(r->random & RND_ANY)) snprintf(out, n, "Off");
+	else if (r->random & RND_NEW_SEED) snprintf(out, n, "On, a new seed each game");
+	else snprintf(out, n, "On, seed %s", seed);
+}
+
+/* ---- the seed -------------------------------------------------------------------------------------- */
+/* 35 bits as seven letters and digits from 32 that cannot be taken for one another (no I, L, O or U): any seven are a seed */
+static const char seed_letters[33] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+uint64_t plus_seed(const PlusRules *r)
+{
+	uint64_t s = 0;
+	for (int i = 4; i >= 0; i--) s = (s << 8) | r->seed[i];
+	return s & 0x7ffffffffull;
+}
+
+void plus_set_seed(PlusRules *r, uint64_t seed)
+{
+	seed &= 0x7ffffffffull;
+	for (int i = 0; i < 5; i++) r->seed[i] = (uint8_t)(seed >> (8 * i));
+}
+
+void plus_new_seed(PlusRules *r)
+{
+	/* (only the menus and the start of a game ask: what the time is then is as good as any) */
+	static uint32_t x;
+	x += (uint32_t)time(NULL) * 2654435761u + (uint32_t)clock() * 40503u + 0x9e3779b9u;
+	uint32_t z = x;
+	z = (z ^ (z >> 16)) * 0x7feb352du;
+	z = (z ^ (z >> 15)) * 0x846ca68bu;
+	plus_set_seed(r, ((uint64_t)(z ^ (z >> 16)) << 3) ^ (x & 7));
+}
+
+void plus_seed_text(uint64_t seed, char out[10])
+{
+	char d[7];
+	for (int i = 6; i >= 0; i--) { d[i] = seed_letters[seed & 31]; seed >>= 5; }
+	snprintf(out, 10, "%.4s-%.3s", d, d + 4);
+}
+
+bool plus_seed_parse(const char *text, uint64_t *seed)
+{
+	uint64_t v = 0;
+	int n = 0;
+	for (const char *p = text; *p; p++) {
+		char c = (char)toupper((unsigned char)*p);
+		if (c == '-' || c == ' ') continue;
+		if (c == 'O') c = '0';
+		if (c == 'I' || c == 'L') c = '1';
+		if (c == 'U') c = 'V';
+		const char *q = strchr(seed_letters, c);
+		if (!q || !c) return false;
+		v = v * 32 + (uint64_t)(q - seed_letters);
+		n++;
+	}
+	if (n != 7) return false;
+	*seed = v;
+	return true;
+}
+
+void plus_begin_game(PlusRules *r)
+{
+	if (r->on && (r->random & RND_ANY) && (r->random & RND_NEW_SEED)) plus_new_seed(r);
 }
 
 /* ---- the program the rules make ------------------------------------------------------------------ */
@@ -384,7 +506,7 @@ static void rush_health(uint8_t *p, const uint8_t *rom)
 void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 {
 	memset(m->mod, 0, sizeof(m->mod));
-	if (!r->on) { plus_art_reset(); plus_levels_reset(); m92_set_program(m, rom); m92_set_sound_clock(m, 1, 1); return; }
+	if (!r->on) { plus_art_reset(); m92_set_program(m, rom); m92_set_sound_clock(m, 1, 1); return; }
 	{
 		/* Turbo is more of the game's frames to a second. The sound board is not to go faster with it (its music
 		 * would be quicker and higher): its clock is slowed against the main board's by as much as the game is
@@ -427,8 +549,7 @@ void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 				fprintf(stderr, "plus: character %d: heavy %04x, flurry %04x, combo table %04x:%04x\n", ch, heavy_script[ch], flurry_script[ch],
 					rd16(program, COMBO_TABLES + 4u * (unsigned)ch + 2), rd16(program, COMBO_TABLES + 4u * (unsigned)ch));
 	}
-	plus_levels_reset();
-	if (r->levels && !r->boss_rush) plus_levels_install(m, program, rom);   /* (the boss rush is the stages' last scenes only) */
+	if (r->random & RND_ANY) plus_random_install(program, rom, r);
 	m92_set_program(m, program);
 	if (r->moves) m92_set_program_extra(m, program + ((uint32_t)PLUS_ART_SEG << 4));   /* (the new scripts: see plus_art.h) */
 }
@@ -631,7 +752,6 @@ static void pop(M92 *m, int s, uint32_t obj, int p, bool left, int vz, int vx, b
 void plus_frame(M92 *m, const PlusRules *r)
 {
 	if (!r->on) return;
-	if (r->levels && game_running(m)) plus_levels_frame(m);
 	if (r->boss_rush && game_running(m) && !memcmp(&m->ram[0x0a], "TSRAET", 6)) {
 		/* the map before a stage ("STARTE"): the scene to come is the stage's last */
 		static const uint8_t last_of[15] = { 1, 1, 3, 3, 6, 6, 6, 8, 8, 11, 11, 11, 14, 14, 14 };

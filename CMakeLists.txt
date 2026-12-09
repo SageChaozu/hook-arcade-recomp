@@ -100,7 +100,7 @@ add_executable(hook WIN32
 	ports/sdl2/game.c
 	ports/sdl2/plus.c
 	ports/sdl2/plus_art.c
-	ports/sdl2/plus_levels.c
+	ports/sdl2/plus_random.c
 	ports/sdl2/colors.c
 	ports/sdl2/demo.c
 	ports/sdl2/theme.c
@@ -213,5 +213,5 @@ target_link_libraries(hook_net PUBLIC hook_runtime)
 if(WIN32)
 	target_link_libraries(hook_net PUBLIC ws2_32 iphlpapi)
 endif()
-add_executable(net_test tests/net_test.c ports/sdl2/plus.c ports/sdl2/plus_art.c ports/sdl2/plus_levels.c ports/sdl2/game.c)
+add_executable(net_test tests/net_test.c ports/sdl2/plus.c ports/sdl2/plus_art.c ports/sdl2/plus_random.c ports/sdl2/game.c)
 target_link_libraries(net_test PRIVATE hook_net hook_program hook_runtime)

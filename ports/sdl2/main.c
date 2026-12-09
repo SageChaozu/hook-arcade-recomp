@@ -12,6 +12,7 @@
 #include "app.h"
 #include "colors.h"
 #include "game.h"
+#include "plus_random.h"
 #include "ui.h"
 #include "theme.h"
 #include "art.h"
@@ -219,7 +220,28 @@ void app_game_frame(App *a)
 		game_training_apply(a->m, &t);
 	}
 	m92_run_frame(a->m);
-	if (!a->m->no_draw) colors_frame(a);   /* (the players' own colours: on the finished picture only) */
+	if (!a->m->no_draw) {
+		colors_frame(a);                            /* (the players' own colours: on the finished picture only) */
+		plus_random_picture(a->m, &a->sess.plus);   /* (and the randomizer's scenery colours) */
+	}
+	/* tests (HOOK_DEBUG_SCENES): say when a scene begins */
+	static int dbg_scenes = -1, scene_was = -1;
+	if (dbg_scenes < 0) dbg_scenes = SDL_getenv("HOOK_DEBUG_SCENES") != NULL;
+	if (dbg_scenes && game_running(a->m) && !memcmp(&a->m->ram[0x0a], "TSEG", 4) && a->m->ram[0x2e] != scene_was) {
+		scene_was = a->m->ram[0x2e];
+		printf("debug scene %d at game frame %llu\n", scene_was, (unsigned long long)a->m->frame_number);
+		fflush(stdout);
+	}
+	if (dbg_scenes && game_running(a->m) && a->m->frame_number % 6000 == 0) {
+		/* (and every 6000 frames, who is about: what a stuck run waits on) */
+		GameActor act[64];
+		const int n = game_actors(a->m, act, 64);
+		const uint8_t *ram = a->m->ram;
+		printf("debug at %llu scene %d scroll %d hold %d:", (unsigned long long)a->m->frame_number, ram[0x2e], ram[0x64] | (ram[0x65] << 8), ram[0xa8] | (ram[0xa9] << 8));
+		for (int i = 0; i < n; i++) printf(" [%s p%d t%d %d,%d,%d hp%d]", act[i].state, act[i].player, act[i].type, act[i].x, act[i].y, act[i].z, act[i].health);
+		printf("\n");
+		fflush(stdout);
+	}
 	/* scripted runs (HOOK_DEBUG_KEYS): say who is in play each time that changes */
 	static int dbg = -1, was = -1;
 	if (dbg < 0) dbg = SDL_getenv("HOOK_DEBUG_KEYS") != NULL;
@@ -729,13 +751,23 @@ void app_start_local(App *a)
 	hiscore_init(a);   /* the tables of these rules */
 	app_reset(a);
 	a->mode = MODE_GAME;
-	app_message(a, a->sess.training ? "TRAINING   5: COIN   1: START   ESC: MENU" : "5: COIN   1: START   ESC: MENU");
+	if (a->sess.plus.on && (a->sess.plus.random & RND_ANY)) {
+		char seed[10];
+		plus_seed_text(plus_seed(&a->sess.plus), seed);
+		app_message(a, "%sSEED %s   5: COIN   1: START   ESC: MENU", a->sess.training ? "TRAINING   " : "", seed);
+	}
+	else app_message(a, a->sess.training ? "TRAINING   5: COIN   1: START   ESC: MENU" : "5: COIN   1: START   ESC: MENU");
 }
 
 void app_start_session(App *a, bool plus, bool training)
 {
 	a->sess.plus = a->cfg.plus;
 	a->sess.plus.on = plus ? 1 : 0;
+	if (plus) {
+		/* a new adventure: its seed kept in the settings, to be seen and played again */
+		plus_begin_game(&a->sess.plus);
+		memcpy(a->cfg.plus.seed, a->sess.plus.seed, sizeof(a->cfg.plus.seed));
+	}
 	a->sess.training = training;
 	app_start_local(a);
 }
@@ -1451,13 +1483,18 @@ int main(int argc, char **argv)
 			if (sscanf(argv[++i], "%x=%x@%d", &ad, &v, &fr) >= 2) { pokes[npokes].addr = ad; pokes[npokes].val = (uint8_t)v; pokes[npokes].frame = fr; npokes++; }
 		}
 		else if (!strcmp(argv[i], "--plus") && i + 1 < argc) {
-			/* the Plus rules for a headless run: "turbo,health,damage,haste,power,moves,team,rush,levels" (numbers) */
+			/* the Plus rules for a headless run: "turbo,health,damage,haste,power,moves,team,rush,random[,seed]" (numbers; the
+			 * randomizer's bits as plus.h has them, its seed as the menus show it) */
 			int v[9] = { 0 };
-			sscanf(argv[++i], "%d,%d,%d,%d,%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8]);
+			char seed_text[16] = "";
+			sscanf(argv[++i], "%d,%d,%d,%d,%d,%d,%d,%d,%d,%15s", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8], seed_text);
 			PlusRules *r = &a->sess.plus;
 			memset(r, 0, sizeof(*r));
 			r->on = 1; r->turbo = (uint8_t)v[0]; r->enemy_health = (uint8_t)v[1]; r->enemy_damage = (uint8_t)v[2]; r->enemy_haste = (uint8_t)v[3];
-			r->player_power = (uint8_t)v[4]; r->moves = (uint8_t)v[5]; r->team = (uint8_t)v[6]; r->boss_rush = (uint8_t)v[7]; r->levels = (uint8_t)v[8];
+			r->player_power = (uint8_t)v[4]; r->moves = (uint8_t)v[5]; r->team = (uint8_t)v[6]; r->boss_rush = (uint8_t)v[7]; r->random = (uint8_t)(v[8] & ~RND_NEW_SEED);
+			uint64_t seed = 0;
+			if (seed_text[0] && !plus_seed_parse(seed_text, &seed)) { fprintf(stderr, "not a seed: %s\n", seed_text); return 1; }
+			plus_set_seed(r, seed);
 			plus_clamp(r);
 		}
 		else if (!strcmp(argv[i], "--train")) { a->sess.training = true; a->cfg.train_health = a->cfg.train_lives = a->cfg.train_time = 1; }

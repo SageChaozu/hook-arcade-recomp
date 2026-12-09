@@ -72,8 +72,8 @@ static inline uint32_t rom_far(const M92 *m, uint32_t a) { return ((uint32_t)rom
 static const uint16_t routines[][2] = {
 	{ 0x8fe2, 0x9098 },   /* the actors' script player */
 	{ 0xc5ac, 0xc66c },   /* what follows is a new attack (plus_art.c) */
-	{ 0xb7ab, 0xb86b },   /* a scene's stop: nothing on getting there (plus_levels.c) */
-	{ 0xb7ac, 0xb86c },   /* and: go on when everyone who must be beaten is (plus_levels.c) */
+	{ 0xb7ab, 0xb86b },   /* a scene's stop: nothing on getting there */
+	{ 0xb7ac, 0xb86c },   /* and: go on when everyone who must be beaten is */
 	{ 0xc7b8, 0xc878 },   /* what a player's heavy strike is begun with (plus.c) */
 	{ 0xd886, 0xd946 },   /* the two calls a thrown enemy's script begins with (plus.c) */
 	{ 0xd81b, 0xd8db },   /* (this one differs inside by a far call, so matched by its scripts' calls instead) */

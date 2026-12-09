@@ -183,7 +183,7 @@ static void draw_layer_row(M92 *m, int layer, int y, int front)
 				uint8_t pen = src[flipx ? 7 - x : x];
 				if (!((tmask >> pen) & 1)) {
 					int o = sx + k - M92_VIS_X0;
-					dst[o] = (uint16_t)(color + pen);
+					dst[o] = (uint16_t)((color + pen) | ((unsigned)(layer + 1) << 13));   /* (which playfield: see m92.h) */
 					pri[o] |= pri_value;
 				}
 			}

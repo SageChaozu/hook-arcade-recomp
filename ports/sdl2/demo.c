@@ -290,6 +290,14 @@ void demo_frame(App *a, int frame)
 					if (breaking > 0) { breaking--; if (breaking % 12 < 2) p[0] |= 0x80; }
 				}
 			}
+			/* held fast (a pirate's grab): struggle, as a player would, left and right with Attack */
+			{
+				static int hx, hy, held_for, struggle;
+				if (me && me->x == hx && me->y == hy) held_for++; else held_for = 0;
+				if (me) { hx = me->x; hy = me->y; }
+				if (held_for > 90 || step_frame % 1200 == 0) { struggle = 120; held_for = 0; }   /* (and now and then: a grab moves them) */
+				if (struggle > 0) { struggle--; p[0] = (uint8_t)(((struggle / 3) & 1 ? 0x01 : 0x02) | (struggle % 4 < 2 ? 0x80 : 0)); }
+			}
 			next = step_frame >= atoi(s->text);
 		} else if (!strcmp(s->op, "home")) {
 			/* back to the middle of the screen (what follows is better seen there) */

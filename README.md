@@ -339,8 +339,31 @@ host's apply to everyone.
 | **Enemy Haste** | Normal, Quick, Relentless | Quick |
 | **Player Power** | 75%, 100%, 125%, 150% | 100% |
 | **New Moves** | On / Off (the move set below) | On |
-| **New and Updated Levels** | On / Off: stage 1 twice as long, and stages 2 to 5 about half as long again, with new fights | On |
 | **Stages** | The game's own, or **Boss Rush** (each stage's boss scene only) | The game's own |
+| **Randomizer...** | Opens the randomizer's page (below) | Off |
+
+#### The randomizer
+
+The randomizer mixes up the adventure while keeping the stages as they were
+made: where enemies come from, when and how many stay the game's own. Turn on
+any of these in **Plus Options → Randomizer**:
+
+| Option | What it does |
+|---|---|
+| **Mix Up the Enemies** | Each group of pirates is made of other kinds |
+| **Kinds in a Group** | How many different kinds make up one group: 1 to 3 at random, 1, up to 2 or up to 3 |
+| **Mix Up Boss Helpers** | The pirates who join a boss fight are other kinds |
+| **Mix Up Enemy Strength** | Each pirate is any of its kind's three strengths, not the one the game put there |
+| **Mix Up Pick-Ups** | The food and treasure lying about are other things |
+| **Scenery Colours** | Each scene gets its own weather or time of day: golden evening, sunset, dusk, moonlit night, overcast, morning haze, bright noon, stormy, autumn or a cool morning. Some scenes keep the game's own colours. Only the picture changes; the score panel keeps its colours |
+| **New Seed Each Game** | On: every game is a new adventure. Off: the seed below is kept |
+| **Seed** | Seven letters and digits, like `K7Q2-XM9`. The same seed always makes the same adventure |
+
+**Sharing an adventure.** A randomized game shows its seed as it starts, and in
+the pause menu. To play it again, or play a friend's, open **Seed**, press
+Enter and type it. Typing a seed turns **New Seed Each Game** off so it's kept.
+**Left/Right** on Seed picks a new one at random. Online, the host's seed is
+used by everyone, and replays play back with the seed they were played with.
 
 #### The new moves
 

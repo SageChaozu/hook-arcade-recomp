@@ -5,10 +5,11 @@
  * the same game frame for frame. Rewinding trims the recording to the frame
  * rewound to; loading a save state ends it.
  *
- * File (replays/hook_YYYYMMDD_HHMMSS.rep): "HOOKREP2", u32 frames, u16 dsw,
+ * File (replays/hook_YYYYMMDD_HHMMSS.rep): "HOOKREP3", u32 frames, u16 dsw,
  * u8 four_players, u8 has_hiscores, 240 bytes of tables, the 16 bytes of the
  * game's rules (PlusRules), u32 count, then count x { u32 frame, u16 p1_p2,
- * u16 coins, u16 p3_p4 }. ("HOOKREP1": the same without the rules: the arcade game.)
+ * u16 coins, u16 p3_p4 }. ("HOOKREP1": the same without the rules: the arcade game. "HOOKREP2": from before the
+ * randomizer, whose rules byte meant the longer levels, now gone.)
  * After that, if the players took colours of their own: "COLR", u32 count, count x { u32 frame, u8 seat,
  * u8 character, u8 on, 16 x u16 } (colors.c). An older file ends before it and plays in the game's colours.
  * Then "VERS" and the version's set name, 12 bytes ("hook", "hooku", "hookj"); a file without it is World's.
@@ -121,7 +122,7 @@ bool replay_save(App *a, char *name_out, size_t n)
 	if (!f) return false;
 	uint32_t frames = (uint32_t)a->m->frame_number;
 	uint32_t count = (uint32_t)nev;
-	fwrite("HOOKREP2", 1, 8, f);
+	fwrite("HOOKREP3", 1, 8, f);
 	fwrite(&frames, 4, 1, f);
 	fwrite(&rec_dsw, 2, 1, f);
 	fwrite(&rec_four, 1, 1, f);
@@ -190,11 +191,13 @@ bool replay_play(App *a, const char *name)
 	if (!f) return false;
 	char magic[8];
 	uint32_t frames = 0, count = 0;
-	bool ok = fread(magic, 1, 8, f) == 8 && (!memcmp(magic, "HOOKREP1", 8) || !memcmp(magic, "HOOKREP2", 8)) &&
+	bool ok = fread(magic, 1, 8, f) == 8 && (!memcmp(magic, "HOOKREP1", 8) || !memcmp(magic, "HOOKREP2", 8) || !memcmp(magic, "HOOKREP3", 8)) &&
 		fread(&frames, 4, 1, f) == 1 && fread(&rec_dsw, 2, 1, f) == 1 && fread(&rec_four, 1, 1, f) == 1 &&
 		fread(&rec_has_hi, 1, 1, f) == 1 && fread(rec_hi, 1, sizeof(rec_hi), f) == sizeof(rec_hi);
 	memset(&rec_plus, 0, sizeof(rec_plus));
-	if (ok && magic[7] == '2') ok = fread(&rec_plus, 1, sizeof(rec_plus), f) == sizeof(rec_plus);
+	if (ok && magic[7] >= '2') ok = fread(&rec_plus, 1, sizeof(rec_plus), f) == sizeof(rec_plus);
+	/* (in a HOOKREP2 those bytes were the longer levels, which are gone: such a game played back as it was is no more) */
+	if (ok && magic[7] == '2') { rec_plus.random = 0; memset(rec_plus.seed, 0, sizeof(rec_plus.seed)); }
 	ok = ok && fread(&count, 4, 1, f) == 1 && count < 10000000;
 	if (ok) {
 		if ((int)count > cap) { cap = (int)count; ev = (RepEvent *)realloc(ev, sizeof(RepEvent) * (size_t)cap); }

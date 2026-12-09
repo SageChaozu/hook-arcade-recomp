@@ -18,7 +18,7 @@
 #include <SDL_syswm.h>
 #endif
 
-enum { L_MAIN, L_SETTINGS, L_ONLINE, L_HOST, L_JOIN_CODE, L_JOIN, L_ENDED, L_NEED_ROM, L_PLAY, L_PLUS, L_TRAINING, L_SCORES, L_COLORS };
+enum { L_MAIN, L_SETTINGS, L_ONLINE, L_HOST, L_JOIN_CODE, L_JOIN, L_ENDED, L_NEED_ROM, L_PLAY, L_PLUS, L_TRAINING, L_SCORES, L_COLORS, L_RANDOM };
 /* the colour editor: the character, which of its sets, which of the sixteen colours, and whether a change to all
  * of them leaves the skin alone */
 static int ed_ch, ed_set, ed_pen = 1, ed_clothes = 1;
@@ -101,10 +101,24 @@ static int page_items(App *a, UiItem *it)
 		it[k++] = (UiItem){ "Plus Options", NULL, true };
 		it[k++] = (UiItem){ "Back", NULL, true };
 		break;
-	case L_PLUS:
+	case L_PLUS: {
+		static char v_random[48];
 		for (int o = 0; o < PLUS_OPTIONS; o++) it[k++] = (UiItem){ plus_option_name(o), plus_option_value(&a->cfg.plus, o), true };
+		plus_random_summary(&a->cfg.plus, v_random, sizeof(v_random));
+		it[k++] = (UiItem){ "Randomizer...", v_random, true };
 		it[k++] = (UiItem){ "Back", NULL, true };
 		break;
+	}
+	case L_RANDOM: {
+		static char v_seed[24];
+		for (int o = PLUS_RND_FIRST; o < PLUS_ALL_OPTIONS; o++) {
+			const char *v = plus_option_value(&a->cfg.plus, o);
+			if (o == PLUS_RND_SEED && editing && edit_target == 5) { snprintf(v_seed, sizeof(v_seed), "%s%s", edit_buf, (SDL_GetTicks() / 400) & 1 ? "_" : " "); v = v_seed; }
+			it[k++] = (UiItem){ plus_option_name(o), v, true };
+		}
+		it[k++] = (UiItem){ "Back", NULL, true };
+		break;
+	}
 	case L_TRAINING:
 		it[k++] = (UiItem){ "Rules", a->cfg.play_plus ? "Plus" : "Arcade", true };
 		it[k++] = (UiItem){ "Start Training", NULL, true };
@@ -248,6 +262,17 @@ static void finish_edit(App *a, bool accept)
 		while (n && clean[n - 1] == ' ') n--;
 		clean[n] = 0;
 		if (mine && n) { snprintf(mine->name, sizeof(mine->name), "%s", clean); colors_save(a); }
+	} else if (edit_target == 5) {
+		/* a seed: to play an adventure again (a friend's, or one of your own) */
+		uint64_t sd;
+		if (plus_seed_parse(edit_buf, &sd)) {
+			plus_set_seed(&a->cfg.plus, sd);
+			if (a->cfg.plus.random & RND_NEW_SEED) {
+				a->cfg.plus.random &= (uint8_t)~RND_NEW_SEED;   /* (or the next game would take another) */
+				flash("Seed kept: New Seed Each Game is now Off");
+			}
+			if (!(a->cfg.plus.random & RND_ANY)) a->cfg.plus.random |= RND_ENEMIES | RND_BOSS | RND_ITEMS | RND_COLORS;
+		} else if (edit_buf[0]) flash("A seed is seven letters and digits, like K7Q2-XM9");
 	} else if (edit_target == 2) {
 		if (edit_buf[0]) { if (np_add_friend_code(a->np, edit_buf)) flash("Sending to your friend: keep their join screen open"); else flash(a->np->status); }
 	} else {
@@ -266,6 +291,13 @@ static void host_game(App *a)
 	s.dsw = (uint16_t)a->cfg.dsw;
 	s.four_players = 0;
 	s.delay = (uint8_t)(a->cfg.net_delay ? a->cfg.net_delay : 2);
+	/* a new adventure for this game, if the rules ask for one: everyone is sent its seed with the rules */
+	{
+		PlusRules pr = a->cfg.plus;
+		pr.on = a->cfg.play_plus ? 1 : 0;
+		plus_begin_game(&pr);
+		memcpy(a->cfg.plus.seed, pr.seed, sizeof(pr.seed));
+	}
 	np_init(a->np, &a->np->game, a->roms.info.id, a->cfg.player_name);
 	np_set_rom_names(a->np, a->roms.info.title, a->roms.info.words);
 	a->np->auto_delay = a->cfg.net_delay == 0;
@@ -317,8 +349,22 @@ static void activate(App *a, int dir)
 		break;
 	case L_PLUS:
 		if (lsel < PLUS_OPTIONS) plus_option_step(&a->cfg.plus, lsel, dir);
+		else if (lsel == PLUS_OPTIONS) { if (!dir) { lpage = L_RANDOM; lsel = 0; } }
 		else if (!dir) { lpage = plus_from; lsel = 2; }
 		break;
+	case L_RANDOM: {
+		const int o = PLUS_RND_FIRST + lsel;
+		if (o == PLUS_RND_SEED && !dir) {
+			start_edit(5, "");
+		} else if (o < PLUS_ALL_OPTIONS) {
+			plus_option_step(&a->cfg.plus, o, dir);
+			if (o == PLUS_RND_SEED && (a->cfg.plus.random & RND_NEW_SEED)) {
+				a->cfg.plus.random &= (uint8_t)~RND_NEW_SEED;   /* (a seed chosen is a seed to keep) */
+				flash("New Seed Each Game is now Off: this seed is kept");
+			}
+		} else if (!dir) { lpage = L_PLUS; lsel = PLUS_OPTIONS; }
+		break;
+	}
 	case L_TRAINING:
 		switch (lsel) {
 		case 0: a->cfg.play_plus = !a->cfg.play_plus; break;
@@ -440,6 +486,7 @@ static void back(App *a)
 	case L_COLORS: colors_save(a); lpage = L_MAIN; lsel = 5; break;
 	case L_PLAY: lpage = L_MAIN; lsel = 0; break;
 	case L_PLUS: lpage = plus_from; lsel = 2; break;
+	case L_RANDOM: lpage = L_PLUS; lsel = PLUS_OPTIONS; break;
 	case L_TRAINING: lpage = L_MAIN; lsel = 2; break;
 	case L_SCORES: lpage = L_MAIN; lsel = 3; break;
 	case L_ONLINE: lpage = L_MAIN; lsel = 1; break;
@@ -480,7 +527,7 @@ bool launcher_event(App *a, const SDL_Event *e)
 	if (editing) {
 		if (e->type == SDL_TEXTINPUT) {
 			size_t l = strlen(edit_buf);
-			int max = edit_target == 0 ? 15 : edit_target == 3 ? 12 : edit_target == 4 ? 5 : 31;   /* names 15, a colour set's 12, a port 5, codes 31 */
+			int max = edit_target == 0 ? 15 : edit_target == 3 ? 12 : edit_target == 4 ? 5 : edit_target == 5 ? 8 : 31;   /* names 15, a colour set's 12, a port 5, a seed 8, codes 31 */
 			for (const char *p = e->text.text; *p && (int)l < max; p++) edit_buf[l++] = (char)toupper((unsigned char)*p);
 			edit_buf[l] = 0;
 			return true;
@@ -562,7 +609,7 @@ void launcher_update(App *a)
 		auto_browse_at = 0;
 		choose_rom_file(a);
 	}
-	if (lpage == L_HOST || lpage == L_JOIN || (lpage == L_PLUS && plus_from == L_HOST)) {
+	if (lpage == L_HOST || lpage == L_JOIN || ((lpage == L_PLUS || lpage == L_RANDOM) && plus_from == L_HOST)) {
 		if (n->host && n->phase == NP_HOST_LOBBY) {
 			/* the rules the joiners are shown, and will play by */
 			PlusRules pr = a->cfg.plus;
@@ -572,7 +619,14 @@ void launcher_update(App *a)
 		np_tick(n, 0);
 		if (n->phase == NP_PLAYING) {
 			a->mode = MODE_NETGAME;
-			app_message(a, "ONLINE: YOU ARE PLAYER %d   ESC: MENU", n->my_slot + 1);
+			PlusRules pr;
+			memcpy(&pr, n->set.plus, sizeof(pr));
+			if (pr.on && (pr.random & RND_ANY)) {
+				char seed[10];
+				plus_seed_text(plus_seed(&pr), seed);
+				app_message(a, "ONLINE: YOU ARE PLAYER %d   SEED %s   ESC: MENU", n->my_slot + 1, seed);
+			}
+			else app_message(a, "ONLINE: YOU ARE PLAYER %d   ESC: MENU", n->my_slot + 1);
 		} else if (n->phase == NP_ENDED) {
 			snprintf(ended_text, sizeof(ended_text), "%s", n->end_reason);
 			n->phase = NP_OFF;
@@ -809,11 +863,23 @@ static void draw_page(App *a, UiCanvas *c, double t)
 		ui_menu(c, UI_W / 2 - 320, 176, 640, 58, 6, it, count, lsel, t);
 		ui_band(c, 140, 770, UI_W - 280, 90, UI_RGBA(0, 0, 12, 150));
 		{
-			const char *h = lsel < PLUS_OPTIONS ? plus_option_help(lsel) : plus_from == L_HOST ? "Everyone in the game plays by these rules." : "Back.";
-			int w = ui_text_width(FONT_TEXT, 28, h);
-			ui_text(c, FONT_TEXT, 28, (UI_W - w) / 2, 800, h, UI_CREAM);
+			const char *h = lsel < PLUS_OPTIONS ? plus_option_help(lsel) : lsel == PLUS_OPTIONS ?
+				"Mix up the adventure: who comes, how tough they are, what lies about, the weather. A seed makes the same one again." :
+				plus_from == L_HOST ? "Everyone in the game plays by these rules." : "Back.";
+			ui_wrap(c, FONT_TEXT, 28, 170, 790, UI_W - 340, h, UI_CREAM);
 		}
 		prompts = P_SET;
+		break;
+	case L_RANDOM:
+		ui_page_title(c, "Randomizer", t);
+		ui_menu(c, UI_W / 2 - 380, 176, 760, 58, 6, it, count, lsel, t);
+		ui_band(c, 140, 770, UI_W - 280, 90, UI_RGBA(0, 0, 12, 150));
+		{
+			const char *h = lsel + PLUS_RND_FIRST < PLUS_ALL_OPTIONS ? plus_option_help(lsel + PLUS_RND_FIRST) :
+				plus_from == L_HOST ? "Everyone in the game plays this adventure." : "Back.";
+			ui_wrap(c, FONT_TEXT, 28, 170, 790, UI_W - 340, h, UI_CREAM);
+		}
+		prompts = editing && edit_target == 5 ? "A:Enter:Use|X:Ctrl+V:Paste|B:Esc:Cancel" : P_SET;
 		break;
 	case L_COLORS: {
 		ui_page_title(c, "Colors", t);

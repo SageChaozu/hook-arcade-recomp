@@ -22,11 +22,34 @@ typedef struct PlusRules {
 	uint8_t moves;          /* 1: the new moves and longer combos */
 	uint8_t team;           /* 1: team moves */
 	uint8_t boss_rush;      /* 1: the boss rush instead of the game's stages */
-	uint8_t levels;         /* 1: new and updated levels (longer scenes: see plus_levels.h) */
-	uint8_t reserved[6];
+	uint8_t random;         /* the randomizer: RND_* bits (none: off; see plus_random.h) */
+	uint8_t seed[5];        /* its seed, 35 bits, low byte first: the same seed makes the same adventure */
+	uint8_t reserved[1];
 } PlusRules;
 
-enum { PLUS_TURBO, PLUS_ENEMY_HEALTH, PLUS_ENEMY_DAMAGE, PLUS_ENEMY_HASTE, PLUS_PLAYER_POWER, PLUS_MOVES, PLUS_LEVELS, PLUS_BOSS_RUSH, PLUS_OPTIONS };   /* (the team move is switched off for now: its place in the rules is kept, at 0) */
+/* the randomizer's bits */
+#define RND_ENEMIES  0x01   /* who comes: the pirates' kinds mixed up */
+#define RND_BOSS     0x02   /* who comes with the bosses */
+#define RND_STRENGTH 0x04   /* how tough each is: any of its kind's three, not the one the game put there */
+#define RND_ITEMS    0x08   /* what lies about to be picked up */
+#define RND_COLORS   0x10   /* the scenery's colours: another time of day or weather */
+#define RND_TYPES    0x60   /* how many kinds in a group: (bits 5-6) 0 one to three at random, or 1, 2, 3 at most */
+#define RND_TYPES_SHIFT 5
+#define RND_NEW_SEED 0x80   /* a new seed for each game (for the menus: a game is always played with the seed it has) */
+#define RND_ANY (RND_ENEMIES | RND_BOSS | RND_STRENGTH | RND_ITEMS | RND_COLORS)
+
+/* the options, as the menus show them: the Plus page's, then the randomizer page's */
+enum { PLUS_TURBO, PLUS_ENEMY_HEALTH, PLUS_ENEMY_DAMAGE, PLUS_ENEMY_HASTE, PLUS_PLAYER_POWER, PLUS_MOVES, PLUS_BOSS_RUSH, PLUS_OPTIONS,
+	PLUS_RND_ENEMIES = PLUS_OPTIONS, PLUS_RND_TYPES, PLUS_RND_BOSS, PLUS_RND_STRENGTH, PLUS_RND_ITEMS, PLUS_RND_COLORS, PLUS_RND_NEW, PLUS_RND_SEED,
+	PLUS_ALL_OPTIONS };   /* (the team move is switched off for now: its place in the rules is kept, at 0) */
+#define PLUS_RND_FIRST PLUS_RND_ENEMIES
+
+uint64_t plus_seed(const PlusRules *r);
+void plus_set_seed(PlusRules *r, uint64_t seed);
+void plus_new_seed(PlusRules *r);                            /* a seed nobody chose */
+void plus_seed_text(uint64_t seed, char out[10]);            /* "K7Q2-XM9": what to tell a friend */
+bool plus_seed_parse(const char *text, uint64_t *seed);      /* the same back (any case; O for 0, I and L for 1; the dash optional) */
+void plus_begin_game(PlusRules *r);                          /* a game is starting with these rules: a new seed if they ask for one */
 
 void plus_defaults(PlusRules *r);
 void plus_clamp(PlusRules *r);                               /* whatever came from a file or the net, made valid */
@@ -35,6 +58,7 @@ const char *plus_option_value(const PlusRules *r, int option);
 const char *plus_option_help(int option);
 void plus_option_step(PlusRules *r, int option, int dir);    /* the next or the previous choice */
 void plus_summary(const PlusRules *r, char *out, size_t n);  /* "Turbo 2, enemy health 150%..." */
+void plus_random_summary(const PlusRules *r, char *out, size_t n);   /* "Off", or "On, seed K7Q2-XM9" */
 
 /* before a game: the board reads the program these rules make of `rom` (1 MB) */
 void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r);

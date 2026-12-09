@@ -589,7 +589,9 @@ int main(int argc, char **argv)
 		memset(&r, 0, sizeof(r));
 		r.on = 1;
 		r.moves = 1;
-		r.levels = 1;
+		/* and the randomizer, everything of it, with a seed of its own */
+		r.random = RND_ENEMIES | RND_BOSS | RND_STRENGTH | RND_ITEMS | RND_COLORS;
+		plus_set_seed(&r, 0x1234abcdu);
 		r.turbo = (uint8_t)plus_turbo;
 		memcpy(set.plus, &r, sizeof(r));
 	}

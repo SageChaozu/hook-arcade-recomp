@@ -427,6 +427,14 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 		}
 		*help = a->mode == MODE_NETGAME ? "The game keeps running for the others while this menu is open."
 			: "F5 save   F7 load   F6 slot   F3 reset   Tab fast   Backspace rewind   F11 fullscreen   F12 screenshot";
+		if (a->sess.plus.on && (a->sess.plus.random & RND_ANY)) {
+			/* the adventure's seed: to play it again, or give it to a friend */
+			static char h[200], seed[10];
+			plus_seed_text(plus_seed(&a->sess.plus), seed);
+			snprintf(h, sizeof(h), "Randomizer seed: %s   (Plus Options > Randomizer > Seed: to play this adventure again)    %s", seed,
+				a->mode == MODE_NETGAME ? "The game keeps running for the others." : "F5 save   F7 load   F3 reset");
+			*help = h;
+		}
 		break;
 	}
 	case PAGE_VIDEO:

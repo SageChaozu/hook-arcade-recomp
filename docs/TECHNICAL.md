@@ -73,18 +73,27 @@ The New Moves option in full:  Plus plays in the manner of Streets of Rage 2: At
 How the game's memory, scripts and tables were worked out is written at the
 top of `ports/sdl2/game.c` and `ports/sdl2/plus.c`.
 
-**How the longer levels are made.** Nothing of the program's code changes, and no art is in this repository. A
-scene's layout is data the game reads: who arrives at which scroll position, where the screen stops, how many
-enemies at a time, and the map itself, a row of columns of 4 x 4-tile blocks read through pointers the game keeps in
-its memory. Plus writes longer lists into free space of its private copy of the program and steers the map pointers
-before each frame (from the scroll position alone, so replays, loaded states and online rollback agree). The new
-stretch is put together at run time from your ROM's own tiles: columns as they are, mirrored, or in other colours (a
-palette swap into colour sets the scene leaves unused, made each frame from the scene's own so that they fade with
-it), plus one board lettered over existing plank tiles. It was made on the World set (`hook`) and installs identically on the US
-and Japanese ones (every stretch's map hash is checked first; with any other data the option does nothing). Checked by scripted runs only (a player that walks the stage and fights, `sweep` in the demo
-scripts): every stage plays through to its boss and on to the next, the tavern's wall breaks when it is hit, and two
-runs give identical memory. Recordings of those runs were made for looking over each stage by eye. A stretch is a multiple of 16 columns, the width of video memory: the game draws a few
-things (that wall as it breaks) straight into it at a fixed place.
+**How the randomizer works.** Nothing of the program's code changes. Who comes in a scene is data the game reads:
+a list of arrivals per scene (scroll position, side, depth, flags), each naming a 16-entry "who" table (one to four
+players by four ranks) whose entries are spawn records: a script to start and the bytes it is handed. Each script
+begins by setting the newcomer's kind (`FD 5A 00 kind`): 0-17 are the six pirate families (three strengths each),
+18-26 pirates with entrances of their own, 27-36 the bosses, 65 the things to pick up. Plus writes new who tables
+into free space of its private copy of the program and points arrivals at them: another family for each pirate
+coming the ordinary way (only records the game itself uses for a pirate walking in from the screen's edge are
+handed out), so a group's size, place and timing stay the game's. The choices come from the seed through a hash
+of (seed, what is being decided, scene, arrival), so turning one part off leaves the others as they were. Kinds are
+recognised by what the scripts say, not by address, so the same works on the World, US and Japanese sets, whose
+lists differ. The scenery colours are a grade (a 32K-entry colour table per scene, made from the seed) put on the
+finished picture after each frame: everything but playfield 0, the score panel (the renderer marks each pixel with
+its playfield in the top bits of `frame_index`). The seed travels in the rules (35 bits; `PlusRules.seed`), so
+replays and online games agree. Checked by scripted runs (`sweep` in the demo scripts plays the whole game): with
+several seeds on each set every stage plays through (`HOOK_DEBUG_SCENES=1` prints each scene as it begins, and
+who is about every 6000 frames; `HOOK_PLUS_DEBUG_SCENE=N` prints what the randomizer changed in scene N). What those
+runs taught, and the randomizer keeps to: only pirates who walk in from the screen's edge on the floor are changed
+(those dropped from a deck come by records made for it, and an ordinary pirate put there stands up on the deck for
+ever); the strongest of the sixth family is never handed out (he waits where he arrives for the screen to move, and
+off the screen that is a screen waiting on him); a thing to pick up is swapped only for another the same script
+brings (the script is how it comes: lying about, out of a crate, in someone's hands).
 
 ## The colour editor
 
@@ -188,8 +197,8 @@ text; the Japanese one is laid out anew) and, for Japan, the sound program; the 
   are at the same places in all three. Japan moves some of the routines the port names and its high score table
   (EA6B7 instead of EA6AD). `game.c` tells the layout from the program (`game_layout`) and translates World's
   routine offsets (`game_routine`): each Japanese one was found as the unique match of the 32 bytes that begin it in
-  World's, or of the calls Japan's own scripts make. Plus builds byte-for-byte the same moves and levels on all three
-  (`HOOK_PLUS_DEBUG`, `HOOK_LEVELS_DEBUG`).
+  World's, or of the calls Japan's own scripts make. Plus builds byte-for-byte the same moves on all three
+  (`HOOK_PLUS_DEBUG`).
 - **Title pictures.** The attract modes run on their own times. `art.c` keeps how much later each picture is: the
   US ones match World's exactly; the Japanese ones match but for Japan's own colours.
 - **Files.** Save states (`HOOKST02`) and replays (a `VERS` tag at the end) name their version, and are refused by
