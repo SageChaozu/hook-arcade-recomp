@@ -87,7 +87,7 @@ static const Choice lives_c[] = { {"1", 0x0000}, {"2", 0x0003}, {"3", 0x0002}, {
 static const Choice diff_c[] = { {"VERY EASY", 0x0000}, {"EASY", 0x0008}, {"NORMAL", 0x000c}, {"HARD", 0x0004} };
 static const Choice coin_c[] = { {"1 COIN 1 CREDIT", 0xf000}, {"2 COINS 1 CREDIT", 0xe000}, {"3 COINS 1 CREDIT", 0xd000},
 	{"1 COIN 2 CREDITS", 0x9000}, {"1 COIN 3 CREDITS", 0x8000}, {"FREE PLAY", 0x0000} };
-static const char *btn_label[BTN_COUNT] = { "UP", "DOWN", "LEFT", "RIGHT", "ATTACK", "JUMP", "START", "COIN", "SPECIAL" };
+static const char *btn_label[BTN_COUNT] = { "UP", "DOWN", "LEFT", "RIGHT", "ATTACK", "JUMP", "START", "COIN", "SPECIAL", "MENU" };
 
 static int choice_index(const Choice *c, int n, int mask, int dsw)
 {
@@ -478,7 +478,7 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 		static char t[32];
 		snprintf(t, sizeof(t), "Player %d Controls", bind_player + 1);
 		*title = t;
-		static const char *bl[BTN_COUNT] = { "Up", "Down", "Left", "Right", "Attack", "Jump", "Start", "Coin", "Special (Plus)" };
+		static const char *bl[BTN_COUNT] = { "Up", "Down", "Left", "Right", "Attack", "Jump", "Start", "Coin", "Special (Plus)", "Open the Menu" };
 		for (int b = 0; b < BTN_COUNT; b++) {
 			SDL_Scancode sc = s->keys[bind_player][b];
 			char pl[64];
@@ -488,8 +488,30 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 		}
 		ITEM("Defaults", NULL);
 		ITEM("Back", NULL);
-		*help = bind_button >= 0 ? "Press the new key or pad button. Esc or Guide: keep the old one." :
-			"Key | pad button.  Enter: change one (press a key or a pad button)  -  Left: clear the key  -  Right: clear the pad button. The left stick always moves.";
+		/* which pad is this player's, and what it holds now (to see which is which, and what a button is called) */
+		static char hb[200];
+		SDL_GameController *gc = a->pads[bind_player];
+		char held[96];
+		input_pad_label(input_pad_held(gc), held, sizeof(held));
+		if (gc) snprintf(hb, sizeof(hb), "Pad: %.30s  -  held now: %s.  Enter: change  -  Left: clear the key  -  Right: clear the pad button",
+			SDL_GameControllerName(gc) ? SDL_GameControllerName(gc) : "a pad", held[0] ? held : "nothing");
+		else snprintf(hb, sizeof(hb), "No pad for this player.  Enter: change  -  Left: clear the key  -  Right: clear the pad button");
+		/* the row chosen shares its key or a pad button with another: say so (a pad press meant to move on, taken
+		 * as the new button, is easily done) */
+		if (bind_button < 0 && sel < BTN_COUNT) {
+			for (int o = 0; o < BTN_COUNT; o++) {
+				if (o == sel) continue;
+				const uint32_t both = s->pad[bind_player][sel] & s->pad[bind_player][o];
+				const bool same_key = s->keys[bind_player][sel] && s->keys[bind_player][sel] == s->keys[bind_player][o];
+				if (!both && !same_key) continue;
+				char nm[64];
+				input_pad_label(both, nm, sizeof(nm));
+				snprintf(hb, sizeof(hb), "Note: %s is also %s. Enter: change it  -  Defaults: put back this player's controls",
+					both ? nm : SDL_GetScancodeName(s->keys[bind_player][sel]), bl[o]);
+				break;
+			}
+		}
+		*help = bind_button >= 0 ? "Press the new key or pad button. Esc or Guide: keep the old one." : hb;
 		break;
 	}
 	case PAGE_REPLAYS:

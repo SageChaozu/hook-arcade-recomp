@@ -31,9 +31,8 @@ CONTROLS            Player 1     Player 2     Player 3     Controller
   SETTINGS > CONTROLS: choose a player, then a button, and press the new key
   or controller button. Left clears the key, Right the controller button.
   Left/Right on a player swaps controllers between players.
-  Known issue (0.3.1): coins from a controller may not register; use the
-  keyboard's coin key (5) for now. Rebinding does not change the menus'
-  controls yet; both will be fixed in a later version.
+  "Open the Menu" can be bound to an extra key or button. The menus always use
+  the arrows/D-pad, Enter/A and Esc/B, so a binding can't lock you out.
   Special = Attack + Jump together (your Special Attack).
 
 HOTKEYS

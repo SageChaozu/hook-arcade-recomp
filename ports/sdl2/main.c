@@ -38,13 +38,71 @@ static unsigned long loop_count;   /* display frames since the start (debug hook
 
 /* HOOK_DEBUG_KEYS="frame:key,frame:key": press keys at those display frames
  * (with HOOK_DEBUG_SHOT, a way to look at the screens without a person) */
+/* "v1back", "v2a", "v1lefttrigger": held for 8 frames on virtual pad 1 or 2 (HOOK_DEBUG_VPADS=N attaches N),
+ * pads the game reads as real ones */
+static SDL_Joystick *vpad[4];
+static int vpad_release[4][32];
+static void debug_vpads(void)
+{
+	static int init;
+	if (!init) {
+		init = 1;
+		const char *e = SDL_getenv("HOOK_DEBUG_VPADS");
+		const int n = e ? atoi(e) : 0;
+		for (int i = 0; i < n && i < 4; i++) {
+			SDL_VirtualJoystickDesc d;
+			SDL_zero(d);
+			d.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
+			d.type = SDL_JOYSTICK_TYPE_GAMECONTROLLER;
+			d.naxes = SDL_CONTROLLER_AXIS_MAX;
+			d.nbuttons = SDL_CONTROLLER_BUTTON_MAX;
+			d.name = i ? "Virtual Pad 2" : "Virtual Pad 1";
+			const int idx = SDL_JoystickAttachVirtualEx(&d);
+			vpad[i] = idx >= 0 ? SDL_JoystickOpen(idx) : NULL;
+			printf("debug virtual pad %d: %s%c", i + 1, vpad[i] ? "attached" : SDL_GetError(), 10);
+		}
+	}
+	for (int i = 0; i < 4; i++)
+		for (int b = 0; b < 32; b++)
+			if (vpad[i] && vpad_release[i][b] && (unsigned long)vpad_release[i][b] == loop_count) {
+				if (b >= 24) SDL_JoystickSetVirtualAxis(vpad[i], b == 24 ? SDL_CONTROLLER_AXIS_TRIGGERLEFT : SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 0);
+				else SDL_JoystickSetVirtualButton(vpad[i], b, 0);
+				vpad_release[i][b] = 0;
+			}
+}
+
+static void debug_vpad_press(int pad, const char *name)
+{
+	if (pad < 0 || pad > 3 || !vpad[pad]) return;
+	char nm[32];
+	int hold = 8;   /* "v1back/2": held 2 frames */
+	snprintf(nm, sizeof(nm), "%s", name);
+	char *sl = strchr(nm, '/');
+	if (sl) { *sl = 0; hold = atoi(sl + 1) > 0 ? atoi(sl + 1) : 1; }
+	name = nm;
+	const SDL_GameControllerAxis x = SDL_GameControllerGetAxisFromString(name);
+	const SDL_GameControllerButton b = SDL_GameControllerGetButtonFromString(name);
+	int slot = -1;
+	if (x == SDL_CONTROLLER_AXIS_TRIGGERLEFT || x == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {
+		slot = x == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? 24 : 25;
+		SDL_JoystickSetVirtualAxis(vpad[pad], x, 32767);
+	} else if (b != SDL_CONTROLLER_BUTTON_INVALID) {
+		slot = b;
+		SDL_JoystickSetVirtualButton(vpad[pad], b, 1);
+	}
+	if (slot >= 0) vpad_release[pad][slot] = (int)loop_count + hold;
+	printf("debug virtual pad %d %s at frame %lu%s%c", pad + 1, name, loop_count, slot < 0 ? " (unknown)" : "", 10);
+	fflush(stdout);
+}
+
 static void debug_keys(void)
 {
 	static const char *spec;
 	static int init;
+	debug_vpads();
 	if (!init) {
 		/* a copy: on Windows SDL_getenv answers in one shared buffer */
-		static char copy[1024];
+		static char copy[4096];
 		const char *e = SDL_getenv("HOOK_DEBUG_KEYS");
 		init = 1;
 		if (e) { snprintf(copy, sizeof(copy), "%s", e); spec = copy; }
@@ -62,6 +120,11 @@ static void debug_keys(void)
 			name[n] = 0;
 			SDL_Event e;
 			memset(&e, 0, sizeof(e));
+			if (name[0] == 'v' && name[1] >= '1' && name[1] <= '4') {
+				debug_vpad_press(name[1] - '1', name + 2);
+				p = comma ? comma + 1 : NULL;
+				continue;
+			}
 			if (!strncmp(name, "pad", 3)) {
 				/* "pada", "paddpdown", "padstart": a game pad's button (SDL's names) */
 				e.type = SDL_CONTROLLERBUTTONDOWN;
@@ -449,6 +512,7 @@ static void handle_events(App *a)
 			continue;
 		if (a->mode == MODE_LAUNCHER && !a->menu_open && launcher_event(a, &e))
 			continue;
+		if (a->mode != MODE_LAUNCHER && !a->menu_open && input_menu_event(a, &e)) { menu_open(a); continue; }
 		if (e.type == SDL_KEYDOWN && !e.key.repeat) {
 			if (e.key.keysym.sym == SDLK_RETURN && (e.key.keysym.mod & KMOD_ALT)) {
 				a->cfg.fullscreen = !a->cfg.fullscreen;

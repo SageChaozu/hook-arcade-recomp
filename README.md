@@ -197,6 +197,12 @@ Everything can be rebound in **Settings → Controls**.
   `key | pad`. On that page **Left** clears the key, **Right** clears the
   controller button, and **Defaults** puts that player's controls back. The
   left stick always moves.
+  - **Open the Menu** can be bound to an extra key or controller button. `Esc`,
+    **Guide** and **Start + Back** always open the menu as well.
+  - The page shows that player's controller and the buttons held on it right
+    now, and warns when a key or button does two things.
+  - The menus themselves always use the arrows/D-pad, Enter/A and Esc/B, so a
+    bad binding can't lock you out of them.
 - **Special** is a shortcut for pressing Attack and Jump together, as in Streets
   of Rage 2. In the arcade game Attack + Jump is already the Special Attack.
 

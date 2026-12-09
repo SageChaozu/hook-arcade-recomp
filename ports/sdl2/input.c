@@ -121,11 +121,7 @@ static void read_player(App *a, int p, int held[BTN_COUNT])
 		held[BTN_DOWN] |= ly > dz;
 		held[BTN_LEFT] |= lx < -dz;
 		held[BTN_RIGHT] |= lx > dz;
-		uint32_t down = 0;
-		for (int i = 0; i < SDL_CONTROLLER_BUTTON_MAX && i < 24; i++)
-			if (SDL_GameControllerGetButton(gc, (SDL_GameControllerButton)i)) down |= 1u << i;
-		if (SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 16000) down |= PADB_LT;
-		if (SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 16000) down |= PADB_RT;
+		const uint32_t down = input_pad_held(gc);
 		for (int b = 0; b < BTN_COUNT; b++)
 			if (down & a->cfg.pad[p][b]) held[b] = 1;
 	}
@@ -137,6 +133,53 @@ static void read_player(App *a, int p, int held[BTN_COUNT])
 	 * know of it: not the board, not a replay, not the other side of a net game) */
 	if (held[BTN_SPECIAL] && a->sess.plus.on && a->sess.plus.moves) held[BTN_ATTACK] = held[BTN_JUMP] = 1;
 	held[BTN_SPECIAL] = 0;
+	held[BTN_MENU] = 0;   /* (not the game's: see input_menu_event) */
+	/* a coin or start lasts at least a few frames: the game misses one held for a single frame (a quick tap) */
+	static int coin_left[4], start_left[4];
+	if (held[BTN_COIN]) coin_left[p] = 3; else if (coin_left[p] > 0) { coin_left[p]--; held[BTN_COIN] = 1; }
+	if (held[BTN_START]) start_left[p] = 3; else if (start_left[p] > 0) { start_left[p]--; held[BTN_START] = 1; }
+}
+
+uint32_t input_pad_held(SDL_GameController *gc)
+{
+	uint32_t down = 0;
+	if (!gc) return 0;
+	for (int i = 0; i < SDL_CONTROLLER_BUTTON_MAX && i < 24; i++)
+		if (SDL_GameControllerGetButton(gc, (SDL_GameControllerButton)i)) down |= 1u << i;
+	if (SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 16000) down |= PADB_LT;
+	if (SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 16000) down |= PADB_RT;
+	return down;
+}
+
+/* A key or pad button bound to Menu (any player's key; a pad's own player's binding), pressed */
+bool input_menu_event(App *a, const SDL_Event *e)
+{
+	if (e->type == SDL_KEYDOWN && !e->key.repeat) {
+		for (int p = 0; p < 4; p++)
+			if (a->cfg.keys[p][BTN_MENU] && a->cfg.keys[p][BTN_MENU] == e->key.keysym.scancode) return true;
+		return false;
+	}
+	SDL_JoystickID id;
+	uint32_t bit;
+	static bool trigger_was[4][2];
+	if (e->type == SDL_CONTROLLERBUTTONDOWN && e->cbutton.button < 24) { id = e->cbutton.which; bit = 1u << e->cbutton.button; }
+	else if (e->type == SDL_CONTROLLERAXISMOTION && (e->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT || e->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT)) {
+		id = e->caxis.which;
+		bit = e->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? PADB_LT : PADB_RT;
+	} else return false;
+	for (int p = 0; p < 4; p++) {
+		if (!a->pads[p] || SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(a->pads[p])) != id) continue;
+		if (e->type == SDL_CONTROLLERAXISMOTION) {
+			/* (a trigger: once as it goes past half way) */
+			bool *was = &trigger_was[p][bit == PADB_RT];
+			const bool now = e->caxis.value > 20000;
+			const bool pressed = now && !*was;
+			*was = now;
+			return pressed && (a->cfg.pad[p][BTN_MENU] & bit);
+		}
+		return (a->cfg.pad[p][BTN_MENU] & bit) != 0;
+	}
+	return false;
 }
 
 /* On the game's select screen the choice of a character's colours comes between the controls and the game (see

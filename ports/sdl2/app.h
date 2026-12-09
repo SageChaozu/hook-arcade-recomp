@@ -18,7 +18,8 @@
 enum { MODE_LAUNCHER, MODE_GAME, MODE_NETGAME };
 
 /* logical buttons of one player */
-enum { BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN_ATTACK, BTN_JUMP, BTN_START, BTN_COIN, BTN_SPECIAL, BTN_COUNT };   /* (special: Plus games; it is attack and jump pressed together) */
+enum { BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN_ATTACK, BTN_JUMP, BTN_START, BTN_COIN, BTN_SPECIAL, BTN_MENU, BTN_COUNT };   /* (special: Plus games; it is attack and jump pressed together. menu: opens the
+                                                                 * menu, never given to the game; Esc, Guide and Start+Back always do too) */
 
 typedef struct Settings {
 	int scale;              /* window scale (1-6) */
@@ -113,6 +114,8 @@ void settings_save(const Settings *s, const char *path);
 #define PADB_LT (1u << 24)   /* (the triggers, in Settings.pad) */
 #define PADB_RT (1u << 25)
 void input_pad_defaults(uint32_t pad[BTN_COUNT]);
+uint32_t input_pad_held(SDL_GameController *gc);   /* the buttons held now, as Settings.pad bits */
+bool input_menu_event(App *a, const SDL_Event *e);   /* a key or pad button bound to Menu, pressed */
 void input_pad_label(uint32_t mask, char *out, size_t n);         /* "A/X", "RB", "LT" */
 void input_pad_to_ini(uint32_t mask, char *out, size_t n);        /* "a,x", "lefttrigger" */
 uint32_t input_pad_from_ini(const char *s);
