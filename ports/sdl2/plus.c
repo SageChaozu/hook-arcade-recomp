@@ -874,7 +874,8 @@ void plus_frame(M92 *m, const PlusRules *r)
 			if (ours && mine != NEWMOVE_S3 && m->mod[MOD_MINE + p] == when->to && !landed) late |= 1u << p;
 			if (landed && state >= 0xa0 && mine != NEWMOVE_ROLL && !m->mod[MOD_SUPER + p]) gaining |= 1u << p;
 			const bool both = a_held && j_held && (a_pressed || j_pressed);
-			if (both && (pad & 3)) {
+			/* (on the floor only: in the air attack and jump are the game's, the special just before landing) */
+			if (both && (pad & 3) && (int16_t)r16(m, obj + 0x2a) == floor) {
 				m->mod[MOD_BUF + p] = BUFFER_FRAMES;
 				m->mod[MOD_BUFMOVE + p] = pad & 1 ? 0x10 : 0;
 			} else if (a_pressed && !j_held) {
