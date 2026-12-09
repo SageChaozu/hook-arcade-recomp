@@ -12,7 +12,7 @@
 #include "plus.h"
 #include "game.h"
 
-#define HOOK_VERSION "0.3.1"   /* keep in step with project() in CMakeLists.txt */
+#define HOOK_VERSION "0.3.2"   /* keep in step with project() in CMakeLists.txt */
 
 /* what the window is showing */
 enum { MODE_LAUNCHER, MODE_GAME, MODE_NETGAME };
