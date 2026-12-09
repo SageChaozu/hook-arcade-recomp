@@ -376,10 +376,10 @@ void demo_frame(App *a, int frame)
 	{
 		/* players three and four, their starts and coins in their own bytes */
 		uint8_t b3 = (uint8_t)~p[2], b4 = (uint8_t)~p[3];
-		if (sys34 & 0x01) b3 &= (uint8_t)~0x20;   /* (start 0x20, coin 0x10) */
-		if (sys34 & 0x02) b3 &= (uint8_t)~0x10;
-		if (sys34 & 0x04) b4 &= (uint8_t)~0x20;
-		if (sys34 & 0x08) b4 &= (uint8_t)~0x10;
+		if (sys34 & 0x01) b3 &= (uint8_t)~0x10;   /* (start 0x10, coin 0x20 and into the common slots: see input_to_board) */
+		if (sys34 & 0x02) { b3 &= (uint8_t)~0x20; coins &= (uint16_t)~0x04; }
+		if (sys34 & 0x04) b4 &= (uint8_t)~0x10;
+		if (sys34 & 0x08) { b4 &= (uint8_t)~0x20; coins &= (uint16_t)~0x08; }
 		in->p3_p4 = four_players ? (uint16_t)(b3 | (b4 << 8)) : 0xffff;
 	}
 	in->coins = (uint16_t)(coins | third);
