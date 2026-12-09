@@ -30,7 +30,7 @@ CONTROLS            Player 1     Player 2     Player 3     Controller
   Player 4: Start 4, coin 8; use a controller or bind keys in SETTINGS > CONTROLS.
   SETTINGS > CONTROLS: choose a player, then a button, and press the new key
   or controller button. Left clears the key, Right the controller button.
-  Left/Right on a player swaps controllers between players.
+  Left/Right on a player picks which controller that player uses.
   "Open the Menu" can be bound to an extra key or button. The menus always use
   the arrows/D-pad, Enter/A and Esc/B, so a binding can't lock you out.
   Special = Attack + Jump together (your Special Attack).

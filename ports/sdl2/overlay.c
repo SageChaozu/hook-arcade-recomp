@@ -256,12 +256,27 @@ static void menu_act(App *a, int dir)
 		if (sel < 4) {
 			if (!dir) { page = PAGE_BIND; bind_player = sel; sel = 0; bind_button = -1; }
 			else {
-				/* Left/Right: this player's pad changes places with the next (or previous) player's */
-				const int o = (sel + (dir > 0 ? 1 : 3)) % 4;
-				SDL_GameController *t = a->pads[sel];
-				a->pads[sel] = a->pads[o];
-				a->pads[o] = t;
-				sel = o;
+				/* Left/Right: this player's controller goes to the next (or previous) of the connected pads, then
+				 * "keys only"; the player who had that pad gets this player's old one. The selection stays put. */
+				SDL_GameController *opt[5];
+				int n = 0, cur = 0;
+				bool none = false;
+				for (int p = 0; p < 4; p++) {
+					if (a->pads[p]) opt[n++] = a->pads[p];
+					else none = true;
+				}
+				if (none) opt[n++] = NULL;
+				for (int i = 0; i < n; i++)
+					if (opt[i] == a->pads[sel]) cur = i;
+				if (n > 1) {
+					SDL_GameController *want = opt[(cur + (dir > 0 ? 1 : n - 1)) % n];
+					for (int o = 0; o < 4; o++)
+						if (o != sel && a->pads[o] == want) {
+							a->pads[o] = a->pads[sel];
+							a->pads[sel] = want;
+							break;
+						}
+				}
 			}
 		}
 		else if (!dir) { go_main(a); }
@@ -472,7 +487,7 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 			ITEM(pl[p], a->pads[p] ? VAL("keys + %.22s", SDL_GameControllerName(a->pads[p]) ? SDL_GameControllerName(a->pads[p]) : "pad") : "keys");
 		}
 		ITEM("Back", NULL);
-		*help = "Enter: change a player's keys and pad buttons. Left/Right: swap pads between players. Start and Back together, or Guide, opens this menu.";
+		*help = "Enter: change a player's keys and pad buttons. Left/Right: which controller this player uses. Start and Back together, or Guide, opens this menu.";
 		break;
 	case PAGE_BIND: {
 		static char t[32];

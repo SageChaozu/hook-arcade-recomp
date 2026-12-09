@@ -189,8 +189,9 @@ Everything can be rebound in **Settings → Controls**.
   Use a controller, or bind the keys in Settings → Controls.
 - Up to four controllers are assigned in the order they're connected. To
   change which player a controller belongs to, select that player in
-  Settings → Controls and press **Left** or **Right** to swap pads with the
-  next player.
+  Settings → Controls and press **Left** or **Right** to step through the
+  connected controllers (and "keys" only). Whoever had that controller gets
+  this player's old one.
 - **Changing the controls:** in Settings → Controls, choose a player, then a
   button, and press the new key **or** controller button (triggers work too).
   Each button has one key and its own controller buttons, shown as
