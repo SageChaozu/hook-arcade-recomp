@@ -109,7 +109,9 @@ static void read_player(App *a, int p, int held[BTN_COUNT])
 {
 	const Uint8 *ks = SDL_GetKeyboardState(NULL);
 	memset(held, 0, sizeof(int) * BTN_COUNT);
-	if (!a->menu_open)
+	/* a player plays on the keys or on one controller, not both (the menus take the arrows, Enter and Esc and
+	 * every pad's D-pad and A/B whatever this says) */
+	if (!a->menu_open && !a->pads[p])
 		for (int b = 0; b < BTN_COUNT; b++)
 			if (a->cfg.keys[p][b] && ks[a->cfg.keys[p][b]]) held[b] = 1;
 	SDL_GameController *gc = a->pads[p];

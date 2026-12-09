@@ -187,11 +187,13 @@ Everything can be rebound in **Settings → Controls**.
 
 - **Player 4** has only Start (`4`) and Coin (`8`) on the keyboard by default.
   Use a controller, or bind the keys in Settings → Controls.
-- Up to four controllers are assigned in the order they're connected. To
-  change which player a controller belongs to, select that player in
+- Each player plays on **either** the keyboard **or** one controller, not
+  both. Controllers go to players 1-4 in the order they're connected; a player
+  with no controller uses the keyboard. To change it, select the player in
   Settings → Controls and press **Left** or **Right** to step through the
-  connected controllers (and "keys" only). Whoever had that controller gets
-  this player's old one.
+  connected controllers and Keyboard. Whoever had that controller gets this
+  player's old one. The menus always work from the keyboard and every
+  controller, whatever this is set to.
 - **Changing the controls:** in Settings → Controls, choose a player, then a
   button, and press the new key **or** controller button (triggers work too).
   Each button has one key and its own controller buttons, shown as
@@ -455,7 +457,7 @@ written beside the program. Please attach it to a bug report.
 Controllers that Windows sees as Xbox-style (XInput) work out of the box. Others
 may need Steam Input or a remapper such as DS4Windows. Connect controllers before
 starting a game. Settings → Controls shows each player's controller by name;
-there you can swap controllers between players and rebind any button by
+there you can pick the keyboard or a controller for each player and rebind any button by
 pressing it.
 </details>
 

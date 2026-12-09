@@ -257,7 +257,7 @@ static void menu_act(App *a, int dir)
 			if (!dir) { page = PAGE_BIND; bind_player = sel; sel = 0; bind_button = -1; }
 			else {
 				/* Left/Right: this player's controller goes to the next (or previous) of the connected pads, then
-				 * "keys only"; the player who had that pad gets this player's old one. The selection stays put. */
+				 * "Keyboard"; the player who had that pad gets this player's old one. The selection stays put. */
 				SDL_GameController *opt[5];
 				int n = 0, cur = 0;
 				bool none = false;
@@ -265,6 +265,14 @@ static void menu_act(App *a, int dir)
 					if (a->pads[p]) opt[n++] = a->pads[p];
 					else none = true;
 				}
+				/* in a fixed order (the order the pads were connected in), not the players' (which this changes) */
+				for (int i = 1; i < n; i++)
+					for (int j = i; j > 0 && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(opt[j - 1])) >
+					                             SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(opt[j])); j--) {
+						SDL_GameController *t = opt[j];
+						opt[j] = opt[j - 1];
+						opt[j - 1] = t;
+					}
 				if (none) opt[n++] = NULL;
 				for (int i = 0; i < n; i++)
 					if (opt[i] == a->pads[sel]) cur = i;
@@ -484,10 +492,10 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 		*title = "Controls";
 		for (int p = 0; p < 4; p++) {
 			static const char *pl[4] = { "Player 1", "Player 2", "Player 3", "Player 4" };
-			ITEM(pl[p], a->pads[p] ? VAL("keys + %.22s", SDL_GameControllerName(a->pads[p]) ? SDL_GameControllerName(a->pads[p]) : "pad") : "keys");
+			ITEM(pl[p], a->pads[p] ? VAL("%.26s", SDL_GameControllerName(a->pads[p]) ? SDL_GameControllerName(a->pads[p]) : "Controller") : "Keyboard");
 		}
 		ITEM("Back", NULL);
-		*help = "Enter: change a player's keys and pad buttons. Left/Right: which controller this player uses. Start and Back together, or Guide, opens this menu.";
+		*help = "Enter: change a player's keys and pad buttons. Left/Right: the keyboard or which controller this player uses. Start and Back together, or Guide, opens this menu.";
 		break;
 	case PAGE_BIND: {
 		static char t[32];
@@ -504,13 +512,13 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 		ITEM("Defaults", NULL);
 		ITEM("Back", NULL);
 		/* which pad is this player's, and what it holds now (to see which is which, and what a button is called) */
-		static char hb[200];
+		static char hb[320];
 		SDL_GameController *gc = a->pads[bind_player];
 		char held[96];
 		input_pad_label(input_pad_held(gc), held, sizeof(held));
-		if (gc) snprintf(hb, sizeof(hb), "Pad: %.30s  -  held now: %s.  Enter: change  -  Left: clear the key  -  Right: clear the pad button",
+		if (gc) snprintf(hb, sizeof(hb), "Plays on: %.30s (the pad buttons)  -  held now: %s.  Enter: change  -  Left: clear the key  -  Right: clear the pad button",
 			SDL_GameControllerName(gc) ? SDL_GameControllerName(gc) : "a pad", held[0] ? held : "nothing");
-		else snprintf(hb, sizeof(hb), "No pad for this player.  Enter: change  -  Left: clear the key  -  Right: clear the pad button");
+		else snprintf(hb, sizeof(hb), "Plays on: the keyboard (the keys; pick a controller on the Controls page).  Enter: change  -  Left: clear the key  -  Right: clear the pad button");
 		/* the row chosen shares its key or a pad button with another: say so (a pad press meant to move on, taken
 		 * as the new button, is easily done) */
 		if (bind_button < 0 && sel < BTN_COUNT) {
