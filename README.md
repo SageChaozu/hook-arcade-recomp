@@ -355,7 +355,6 @@ any of these in **Plus Options → Randomizer**:
 | **Mix Up Boss Helpers** | The pirates who join a boss fight are other kinds |
 | **Mix Up Enemy Strength** | Each pirate is any of its kind's three strengths, not the one the game put there |
 | **Mix Up Pick-Ups** | The food and treasure lying about are other things |
-| **Scenery Colours** | Each scene gets its own weather or time of day: golden evening, sunset, dusk, moonlit night, overcast, morning haze, bright noon, stormy, autumn or a cool morning. Some scenes keep the game's own colours. Only the picture changes; the score panel keeps its colours |
 | **New Seed Each Game** | On: every game is a new adventure. Off: the seed below is kept |
 | **Seed** | Seven letters and digits, like `K7Q2-XM9`. The same seed always makes the same adventure |
 

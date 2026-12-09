@@ -20,8 +20,7 @@ FIRST RUN
      ROM set (about half a minute, in the background).
   5. PLAY > ARCADE for the original game, PLAY > PLUS for the remix.
      Coin then Start (keys 5 then 1; pad Back then Start).
-     PLAY > PLUS OPTIONS > RANDOMIZER mixes up the enemies, the pick-ups and
-     the scenery's colours. A randomized game shows its seed (also in the
+     PLAY > PLUS OPTIONS > RANDOMIZER mixes up the enemies and the pick-ups. A randomized game shows its seed (also in the
      pause menu); type it under Seed there to play the same adventure again.
 
 CONTROLS            Player 1     Player 2     Player 3     Controller

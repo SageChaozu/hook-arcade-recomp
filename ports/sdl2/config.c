@@ -129,7 +129,7 @@ void settings_save(const Settings *s, const char *path)
 	{
 		char seed[10];
 		plus_seed_text(plus_seed(&s->plus), seed);
-		fprintf(f, "# Plus's randomizer: bits 1 enemies, 2 boss helpers, 4 strength, 8 pick-ups, 16 scenery colours, 32/64 kinds in a\n"
+		fprintf(f, "# Plus's randomizer: bits 1 enemies, 2 boss helpers, 4 strength, 8 pick-ups, 32/64 kinds in a\n"
 			"# group (0: 1 to 3 at random), 128 a new seed each game; and the seed (the last one played)\nrandomizer = %d\nseed = %s\n",
 			s->plus.random, seed);
 	}

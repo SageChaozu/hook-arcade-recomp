@@ -57,7 +57,7 @@
 static uint8_t program[0x100000];   /* the private copy */
 
 /* ---- the options --------------------------------------------------------------------------------- */
-static const int choices[PLUS_ALL_OPTIONS] = { 4, 4, 3, 3, 4, 2, 2, /* the randomizer's: */ 2, 4, 2, 2, 2, 2, 2, 1 };
+static const int choices[PLUS_ALL_OPTIONS] = { 4, 4, 3, 3, 4, 2, 2, /* the randomizer's: */ 2, 4, 2, 2, 2, 2, 1 };
 static const int health_pct[4] = { 100, 150, 200, 300 };
 static const int damage_pct[3] = { 100, 150, 200 };
 static const int power_pct[4] = { 100, 125, 150, 75 };
@@ -69,7 +69,6 @@ static int rnd_bit(int option)
 	case PLUS_RND_BOSS: return RND_BOSS;
 	case PLUS_RND_STRENGTH: return RND_STRENGTH;
 	case PLUS_RND_ITEMS: return RND_ITEMS;
-	case PLUS_RND_COLORS: return RND_COLORS;
 	case PLUS_RND_NEW: return RND_NEW_SEED;
 	default: return 0;
 	}
@@ -127,14 +126,15 @@ void plus_clamp(PlusRules *r)
 	for (int o = 0; o < PLUS_RND_FIRST; o++)
 		if (opt_get(r, o) >= choices[o]) opt_set(r, o, 0);
 	r->team = 0;   /* (the team move, the rally, is switched off for now: see plus_frame) */
-	memset(r->reserved, 0, sizeof(r->reserved));   /* (every bit of random means something) */
+	memset(r->reserved, 0, sizeof(r->reserved));
+	r->random &= (uint8_t)~RND_UNUSED;   /* (settings saved when the scenery colours were an option) */
 	r->seed[4] &= 7;
 }
 
 const char *plus_option_name(int option)
 {
 	static const char *names[PLUS_ALL_OPTIONS] = { "Game Speed", "Enemy Health", "Enemy Damage", "Enemy Haste", "Player Power", "New Moves", "Stages",
-		"Mix Up the Enemies", "Kinds in a Group", "Mix Up Boss Helpers", "Mix Up Enemy Strength", "Mix Up Pick-Ups", "Scenery Colours",
+		"Mix Up the Enemies", "Kinds in a Group", "Mix Up Boss Helpers", "Mix Up Enemy Strength", "Mix Up Pick-Ups",
 		"New Seed Each Game", "Seed" };
 	return names[option];
 }
@@ -156,7 +156,6 @@ const char *plus_option_value(const PlusRules *r, int option)
 	case PLUS_PLAYER_POWER: return power[v];
 	case PLUS_BOSS_RUSH: return v ? "Boss Rush" : "The Game's";
 	case PLUS_RND_TYPES: return kinds[v & 3];
-	case PLUS_RND_COLORS: return v ? "Weather and Time of Day" : "The Game's";
 	case PLUS_RND_SEED: plus_seed_text(plus_seed(r), seed); return seed;
 	default: return v ? "On" : "Off";
 	}
@@ -177,7 +176,6 @@ const char *plus_option_help(int option)
 		"The pirates who join in a boss fight are other kinds.",
 		"Each pirate is any of its kind's three strengths, not the one the game put there.",
 		"The food and the treasure lying about are other things.",
-		"Each scene has its own weather or time of day: a golden evening, an overcast morning, a moonlit night...",
 		"On: every game is a new adventure, with its seed shown as it starts. Off: the seed below is kept, to play an adventure again.",
 		"The same seed makes the same adventure. Enter: type a friend's seed. Left/Right: a new one.",
 	};

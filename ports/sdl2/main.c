@@ -220,10 +220,7 @@ void app_game_frame(App *a)
 		game_training_apply(a->m, &t);
 	}
 	m92_run_frame(a->m);
-	if (!a->m->no_draw) {
-		colors_frame(a);                            /* (the players' own colours: on the finished picture only) */
-		plus_random_picture(a->m, &a->sess.plus);   /* (and the randomizer's scenery colours) */
-	}
+	if (!a->m->no_draw) colors_frame(a);   /* (the players' own colours: on the finished picture only) */
 	/* tests (HOOK_DEBUG_SCENES): say when a scene begins */
 	static int dbg_scenes = -1, scene_was = -1;
 	if (dbg_scenes < 0) dbg_scenes = SDL_getenv("HOOK_DEBUG_SCENES") != NULL;

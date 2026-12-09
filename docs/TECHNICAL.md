@@ -83,9 +83,7 @@ coming the ordinary way (only records the game itself uses for a pirate walking 
 handed out), so a group's size, place and timing stay the game's. The choices come from the seed through a hash
 of (seed, what is being decided, scene, arrival), so turning one part off leaves the others as they were. Kinds are
 recognised by what the scripts say, not by address, so the same works on the World, US and Japanese sets, whose
-lists differ. The scenery colours are a grade (a 32K-entry colour table per scene, made from the seed) put on the
-finished picture after each frame: everything but playfield 0, the score panel (the renderer marks each pixel with
-its playfield in the top bits of `frame_index`). The seed travels in the rules (35 bits; `PlusRules.seed`), so
+lists differ. The seed travels in the rules (35 bits; `PlusRules.seed`), so
 replays and online games agree. Checked by scripted runs (`sweep` in the demo scripts plays the whole game): with
 several seeds on each set every stage plays through (`HOOK_DEBUG_SCENES=1` prints each scene as it begins, and
 who is about every 6000 frames; `HOOK_PLUS_DEBUG_SCENE=N` prints what the randomizer changed in scene N). What those

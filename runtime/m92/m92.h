@@ -109,7 +109,7 @@ typedef struct M92 {
 	struct M92Sound *snd;
 
 	/* the finished picture: 320 x 240 palette indexes into palette[] */
-	uint16_t frame_index[M92_SCREEN_W * M92_SCREEN_H];  /* the palette entry (bits 0-12); bits 13-14: the playfield + 1 (0: a sprite, or nothing) */
+	uint16_t frame_index[M92_SCREEN_W * M92_SCREEN_H];
 	uint32_t frame_rgb[M92_SCREEN_W * M92_SCREEN_H];   /* 0x00RRGGBB */
 	uint8_t pri_bitmap[M92_SCREEN_W * M92_SCREEN_H];
 	uint32_t pen_rgb[0x2000];

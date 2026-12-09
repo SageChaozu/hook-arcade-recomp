@@ -32,15 +32,15 @@ typedef struct PlusRules {
 #define RND_BOSS     0x02   /* who comes with the bosses */
 #define RND_STRENGTH 0x04   /* how tough each is: any of its kind's three, not the one the game put there */
 #define RND_ITEMS    0x08   /* what lies about to be picked up */
-#define RND_COLORS   0x10   /* the scenery's colours: another time of day or weather */
+#define RND_UNUSED   0x10   /* (was the scenery's colours, taken out: kept clear) */
 #define RND_TYPES    0x60   /* how many kinds in a group: (bits 5-6) 0 one to three at random, or 1, 2, 3 at most */
 #define RND_TYPES_SHIFT 5
 #define RND_NEW_SEED 0x80   /* a new seed for each game (for the menus: a game is always played with the seed it has) */
-#define RND_ANY (RND_ENEMIES | RND_BOSS | RND_STRENGTH | RND_ITEMS | RND_COLORS)
+#define RND_ANY (RND_ENEMIES | RND_BOSS | RND_STRENGTH | RND_ITEMS)
 
 /* the options, as the menus show them: the Plus page's, then the randomizer page's */
 enum { PLUS_TURBO, PLUS_ENEMY_HEALTH, PLUS_ENEMY_DAMAGE, PLUS_ENEMY_HASTE, PLUS_PLAYER_POWER, PLUS_MOVES, PLUS_BOSS_RUSH, PLUS_OPTIONS,
-	PLUS_RND_ENEMIES = PLUS_OPTIONS, PLUS_RND_TYPES, PLUS_RND_BOSS, PLUS_RND_STRENGTH, PLUS_RND_ITEMS, PLUS_RND_COLORS, PLUS_RND_NEW, PLUS_RND_SEED,
+	PLUS_RND_ENEMIES = PLUS_OPTIONS, PLUS_RND_TYPES, PLUS_RND_BOSS, PLUS_RND_STRENGTH, PLUS_RND_ITEMS, PLUS_RND_NEW, PLUS_RND_SEED,
 	PLUS_ALL_OPTIONS };   /* (the team move is switched off for now: its place in the rules is kept, at 0) */
 #define PLUS_RND_FIRST PLUS_RND_ENEMIES
 

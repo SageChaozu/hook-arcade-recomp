@@ -24,9 +24,7 @@
  * handed says how they come, and those are the ones that suit any place.
  * A group is the arrivals at one stop of the screen, or those walking in close
  * together; the arrivals of a boss scene from the boss's place on are the
- * boss's company. The colours are a grade put on the finished picture, as the
- * light of another time of day or weather would fall on it: everything but the
- * score panel (playfield 0).
+ * boss's company.
  */
 #include "plus_random.h"
 #include "game.h"
@@ -346,80 +344,5 @@ void plus_random_install(uint8_t *program, const uint8_t *rom, const PlusRules *
 		fprintf(stderr, "plus: randomizer: %d groups' enemies, %d boss helpers, %d things to pick up; tables to %05x\n",
 			changed_enemies, changed_helpers, changed_items, table_at);
 		for (int f = 0; f < FAMILIES; f++) fprintf(stderr, "plus:   family %d: %d %d %d records\n", f, npool[f][0], npool[f][1], npool[f][2]);
-	}
-}
-
-/* ---- the scenery's colours ------------------------------------------------------------------------- */
-/* A look: a time of day or a weather, as a grade on the colours (brightness, saturation, the colour of the light,
- * the shadows' tint and a turn of hue small enough that wood stays wood and the sea stays the sea). */
-typedef struct { const char *name; float bright, sat, r, g, b, lift_r, lift_g, lift_b, hue; } Look;
-static const Look looks[] = {
-	{ "the game's own",  1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 0, 0, 0, 0 },
-	{ "golden evening",  0.98f, 1.05f, 1.07f, 1.00f, 0.87f, 0.010f, 0.000f, 0.000f, -2 },
-	{ "sunset",          0.90f, 1.04f, 1.09f, 0.95f, 0.85f, 0.012f, 0.000f, 0.010f, -2 },
-	{ "dusk",            0.80f, 0.86f, 0.94f, 0.95f, 1.03f, 0.000f, 0.004f, 0.025f, 0 },
-	{ "moonlit night",   0.66f, 0.66f, 0.85f, 0.93f, 1.10f, 0.000f, 0.008f, 0.035f, 0 },
-	{ "overcast",        0.93f, 0.74f, 0.98f, 1.00f, 1.03f, 0.020f, 0.020f, 0.025f, 0 },
-	{ "morning haze",    1.02f, 0.86f, 1.02f, 1.02f, 0.99f, 0.045f, 0.042f, 0.040f, 0 },
-	{ "bright noon",     1.04f, 1.10f, 1.00f, 1.00f, 0.98f, 0.000f, 0.000f, 0.000f, 0 },
-	{ "stormy",          0.80f, 0.76f, 0.95f, 0.99f, 1.04f, 0.000f, 0.006f, 0.020f, 0 },
-	{ "autumn",          0.98f, 1.02f, 1.05f, 0.99f, 0.90f, 0.008f, 0.004f, 0.000f, -7 },
-	{ "cool morning",    1.00f, 0.94f, 0.97f, 1.00f, 1.05f, 0.010f, 0.016f, 0.025f, 2 },
-};
-#define NLOOKS ((int)(sizeof(looks) / sizeof(looks[0])))
-
-static uint32_t lut[32768];
-static int lut_scene = -1;
-static uint32_t lut_seed;
-
-static float clampf(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
-
-static void make_lut(const Look *k, float jitter_hue, float jitter_sat)
-{
-	const float hue = (k->hue + jitter_hue) * 3.14159265f / 180, ch = cosf(hue), sh = sinf(hue), sat = k->sat * jitter_sat;
-	for (int v = 0; v < 32768; v++) {
-		float r = (float)(v & 31) / 31, g = (float)((v >> 5) & 31) / 31, b = (float)((v >> 10) & 31) / 31;
-		/* hue and saturation turned about the grey axis (YIQ), so the brightness of each colour is kept */
-		float y = 0.299f * r + 0.587f * g + 0.114f * b, i = 0.596f * r - 0.274f * g - 0.322f * b, q = 0.211f * r - 0.523f * g + 0.312f * b;
-		const float i2 = (i * ch - q * sh) * sat, q2 = (i * sh + q * ch) * sat;
-		r = y + 0.956f * i2 + 0.621f * q2;
-		g = y - 0.272f * i2 - 0.647f * q2;
-		b = y - 1.106f * i2 + 1.703f * q2;
-		/* the light, its strength, and what fills the shadows */
-		r = clampf(r * k->r * k->bright + k->lift_r * (1 - r));
-		g = clampf(g * k->g * k->bright + k->lift_g * (1 - g));
-		b = clampf(b * k->b * k->bright + k->lift_b * (1 - b));
-		lut[v] = ((uint32_t)(r * 255 + 0.5f) << 16) | ((uint32_t)(g * 255 + 0.5f) << 8) | (uint32_t)(b * 255 + 0.5f);
-	}
-}
-
-void plus_random_picture(M92 *m, const PlusRules *r)
-{
-	if (!r->on || !(r->random & RND_COLORS) || !game_running(m)) return;
-	/* a scene being played: its root task is one of the "STGE.." (stored with its letters swapped in pairs) */
-	if (memcmp(&m->ram[0x0a], "TSEG", 4)) return;
-	const int scene = m->ram[0x2e];
-	const uint64_t s35 = plus_seed(r);
-	const uint32_t seed = (uint32_t)s35 ^ (uint32_t)(s35 >> 32) * 0x9e3779b1u;
-	if (scene != lut_scene || seed != lut_seed) {
-		/* most scenes get another look; now and then one keeps the game's own */
-		const uint32_t d = dice(seed, Q_LOOK, (unsigned)scene, 0);
-		const int which = d % 8 == 0 ? 0 : 1 + (int)((d >> 3) % (unsigned)(NLOOKS - 1));
-		const float jh = (float)((int)(dice(seed, Q_LOOK, (unsigned)scene, 1) % 5) - 2);          /* +-2 degrees more */
-		const float js = 0.96f + (float)(dice(seed, Q_LOOK, (unsigned)scene, 2) % 9) / 100;    /* 0.96 to 1.04 */
-		make_lut(&looks[which], which ? jh : 0, which ? js : 1);
-		lut_scene = scene;
-		lut_seed = seed;
-		if (getenv("HOOK_PLUS_DEBUG")) fprintf(stderr, "plus: scene %d looks like %s\n", scene, looks[which].name);
-	}
-	for (int i = 0; i < M92_SCREEN_W * M92_SCREEN_H; i++) {
-		const unsigned layer = (m->frame_index[i] >> 13) & 3;
-		/* everything in the scene's light: the playfields 1 and 2 (the scene and its far view), the backdrop, and the
-		 * people and things in it (the sprites); not playfield 0, the score panel */
-		if (layer != 1) {
-			/* (from the picture as it is, so that the players' own colours, already put on, are kept) */
-			const uint32_t c = m->frame_rgb[i];
-			m->frame_rgb[i] = lut[((c >> 19) & 31) | (((c >> 11) & 31) << 5) | (((c >> 3) & 31) << 10)];
-		}
 	}
 }

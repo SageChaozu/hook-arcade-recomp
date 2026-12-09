@@ -271,7 +271,7 @@ static void finish_edit(App *a, bool accept)
 				a->cfg.plus.random &= (uint8_t)~RND_NEW_SEED;   /* (or the next game would take another) */
 				flash("Seed kept: New Seed Each Game is now Off");
 			}
-			if (!(a->cfg.plus.random & RND_ANY)) a->cfg.plus.random |= RND_ENEMIES | RND_BOSS | RND_ITEMS | RND_COLORS;
+			if (!(a->cfg.plus.random & RND_ANY)) a->cfg.plus.random |= RND_ENEMIES | RND_BOSS | RND_ITEMS;
 		} else if (edit_buf[0]) flash("A seed is seven letters and digits, like K7Q2-XM9");
 	} else if (edit_target == 2) {
 		if (edit_buf[0]) { if (np_add_friend_code(a->np, edit_buf)) flash("Sending to your friend: keep their join screen open"); else flash(a->np->status); }
@@ -864,7 +864,7 @@ static void draw_page(App *a, UiCanvas *c, double t)
 		ui_band(c, 140, 770, UI_W - 280, 90, UI_RGBA(0, 0, 12, 150));
 		{
 			const char *h = lsel < PLUS_OPTIONS ? plus_option_help(lsel) : lsel == PLUS_OPTIONS ?
-				"Mix up the adventure: who comes, how tough they are, what lies about, the weather. A seed makes the same one again." :
+				"Mix up the adventure: who comes, how tough they are, and what lies about. A seed makes the same one again." :
 				plus_from == L_HOST ? "Everyone in the game plays by these rules." : "Back.";
 			ui_wrap(c, FONT_TEXT, 28, 170, 790, UI_W - 340, h, UI_CREAM);
 		}
