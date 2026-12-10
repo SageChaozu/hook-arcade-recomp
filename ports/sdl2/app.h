@@ -13,7 +13,7 @@
 #include "game.h"
 #include "practice.h"
 
-#define HOOK_VERSION "0.4.0"   /* keep in step with project() in CMakeLists.txt */
+#define HOOK_VERSION "0.4.1"   /* keep in step with project() in CMakeLists.txt */
 
 /* what the window is showing */
 enum { MODE_LAUNCHER, MODE_GAME, MODE_NETGAME };
@@ -175,6 +175,21 @@ int replay_list(App *a, char names[][64], int max);
 bool replay_play(App *a, const char *name);
 const char *replay_play_error(void);  /* why the last replay_play failed */
 void replay_stop(App *a);
+typedef struct { uint32_t frame; uint16_t p1_p2, coins, p3_p4; } ReplayEvent;   /* the inputs from this frame on */
+typedef struct ReplayFile {
+	uint32_t frames;
+	uint16_t dsw;
+	uint8_t four, has_hi, hi[240];
+	PlusRules plus;
+	bool colors;            /* players took colours of their own */
+	char set[13];           /* "hook", "hooku", "hookj" */
+	int count;
+	ReplayEvent *ev;        /* (malloc'd: free it) */
+} ReplayFile;
+bool replay_read(const char *path, ReplayFile *r);
+/* mame_export.c: the arcade game's replays as MAME input recordings and Lua scripts, in replays/mame */
+int mame_export_all(App *a, int *left_out);
+bool mame_export(App *a, const char *name, char *why, size_t n);
 
 /* demo.c: the game played from a list of steps, for recordings */
 bool demo_load(const char *path);

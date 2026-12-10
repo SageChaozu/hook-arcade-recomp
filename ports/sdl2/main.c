@@ -995,6 +995,7 @@ static int video_follow;             /* --video-follow: the recording is a close
 #define FOLLOW_Y 46
 static const char *game_video;       /* --video FILE.mkv: the picture (and FILE.mkv.wav: the sound) of a headless run, or of a demo's recorded part */
 static const char *headless_play;    /* --play-replay NAME */
+static const char *export_mame;      /* --export-mame NAME (or all): the replay for MAME, in replays/mame */
 
 /* the menus' music: the remix of the stage 1 boss tune (theme.c makes it from
  * the ROM set the first time, a little each frame, then keeps it in
@@ -1290,6 +1291,14 @@ static int run_headless(App *a, int frames, const char *dump)
 		if (getenv("HOOK_PRACTICE_DEMO")) { practice_combo_select(a, atoi(getenv("HOOK_PRACTICE_DEMO"))); practice_demo_start(a); }
 	} else if (a->sess.plus.on || a->sess.training) { plus_install(a->m, a->roms.maincpu, &a->sess.plus); m92_reset(a->m); }
 	hiscore_init(a);
+	if (export_mame) {
+		char why[96];
+		int left = 0;
+		if (!strcmp(export_mame, "all")) { const int n = mame_export_all(a, &left); printf("exported %d replays to %sreplays/mame (%d left out)\n", n, a->base_dir, left); return 0; }
+		if (!mame_export(a, export_mame, why, sizeof(why))) { fprintf(stderr, "%s\n", why); return 1; }
+		printf("exported %s to %sreplays/mame\n", export_mame, a->base_dir);
+		return 0;
+	}
 	if (headless_play) {
 		if (!replay_play(a, headless_play)) { fprintf(stderr, "cannot play %s\n", headless_play); return 1; }
 	} else {
@@ -1529,6 +1538,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--log-sound")) m92_sound_log = log_sound;   /* each command to the sound board */
 		else if (!strcmp(argv[i], "--dsw") && i + 1 < argc) a->cfg.dsw = (int)strtol(argv[++i], NULL, 16) & 0xffff;   /* this run only */
 		else if (!strcmp(argv[i], "--play-replay") && i + 1 < argc) headless_play = argv[++i];
+		else if (!strcmp(argv[i], "--export-mame") && i + 1 < argc) export_mame = argv[++i];
 		else if (!strcmp(argv[i], "--music-wav") && i + 1 < argc) {
 			const char *out = argv[++i];
 			int secs = i + 1 < argc && argv[i + 1][0] != '-' ? atoi(argv[++i]) : 70;

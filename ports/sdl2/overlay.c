@@ -106,7 +106,7 @@ static int items_on_page(void)
 {
 	switch (page) {
 	case PAGE_MAIN: { int ids[16]; return main_items(menu_app, ids); }
-	case PAGE_REPLAYS: return 2 + rep_count;
+	case PAGE_REPLAYS: return 3 + rep_count;
 	case PAGE_VIDEO: return 7;
 	case PAGE_AUDIO: return 4;
 	case PAGE_GAME: return 9;
@@ -221,6 +221,13 @@ static void menu_act(App *a, int dir)
 				if (replay_play(a, rep_names[sel - 1])) { app_message(a, "PLAYING %s", rep_names[sel - 1]); menu_close(a); a->mode = MODE_GAME; }
 				else app_message(a, "%s", replay_play_error());
 			}
+		} else if (sel == rep_count + 1) {
+			if (dir) break;
+			int left = 0;
+			const int n = mame_export_all(a, &left);
+			if (!n && !left) app_message(a, "NO REPLAYS TO EXPORT: SAVE ONE FIRST");
+			else if (left) app_message(a, "EXPORTED %d TO REPLAYS/MAME (%d PLUS GAME%s LEFT OUT)", n, left, left == 1 ? "" : "S");
+			else app_message(a, "EXPORTED %d TO REPLAYS/MAME", n);
 		} else if (!dir) { go_main(a); }
 		break;
 	case PAGE_VIDEO:
@@ -614,8 +621,10 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 			else snprintf(rep_text[i], sizeof(rep_text[i]), "%.30s", n);
 			ITEM(rep_text[i], NULL);
 		}
+		ITEM("Export for MAME", NULL);
 		ITEM("Back", NULL);
-		*help = "Games are recorded from the start (not after a state is loaded). Choose one to watch it.";
+		*help = sel == rep_count + 1 ? "Arcade replays as MAME input recordings and Lua scripts, in the replays/mame folder (its README says how)."
+			: "Games are recorded from the start (not after a state is loaded). Choose one to watch it.";
 		break;
 	}
 #undef ITEM

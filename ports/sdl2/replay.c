@@ -177,6 +177,42 @@ int replay_list(App *a, char names[][64], int max)
 	return n;
 }
 
+/* a replay file read without playing it (mame_export.c): false if it cannot be read */
+bool replay_read(const char *path, ReplayFile *r)
+{
+	memset(r, 0, sizeof(*r));
+	snprintf(r->set, sizeof(r->set), "hook");
+	FILE *f = fopen(path, "rb");
+	if (!f) return false;
+	char magic[8];
+	uint32_t count = 0;
+	bool ok = fread(magic, 1, 8, f) == 8 && (!memcmp(magic, "HOOKREP1", 8) || !memcmp(magic, "HOOKREP2", 8) || !memcmp(magic, "HOOKREP3", 8)) &&
+		fread(&r->frames, 4, 1, f) == 1 && fread(&r->dsw, 2, 1, f) == 1 && fread(&r->four, 1, 1, f) == 1 &&
+		fread(&r->has_hi, 1, 1, f) == 1 && fread(r->hi, 1, sizeof(r->hi), f) == sizeof(r->hi);
+	if (ok && magic[7] >= '2') ok = fread(&r->plus, 1, sizeof(r->plus), f) == sizeof(r->plus);
+	ok = ok && fread(&count, 4, 1, f) == 1 && count < 10000000;
+	if (ok && count) {
+		r->ev = (ReplayEvent *)malloc(sizeof(ReplayEvent) * count);
+		ok = r->ev != NULL;
+		for (uint32_t i = 0; i < count && ok; i++)
+			ok = fread(&r->ev[i].frame, 4, 1, f) == 1 && fread(&r->ev[i].p1_p2, 2, 1, f) == 1 &&
+				fread(&r->ev[i].coins, 2, 1, f) == 1 && fread(&r->ev[i].p3_p4, 2, 1, f) == 1;
+		r->count = (int)count;
+	}
+	/* (players' own colours: the game's memory does not know them) */
+	char tag[4];
+	uint32_t ncol = 0;
+	if (ok && fread(tag, 1, 4, f) == 4 && !memcmp(tag, "COLR", 4) && fread(&ncol, 4, 1, f) == 1) r->colors = ncol > 0;
+	char tail[16];
+	if (ok && fseek(f, -16, SEEK_END) == 0 && fread(tail, 1, 16, f) == 16 && !memcmp(tail, "VERS", 4)) {
+		memcpy(r->set, tail + 4, 12);
+		r->set[12] = 0;
+	}
+	fclose(f);
+	if (!ok) { free(r->ev); r->ev = NULL; r->count = 0; }
+	return ok;
+}
+
 void hiscore_reset(App *a);
 
 static char play_error[64];
@@ -224,6 +260,7 @@ bool replay_play(App *a, const char *name)
 	/* the board as the game started: reset, its DIP switches and high scores */
 	a->cfg.dsw = rec_dsw;
 	a->cfg.four_players = rec_four;
+	a->m->in.dsw = (uint16_t)((rec_dsw & ~0x0200) | (rec_four ? 0 : 0x0200));   /* (playing back, the controls are not read, which would set it) */
 	hiscore_set_table(rec_has_hi ? rec_hi : NULL);
 	plus_clamp(&rec_plus);
 	a->sess.plus = rec_plus;

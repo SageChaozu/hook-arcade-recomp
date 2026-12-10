@@ -53,6 +53,11 @@ HOTKEYS
   9                 service coin
   (States, rewind, pause and fast forward are off in online games.)
 
+REPLAYS IN MAME
+  REPLAYS > EXPORT FOR MAME writes your arcade replays to replays\mame\ as
+  MAME input recordings (.inp, MAME 0.289's format) and Lua scripts (.lua,
+  any recent MAME). Its README.txt says how to play them. Not Plus games.
+
 PLAYING ONLINE (no server, no accounts)
   Host: PLAY ONLINE > HOST A GAME, send friends the GAME CODE (C copies it).
   Join: PLAY ONLINE > JOIN WITH A CODE, paste it (Ctrl+V).

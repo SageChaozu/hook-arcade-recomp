@@ -244,7 +244,7 @@ games.
 | **Training** | Practice with health, lives and timer held (see [Guide 4](#guide-4-training-and-the-on-screen-displays)) |
 | **Practice** | A training room: pick your fighter and the background, then work on combos against a training dummy (see [Guide 6](#guide-6-practice-a-training-room-for-combos)) |
 | **High Scores** | The top three of each character, kept separately for Arcade and Plus |
-| **Replays** | Watch saved replays. Every game is recorded; save one from the in-game menu |
+| **Replays** | Watch saved replays. Every game is recorded; save one from the in-game menu. **Export for MAME** turns your arcade replays into files MAME can play (see the FAQ) |
 | **Colors** | Make colour sets for each character (see [Guide 5](#guide-5-making-your-own-colours)) |
 | **Settings** | **Video** (window scale, fullscreen, integer scaling, smooth filter, scanlines), **Audio & Music**, **Arcade Switches** (lives, difficulty, coinage and free play, 2- or 4-player cabinet, autofire), **Controls**, **Change ROM Set** |
 
@@ -561,6 +561,25 @@ does.
 </details>
 
 <details>
+<summary><b>Can MAME play my replays?</b></summary>
+
+Arcade ones, yes. In **Replays**, choose **Export for MAME**. Every arcade replay is
+written to `replays\mame\` twice, with a `README.txt` that says how to use them:
+
+- `NAME.lua` plays the game's inputs into MAME from power-on, with the DIP switches
+  and high-score tables it started with, and pauses at the end. It works in any
+  recent MAME: `mame hook -autoboot_script "C:\path\to\NAME.lua"`.
+- `NAME.inp` is MAME's own input recording: copy it into MAME's `inp` folder and run
+  `mame hook -playback NAME.inp`. It's in the format of MAME 0.289, which a later
+  MAME could change, and it can't carry saved high scores.
+
+Use the ROM set the game was played on (`hook`, `hooku` or `hookj`). Both play the
+same game frame for frame, because the port runs the board exactly as MAME does.
+Plus games can't be exported (MAME runs the game as it was), and MAME shows the
+game's own colours instead of any you chose. MAME's replays don't play here.
+</details>
+
+<details>
 <summary><b>Is this the same as playing in MAME?</b></summary>
 
 The arcade mode is: the picture has been checked to be pixel-identical to MAME at
@@ -581,7 +600,7 @@ Everything is stored beside `hook.exe`, so the folder is portable.
 | `colors.cfg` | Your colour sets |
 | `practice.cfg` | Combos you recorded in Practice |
 | `states\` | Save states |
-| `replays\` | Saved replays |
+| `replays\` | Saved replays (`replays\mame\`: those exported for MAME) |
 | `screenshots\` | `F12` screenshots |
 | `art_cache.bin`, `title_music_cache.bin` | The title screen's pictures and music, built from your ROM set. Delete them to rebuild. **Don't share them**: they contain game data |
 | `hook_crash.txt` | Written only if the program crashes |

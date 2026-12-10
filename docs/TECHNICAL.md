@@ -213,6 +213,19 @@ text), `--log-sound`, `--sprites FRAME DIR`, `--layers MASK`, `--dsw HEX`.
   the DIP switches and high score tables it started with; rewinding trims the
   recording, loading a state ends it). REPLAYS in the menu saves the current
   game to `replays/` or plays one back, frame for frame.
+- **Replays for MAME** (`mame_export.c`, Replays > Export for MAME, or
+  `hook_console --export-mame NAME|all`): arcade replays only, to `replays/mame/`.
+  - `NAME.inp`: MAME's input recording, version 3.0. A 64-byte header, then
+    zlib: for each frame its start time (s32 seconds, s64 attoseconds; MAME
+    checks it, and frame k starts at k x 16663201666320000 as), a u32 speed,
+    and for each port in name order (COINS_DSW3, DSW, P1_P2, P3_P4) a u32
+    default (the DIP switches are in it) and u32 pressed bits.
+  - `NAME.lua`: an autoboot script that sets the DIP switches before the
+    first frame, puts back the high score tables when the game has installed
+    its own, and plays the inputs as `tools/mame/inputs.lua` does.
+  - The port's inputs for its frame k (0-based) are MAME's frame k + 1.
+    Checked in MAME 0.289: two-player and Japanese-set games, changed Lives
+    switch, saved high scores; both files give pictures identical to the port's.
 
 ## Online play: how it works
 
@@ -276,7 +289,8 @@ text; the Japanese one is laid out anew) and, for Japan, the sound program; the 
   (`tools/mame/inputs.lua`) and in the port, and compares the pictures
   (MAME numbers frames from 0: its frame N is the port's N+1).
 - `hook_console.exe --headless ... --record` saves the run as a replay;
-  `--play-replay NAME` plays one (both used to check replays are exact).
+  `--play-replay NAME` plays one (both used to check replays are exact);
+  `--export-mame NAME|all` writes them for MAME (`replays/mame/`).
 - `net_test hook.zip [players] [frames] [latency_ms] [loss_%]` plays an online
   game between complete boards in one process; `net_test hook.zip selftest N`
   checks that a board loading its own states matches one that never does;
