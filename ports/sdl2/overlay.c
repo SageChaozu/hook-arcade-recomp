@@ -56,12 +56,12 @@ void overlay_text(uint32_t *fb, int w, int h, int x, int y, const char *s, uint3
 }
 
 /* ---- the menu ---------------------------------------------------------------------- */
-enum { PAGE_MAIN, PAGE_VIDEO, PAGE_AUDIO, PAGE_GAME, PAGE_CONTROLS, PAGE_BIND, PAGE_REPLAYS, PAGE_TRAIN };
+enum { PAGE_MAIN, PAGE_VIDEO, PAGE_AUDIO, PAGE_GAME, PAGE_CONTROLS, PAGE_BIND, PAGE_REPLAYS, PAGE_TRAIN, PAGE_PRACTICE };
 static int page, sel, bind_player, bind_button;
 static bool from_launcher;   /* a settings page opened from the launcher: back closes the menu */
 
 enum { MI_RESUME, MI_SAVE, MI_LOAD, MI_SLOT, MI_REPLAYS, MI_VIDEO, MI_AUDIO, MI_GAME, MI_CONTROLS, MI_RESET,
-	MI_LAUNCHER, MI_LEAVE, MI_QUIT, MI_TRAIN };
+	MI_LAUNCHER, MI_LEAVE, MI_QUIT, MI_TRAIN, MI_PRESET, MI_PCOMBO, MI_PDEMO, MI_PRECORD, MI_PDELETE, MI_POPTS, MI_PSETUP };
 
 static int main_items(App *a, int *ids)
 {
@@ -70,6 +70,13 @@ static int main_items(App *a, int *ids)
 		/* online: the game keeps running behind the menu; no states, rewind or resets */
 		ids[n++] = MI_RESUME; ids[n++] = MI_TRAIN; ids[n++] = MI_VIDEO; ids[n++] = MI_AUDIO; ids[n++] = MI_CONTROLS;
 		ids[n++] = MI_LEAVE; ids[n++] = MI_QUIT;
+		return n;
+	}
+	if (practice_on()) {
+		/* Practice: its own; no save states or replays (Reset Training is its save state) */
+		ids[n++] = MI_RESUME; ids[n++] = MI_PRESET; ids[n++] = MI_PCOMBO; ids[n++] = MI_PDEMO; ids[n++] = MI_PRECORD;
+		if (practice_combo_is_mine()) ids[n++] = MI_PDELETE;
+		ids[n++] = MI_POPTS; ids[n++] = MI_VIDEO; ids[n++] = MI_AUDIO; ids[n++] = MI_CONTROLS; ids[n++] = MI_PSETUP; ids[n++] = MI_QUIT;
 		return n;
 	}
 	ids[n++] = MI_RESUME; ids[n++] = MI_TRAIN; ids[n++] = MI_SAVE; ids[n++] = MI_LOAD; ids[n++] = MI_SLOT; ids[n++] = MI_REPLAYS;
@@ -87,7 +94,7 @@ static const Choice lives_c[] = { {"1", 0x0000}, {"2", 0x0003}, {"3", 0x0002}, {
 static const Choice diff_c[] = { {"VERY EASY", 0x0000}, {"EASY", 0x0008}, {"NORMAL", 0x000c}, {"HARD", 0x0004} };
 static const Choice coin_c[] = { {"1 COIN 1 CREDIT", 0xf000}, {"2 COINS 1 CREDIT", 0xe000}, {"3 COINS 1 CREDIT", 0xd000},
 	{"1 COIN 2 CREDITS", 0x9000}, {"1 COIN 3 CREDITS", 0x8000}, {"FREE PLAY", 0x0000} };
-static const char *btn_label[BTN_COUNT] = { "UP", "DOWN", "LEFT", "RIGHT", "ATTACK", "JUMP", "START", "COIN", "SPECIAL", "MENU" };
+static const char *btn_label[BTN_COUNT] = { "UP", "DOWN", "LEFT", "RIGHT", "ATTACK", "JUMP", "START", "COIN", "SPECIAL", "MENU", "RESET", "SAVE", "LOAD" };
 
 static int choice_index(const Choice *c, int n, int mask, int dsw)
 {
@@ -106,6 +113,7 @@ static int items_on_page(void)
 	case PAGE_CONTROLS: return 5;
 	case PAGE_BIND: return BTN_COUNT + 2;
 	case PAGE_TRAIN: return 5 + (menu_app->sess.training && menu_app->mode == MODE_GAME ? 5 : 0);
+	case PAGE_PRACTICE: return 6;
 	}
 	return 1;
 }
@@ -180,6 +188,23 @@ static void menu_act(App *a, int dir)
 		case MI_LAUNCHER: if (!dir) { menu_close(a); app_to_launcher(a, NULL); } break;
 		case MI_LEAVE: if (!dir) { menu_close(a); app_leave_online(a); } break;
 		case MI_QUIT: if (!dir) a->running = false; break;
+		case MI_PRESET: if (!dir) { practice_reset(a); menu_close(a); } break;
+		case MI_PCOMBO: {
+			const int n2 = practice_combo_count(a), c = practice_current()->combo;
+			practice_combo_select(a, ((c + 1 + (dir ? dir : 1)) % (n2 + 1) + n2 + 1) % (n2 + 1) - 1);   /* (-1: none) */
+			break;
+		}
+		case MI_PDEMO:
+			if (!dir) {
+				if (practice_current()->combo < 0) { app_message(a, "CHOOSE A COMBO FIRST"); break; }
+				menu_close(a);
+				if (!practice_demo_start(a)) app_message(a, "THE DEMO GETS AS FAR AS STEP %d", practice_demo_found());
+			}
+			break;
+		case MI_PRECORD: if (!dir) { menu_close(a); practice_record_toggle(a); } break;
+		case MI_PDELETE: if (!dir && practice_combo_delete(a)) { app_message(a, "COMBO DELETED"); sel = 0; } break;
+		case MI_POPTS: if (!dir) { page = PAGE_PRACTICE; sel = 0; } break;
+		case MI_PSETUP: if (!dir) { menu_close(a); launcher_open_practice(a); } break;
 		}
 		break;
 	}
@@ -241,6 +266,17 @@ static void menu_act(App *a, int dir)
 		case 8: if (!dir) { go_main(a); } break;
 		}
 		break;
+	case PAGE_PRACTICE: {
+		PracticeSetup *p = practice_current();
+		switch (sel) {
+		case 0: p->inputs = !p->inputs; s->practice.inputs = p->inputs; break;
+		case 1: if (p->moves) { p->bar = !p->bar; s->practice.bar = p->bar; } break;
+		case 2: s->show ^= GSHOW_BOXES; break;
+		case 3: s->show ^= GSHOW_STATE; break;
+		default: if (!dir) go_main(a); break;
+		}
+		break;
+	}
 	case PAGE_TRAIN: {
 		const bool train = a->sess.training && a->mode == MODE_GAME;
 		if (sel < 4) s->show ^= 1 << sel;   /* GSHOW_BOXES, _HEALTH, _INPUTS, _STATE in this order */
@@ -397,7 +433,8 @@ bool menu_event(App *a, const SDL_Event *e)
 
 /* ---- drawing ---------------------------------------------------------------------------- */
 static const char *mi_text[] = { "Resume", "Save State", "Load State", "State Slot", "Replays", "Video",
-	"Audio & Music", "Arcade Switches", "Controls", "Reset the Game", "Main Menu", "Leave the Online Game", "Quit", "Training & Display" };
+	"Audio & Music", "Arcade Switches", "Controls", "Reset the Game", "Main Menu", "Leave the Online Game", "Quit", "Training & Display",
+	"Reset Training", "Combo", "Demo the Combo", "Record a Combo", "Delete This Combo", "Practice Options", "Back to Setup" };
 static char vals[UI_MAX_ITEMS][64];
 static char rep_text[12][40];
 
@@ -423,10 +460,16 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 		int n = main_items(a, ids);
 		for (int i = 0; i < n; i++) {
 			if (ids[i] == MI_SLOT) ITEM(mi_text[ids[i]], VAL("%d", a->state_slot));
+			else if (ids[i] == MI_PCOMBO) ITEM(mi_text[ids[i]], VAL("%s%s", practice_combo_name(a, practice_current()->combo), practice_combo_done(a, practice_current()->combo) ? "  (Done)" : ""));
+			else if (ids[i] == MI_PRECORD && practice_recording()) ITEM("Stop Recording", NULL);
 			else ITEM(mi_text[ids[i]], NULL);
 		}
 		*help = a->mode == MODE_NETGAME ? "The game keeps running for the others while this menu is open."
 			: "F5 save   F7 load   F6 slot   F3 reset   Tab fast   Backspace rewind   F11 fullscreen   F12 screenshot";
+		if (practice_on()) {
+			*title = "Practice";
+			*help = "R, Coin or F3: Reset Training   Left/Right on Combo: choose one   F8: a frame at a time   F11 fullscreen";
+		}
 		if (a->sess.plus.on && (a->sess.plus.random & RND_ANY)) {
 			/* the adventure's seed: to play it again, or give it to a friend */
 			static char h[200], seed[10];
@@ -468,6 +511,22 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 		ITEM("Back", NULL);
 		*help = "The arcade's DIP switches. Some changes apply after a reset.";
 		break;
+	case PAGE_PRACTICE: {
+		const PracticeSetup *p = practice_current();
+		*title = "Practice Options";
+		ITEM("Show Inputs", on_off(p->inputs));
+		ITEM("Super Bar", p->moves ? (p->bar ? "Always Full" : "Normal") : "(Plus moves only)");
+		ITEM("Hit Boxes", on_off(s->show & GSHOW_BOXES));
+		ITEM("State Names", on_off(s->show & GSHOW_STATE));
+		ITEM("Back", NULL);
+		static const char *ph[5] = {
+			"The buttons you press, newest at the top, with how many frames each was held.",
+			"With Plus's moves: the super bar is kept full, for the EX Special Attack.",
+			"Blue and green: where a player or an enemy can be hit. Red: what is hitting.",
+			"The game's own name for what each one is doing.", "" };
+		*help = ph[sel < 5 ? sel : 4];
+		break;
+	}
 	case PAGE_TRAIN: {
 		const bool train = a->sess.training && a->mode == MODE_GAME;
 		*title = train ? "Training" : "Display";
@@ -509,7 +568,7 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 		static char t[32];
 		snprintf(t, sizeof(t), "Player %d Controls", bind_player + 1);
 		*title = t;
-		static const char *bl[BTN_COUNT] = { "Up", "Down", "Left", "Right", "Attack", "Jump", "Start", "Coin", "Special (Plus)", "Open the Menu" };
+		static const char *bl[BTN_COUNT] = { "Up", "Down", "Left", "Right", "Attack", "Jump", "Start", "Coin", "Special (Plus)", "Open the Menu", "Reset Training (Practice)", "Save State", "Load State" };
 		for (int b = 0; b < BTN_COUNT; b++) {
 			SDL_Scancode sc = s->keys[bind_player][b];
 			char pl[64];

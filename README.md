@@ -36,6 +36,7 @@ tools, a colour editor, save states, rewind and replays.
   - [Guide 3: Plus mode and the new moves](#guide-3-plus-mode-and-the-new-moves)
   - [Guide 4: Training and the on-screen displays](#guide-4-training-and-the-on-screen-displays)
   - [Guide 5: Making your own colours](#guide-5-making-your-own-colours)
+  - [Guide 6: Practice, a training room for combos](#guide-6-practice-a-training-room-for-combos)
 - [Troubleshooting and FAQ](#troubleshooting-and-faq)
 - [Files the game keeps](#files-the-game-keeps)
 - [Building from source](#building-from-source)
@@ -184,6 +185,8 @@ Everything can be rebound in **Settings → Controls**.
 | Special (Plus only) | `C` | `P` | Keypad `+` | **Y**, **LB** or **RB** |
 | Start | `1` | `2` | `3` | **Start** |
 | Insert coin | `5` | `6` | `7` | **Back** / **View** |
+| Reset Training (Practice only) | `R` | | | **Right stick click** |
+| Save State / Load State | `F5` / `F7` (all players) | | | not set: bind one in Settings → Controls |
 
 - **Player 4** has only Start (`4`) and Coin (`8`) on the keyboard by default.
   Use a controller, or bind the keys in Settings → Controls.
@@ -220,7 +223,7 @@ Everything can be rebound in **Settings → Controls**.
 | `Backspace` (hold) | Rewind (10 seconds by default) |
 | `F1` | Pause |
 | `F8` | Advance one frame |
-| `F3` | Reset the game |
+| `F3` | Reset the game (in Practice: Reset Training) |
 | `F2` | Show / hide hit boxes |
 | `F4` | Show the frame rate |
 | `F11` or `Alt+Enter` | Fullscreen |
@@ -239,6 +242,7 @@ games.
 | **Play** | **Arcade**: the original game, untouched. **Plus**: the remix (see [Guide 3](#guide-3-plus-mode-and-the-new-moves)). **Plus Options**: tune Plus |
 | **Play Online** | Host or join a game with up to 4 players (see [Guide 2](#guide-2-playing-online-with-friends)) |
 | **Training** | Practice with health, lives and timer held (see [Guide 4](#guide-4-training-and-the-on-screen-displays)) |
+| **Practice** | A training room: pick your fighter and the background, then work on combos against a training dummy (see [Guide 6](#guide-6-practice-a-training-room-for-combos)) |
 | **High Scores** | The top three of each character, kept separately for Arcade and Plus |
 | **Replays** | Watch saved replays. Every game is recorded; save one from the in-game menu |
 | **Colors** | Make colour sets for each character (see [Guide 5](#guide-5-making-your-own-colours)) |
@@ -445,6 +449,50 @@ Two players can't wear the same colours on the same character. Colours work in
 every mode, show up for your opponents online and are kept in replays, and they
 never affect gameplay.
 
+### Guide 6: Practice, a training room for combos
+
+**Practice** (main menu) works like the training mode of a modern fighting game.
+You face a **training dummy**: a pirate who stands still, never attacks and
+can't be beaten, but reacts to every hit (he flinches, falls and can be
+thrown). Before you start, choose:
+
+| Setting | Choices |
+|---|---|
+| **Fighter** | Any of the five |
+| **Background** | Any of the game's 16 places |
+| **Moves** | **Arcade**, or **Plus** with the combo routes, the roll and the EX Special Attack |
+| **Show Inputs** | Your last inputs down the left, with how many frames each was held |
+| **Super Bar** | Normal, or kept full (Plus) |
+
+Your health and lives are held, there's no timer, and the screen doesn't scroll, so
+the stage never moves on. If the dummy is knocked out of reach or off the
+screen, he's put back in front of you after a couple of seconds. **Reset Training** (`R`, Coin, `F3`, or the menu) puts you both back
+where you started.
+
+**Combos.** In the in-game menu, press **Left/Right** on **Combo** to choose one.
+Its inputs show on the right and light up as you do each part. It's judged
+the way modern fighting games judge combos. A plain hit counts when you press
+its button and an attack comes out, whichever jab the game picks. A special, a
+route move, a roll or an EX Special Attack counts only when that move actually
+comes out. Every hit then has to connect, and the dummy must not recover
+between hits. Each step is timed from the one before; there's no clock of its
+own. If a press comes too early for the game to take it, nothing happens and
+you can press again. A finished combo flashes **Combo!** with a chime, gets a check mark,
+and the next combo you haven't landed yet comes up. If you drop it, it tells
+you why and at which step: **Missed** (the hit didn't connect), **Too Late**
+(the dummy recovered first) or **Wrong Button**. Check marks last for the session: they're
+cleared when you leave Practice. A combo with an EX Special Attack in it gives
+you a full super bar again after you spend it; other combos leave the bar alone.
+There are ready-made combos of at least three hits for each fighter, both
+Arcade and Plus:
+
+- **Demo the Combo:** the game counts down 3, 2, 1 with both fighters back at
+  the start, then plays the combo for you.
+- **Record a Combo:** do a combo of your own and it's saved as *My Combo 1*,
+  *My Combo 2*… for that fighter. It saves after a short pause with no moves.
+  Your combos can be demoed like the others, and **Delete This Combo** removes
+  one.
+
 ---
 
 ## Troubleshooting and FAQ
@@ -531,6 +579,7 @@ Everything is stored beside `hook.exe`, so the folder is portable.
 | `hook.ini` | Settings, arcade switches, key bindings, the ROM path |
 | `hook.hi` / `hook_plus.hi` | High scores (Arcade / Plus) |
 | `colors.cfg` | Your colour sets |
+| `practice.cfg` | Combos you recorded in Practice |
 | `states\` | Save states |
 | `replays\` | Saved replays |
 | `screenshots\` | `F12` screenshots |

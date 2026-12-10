@@ -18,7 +18,7 @@
 #include <SDL_syswm.h>
 #endif
 
-enum { L_MAIN, L_SETTINGS, L_ONLINE, L_HOST, L_JOIN_CODE, L_JOIN, L_ENDED, L_NEED_ROM, L_PLAY, L_PLUS, L_TRAINING, L_SCORES, L_COLORS, L_RANDOM };
+enum { L_MAIN, L_SETTINGS, L_ONLINE, L_HOST, L_JOIN_CODE, L_JOIN, L_ENDED, L_NEED_ROM, L_PLAY, L_PLUS, L_TRAINING, L_SCORES, L_COLORS, L_RANDOM, L_PRACTICE };
 /* the colour editor: the character, which of its sets, which of the sixteen colours, and whether a change to all
  * of them leaves the skin alone */
 static int ed_ch, ed_set, ed_pen = 1, ed_clothes = 1;
@@ -47,6 +47,16 @@ void launcher_open(App *a, const char *message)
 		snprintf(ended_text, sizeof(ended_text), "%s", message);
 		lpage = L_ENDED;
 	}
+}
+
+static void flash(const char *m);
+
+/* back to Practice's setup (from its pause menu) */
+void launcher_open_practice(App *a)
+{
+	app_to_launcher(a, NULL);
+	lpage = L_PRACTICE;
+	lsel = PR_SETUP_ITEMS;
 }
 
 static void flash(const char *m)
@@ -81,6 +91,7 @@ static int page_items(App *a, UiItem *it)
 		it[k++] = (UiItem){ "Play", NULL, a->have_rom };
 		it[k++] = (UiItem){ "Play Online", NULL, a->have_rom };
 		it[k++] = (UiItem){ "Training", NULL, a->have_rom };
+		it[k++] = (UiItem){ "Practice", NULL, a->have_rom };
 		it[k++] = (UiItem){ "High Scores", NULL, a->have_rom };
 		it[k++] = (UiItem){ "Replays", NULL, a->have_rom };
 		it[k++] = (UiItem){ "Colors", NULL, a->have_rom };
@@ -119,6 +130,11 @@ static int page_items(App *a, UiItem *it)
 		it[k++] = (UiItem){ "Back", NULL, true };
 		break;
 	}
+	case L_PRACTICE:
+		for (int o = 0; o < PR_SETUP_ITEMS; o++) it[k++] = (UiItem){ practice_item_name(o), practice_item_value(&a->cfg.practice, o), true };
+		it[k++] = (UiItem){ "Start Practice", NULL, true };
+		it[k++] = (UiItem){ "Back", NULL, true };
+		break;
 	case L_TRAINING:
 		it[k++] = (UiItem){ "Rules", a->cfg.play_plus ? "Plus" : "Arcade", true };
 		it[k++] = (UiItem){ "Start Training", NULL, true };
@@ -305,6 +321,13 @@ static void host_game(App *a)
 	else flash(a->np->status);
 }
 
+/* Practice: the game started and set up as chosen (a second or so, unseen) */
+static void launcher_start_practice(App *a)
+{
+	if (practice_begin(a)) app_message(a, "PRACTICE   R OR COIN: RESET TRAINING   ESC: MENU");
+	else { launcher_open_practice(a); flash("Practice could not be set up here: try another background"); sfx_back(); }
+}
+
 static void need_rom(void) { flash("Choose your ROM set first"); sfx_back(); }
 
 static void activate(App *a, int dir)
@@ -325,18 +348,19 @@ static void activate(App *a, int dir)
 		case 0: lpage = L_PLAY; lsel = a->cfg.play_plus ? 1 : 0; break;
 		case 1: lpage = L_ONLINE; lsel = 0; break;
 		case 2: lpage = L_TRAINING; lsel = 1; break;
-		case 3: lpage = L_SCORES; lsel = 0; scores_plus = a->cfg.play_plus; break;
-		case 4: menu_open_page(a, 4); break;
-		case 5: lpage = L_COLORS; lsel = EC_SET; break;
-		case 6: lpage = L_SETTINGS; lsel = 0; break;
-		case 7: a->running = false; break;
+		case 3: lpage = L_PRACTICE; lsel = PR_SETUP_ITEMS; break;
+		case 4: lpage = L_SCORES; lsel = 0; scores_plus = a->cfg.play_plus; break;
+		case 5: menu_open_page(a, 4); break;
+		case 6: lpage = L_COLORS; lsel = EC_SET; break;
+		case 7: lpage = L_SETTINGS; lsel = 0; break;
+		case 8: a->running = false; break;
 		}
 		break;
 	case L_SETTINGS:
 		if (dir) return;
 		if (lsel < 4) menu_open_page(a, lsel);
 		else if (lsel == 4) choose_rom_file(a);
-		else { lpage = a->have_rom ? L_MAIN : L_NEED_ROM; lsel = a->have_rom ? 6 : 1; }
+		else { lpage = a->have_rom ? L_MAIN : L_NEED_ROM; lsel = a->have_rom ? 7 : 1; }
 		break;
 	case L_PLAY:
 		if (dir) return;
@@ -365,6 +389,11 @@ static void activate(App *a, int dir)
 		} else if (!dir) { lpage = L_PLUS; lsel = PLUS_OPTIONS; }
 		break;
 	}
+	case L_PRACTICE:
+		if (lsel < PR_SETUP_ITEMS) practice_item_step(&a->cfg.practice, lsel, dir ? dir : 1);
+		else if (lsel == PR_SETUP_ITEMS) { if (!dir) launcher_start_practice(a); }
+		else if (!dir) { lpage = L_MAIN; lsel = 3; }
+		break;
 	case L_TRAINING:
 		switch (lsel) {
 		case 0: a->cfg.play_plus = !a->cfg.play_plus; break;
@@ -412,13 +441,13 @@ static void activate(App *a, int dir)
 			lsel = EC_SET;
 			colors_save(a);
 			break;
-		case EC_BACK: if (!dir) { colors_save(a); lpage = L_MAIN; lsel = 5; } break;
+		case EC_BACK: if (!dir) { colors_save(a); lpage = L_MAIN; lsel = 6; } break;
 		}
 		break;
 	}
 	case L_SCORES:
 		if (lsel == 0) scores_plus = !scores_plus;
-		else if (!dir) { lpage = L_MAIN; lsel = 3; }
+		else if (!dir) { lpage = L_MAIN; lsel = 4; }
 		break;
 	case L_ONLINE:
 		switch (lsel) {
@@ -482,13 +511,14 @@ static void back(App *a)
 	if (lpage != L_MAIN && lpage != L_NEED_ROM) sfx_back();
 	switch (lpage) {
 	case L_MAIN: break;
-	case L_SETTINGS: lpage = a->have_rom ? L_MAIN : L_NEED_ROM; lsel = a->have_rom ? 6 : 1; break;
-	case L_COLORS: colors_save(a); lpage = L_MAIN; lsel = 5; break;
+	case L_SETTINGS: lpage = a->have_rom ? L_MAIN : L_NEED_ROM; lsel = a->have_rom ? 7 : 1; break;
+	case L_COLORS: colors_save(a); lpage = L_MAIN; lsel = 6; break;
 	case L_PLAY: lpage = L_MAIN; lsel = 0; break;
 	case L_PLUS: lpage = plus_from; lsel = 2; break;
 	case L_RANDOM: lpage = L_PLUS; lsel = PLUS_OPTIONS; break;
 	case L_TRAINING: lpage = L_MAIN; lsel = 2; break;
-	case L_SCORES: lpage = L_MAIN; lsel = 3; break;
+	case L_SCORES: lpage = L_MAIN; lsel = 4; break;
+	case L_PRACTICE: lpage = L_MAIN; lsel = 3; break;
 	case L_ONLINE: lpage = L_MAIN; lsel = 1; break;
 	case L_HOST: np_leave(a->np); lpage = L_ONLINE; lsel = 1; break;
 	case L_JOIN: np_leave(a->np); lpage = L_ONLINE; lsel = 2; break;
@@ -809,7 +839,7 @@ static void draw_page(App *a, UiCanvas *c, double t)
 		}
 		ui_text_ex(c, FONT_FANCY, 34, UI_W / 2 - ui_text_width(FONT_FANCY, 34, "Recompiled for PC   -   Irem, 1992") / 2, 280,
 			"Recompiled for PC   -   Irem, 1992", UI_CREAM, UI_RGBA(230, 210, 170, 255), UI_RGBA(10, 6, 20, 200), 2, 0);
-		ui_menu(c, UI_W / 2 - 260, 326, 520, 55, 6, it, count, lsel, t);
+		ui_menu(c, UI_W / 2 - 260, 322, 520, 50, 5, it, count, lsel, t);
 		rom_line(a, c, 836);
 		break;
 	case L_NEED_ROM:
@@ -858,6 +888,15 @@ static void draw_page(App *a, UiCanvas *c, double t)
 		prompts = train ? P_SET : P_MAIN;
 		break;
 	}
+	case L_PRACTICE:
+		ui_page_title(c, "Practice", t);
+		ui_menu(c, UI_W / 2 - 360, 160, 720, 54, 5, it, count, lsel, t);
+		ui_band(c, 140, 790, UI_W - 280, 90, UI_RGBA(0, 0, 12, 150));
+		ui_wrap(c, FONT_TEXT, 28, 170, 806, UI_W - 340, lsel < PR_SETUP_ITEMS ? practice_item_help(lsel) : lsel == PR_SETUP_ITEMS ?
+			"Pick a combo from the pause menu: it lights up as you land it, and the game can show it. Reset Training (R, or Coin) puts you both back." :
+			"Back.", UI_CREAM);
+		prompts = P_SET;
+		break;
 	case L_PLUS:
 		ui_page_title(c, "Plus Options", t);
 		ui_menu(c, UI_W / 2 - 320, 176, 640, 58, 6, it, count, lsel, t);

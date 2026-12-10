@@ -58,6 +58,7 @@ void input_pad_defaults(uint32_t pad[BTN_COUNT])
 	pad[BTN_START] = PB(START);
 	pad[BTN_COIN] = PB(BACK);
 	pad[BTN_SPECIAL] = PB(Y) | PB(LEFTSHOULDER) | PB(RIGHTSHOULDER);
+	pad[BTN_RESET] = PB(RIGHTSTICK);
 }
 
 static const char *pad_short[] = { "A", "B", "X", "Y", "Back", "Guide", "Start", "LS", "RS", "LB", "RB",
@@ -135,7 +136,7 @@ static void read_player(App *a, int p, int held[BTN_COUNT])
 	 * know of it: not the board, not a replay, not the other side of a net game) */
 	if (held[BTN_SPECIAL] && a->sess.plus.on && a->sess.plus.moves) held[BTN_ATTACK] = held[BTN_JUMP] = 1;
 	held[BTN_SPECIAL] = 0;
-	held[BTN_MENU] = 0;   /* (not the game's: see input_menu_event) */
+	held[BTN_MENU] = held[BTN_RESET] = held[BTN_SAVE] = held[BTN_LOAD] = 0;   /* (not the game's: see input_button_event) */
 	/* a coin or start lasts at least a few frames: the game misses one held for a single frame (a quick tap) */
 	static int coin_left[4], start_left[4];
 	if (held[BTN_COIN]) coin_left[p] = 3; else if (coin_left[p] > 0) { coin_left[p]--; held[BTN_COIN] = 1; }
@@ -154,16 +155,18 @@ uint32_t input_pad_held(SDL_GameController *gc)
 }
 
 /* A key or pad button bound to Menu (any player's key; a pad's own player's binding), pressed */
-bool input_menu_event(App *a, const SDL_Event *e)
+bool input_menu_event(App *a, const SDL_Event *e) { return input_button_event(a, e, BTN_MENU); }
+
+bool input_button_event(App *a, const SDL_Event *e, int button)
 {
 	if (e->type == SDL_KEYDOWN && !e->key.repeat) {
 		for (int p = 0; p < 4; p++)
-			if (a->cfg.keys[p][BTN_MENU] && a->cfg.keys[p][BTN_MENU] == e->key.keysym.scancode) return true;
+			if (a->cfg.keys[p][button] && a->cfg.keys[p][button] == e->key.keysym.scancode) return true;
 		return false;
 	}
 	SDL_JoystickID id;
 	uint32_t bit;
-	static bool trigger_was[4][2];
+	static bool trigger_was[BTN_COUNT][4][2];
 	if (e->type == SDL_CONTROLLERBUTTONDOWN && e->cbutton.button < 24) { id = e->cbutton.which; bit = 1u << e->cbutton.button; }
 	else if (e->type == SDL_CONTROLLERAXISMOTION && (e->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT || e->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT)) {
 		id = e->caxis.which;
@@ -173,13 +176,13 @@ bool input_menu_event(App *a, const SDL_Event *e)
 		if (!a->pads[p] || SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(a->pads[p])) != id) continue;
 		if (e->type == SDL_CONTROLLERAXISMOTION) {
 			/* (a trigger: once as it goes past half way) */
-			bool *was = &trigger_was[p][bit == PADB_RT];
+			bool *was = &trigger_was[button][p][bit == PADB_RT];
 			const bool now = e->caxis.value > 20000;
 			const bool pressed = now && !*was;
 			*was = now;
-			return pressed && (a->cfg.pad[p][BTN_MENU] & bit);
+			return pressed && (a->cfg.pad[p][button] & bit);
 		}
-		return (a->cfg.pad[p][BTN_MENU] & bit) != 0;
+		return (a->cfg.pad[p][button] & bit) != 0;
 	}
 	return false;
 }

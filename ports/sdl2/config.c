@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char *btn_names[BTN_COUNT] = { "up", "down", "left", "right", "attack", "jump", "start", "coin", "special", "menu" };
+static const char *btn_names[BTN_COUNT] = { "up", "down", "left", "right", "attack", "jump", "start", "coin", "special", "menu", "reset", "save_state", "load_state" };
 
 void settings_defaults(Settings *s)
 {
@@ -25,6 +25,7 @@ void settings_defaults(Settings *s)
 	s->net_delay = 0;   /* (chosen by the ping when the match starts) */
 	plus_defaults(&s->plus);
 	s->train_health = s->train_lives = s->train_time = 1;
+	practice_defaults(&s->practice);
 	SDL_Scancode p1[BTN_COUNT] = { SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT,
 		SDL_SCANCODE_Z, SDL_SCANCODE_X, SDL_SCANCODE_1, SDL_SCANCODE_5, SDL_SCANCODE_C };
 	SDL_Scancode p2[BTN_COUNT] = { SDL_SCANCODE_I, SDL_SCANCODE_K, SDL_SCANCODE_J, SDL_SCANCODE_L,
@@ -37,6 +38,7 @@ void settings_defaults(Settings *s)
 	memcpy(s->keys[1], p2, sizeof(p2));
 	memcpy(s->keys[2], p3, sizeof(p3));
 	memcpy(s->keys[3], p4, sizeof(p4));
+	s->keys[0][BTN_RESET] = SDL_SCANCODE_R;
 	for (int p = 0; p < 4; p++) input_pad_defaults(s->pad[p]);
 }
 
@@ -89,6 +91,16 @@ void settings_load(Settings *s, const char *path)
 		else if (!strcmp(k, "train_time")) s->train_time = iv ? 1 : 0;
 		else if (!strcmp(k, "train_calm")) s->train_calm = iv ? 1 : 0;
 		else if (!strcmp(k, "train_dummies")) s->train_dummies = iv ? 1 : 0;
+		else if (!strcmp(k, "practice")) {
+			PracticeSetup *p = &s->practice;
+			int pv[10] = { 0 };
+			const int got = sscanf(v, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", &pv[0], &pv[1], &pv[2], &pv[3], &pv[4], &pv[5], &pv[6], &pv[7], &pv[8], &pv[9]);
+			if (got == 10) { pv[2] = pv[6]; pv[3] = pv[7]; pv[4] = pv[8]; pv[5] = pv[9]; }   /* (the first version's: with who to fight) */
+			if (got == 6 || got == 10) {
+				p->character = (pv[0] < 0 ? 0 : pv[0]) % 5; p->scene = pv[1] & 15; p->moves = !!pv[2]; p->inputs = !!pv[3]; p->bar = !!pv[4];
+				p->combo = pv[5] < -1 ? -1 : pv[5];
+			}
+		}
 		else if (!strcmp(k, "randomizer")) s->plus.random = (uint8_t)iv;
 		else if (!strcmp(k, "seed")) { uint64_t sd; if (plus_seed_parse(v, &sd)) plus_set_seed(&s->plus, sd); }
 		else if (!strcmp(k, "plus")) {
@@ -137,6 +149,11 @@ void settings_save(const Settings *s, const char *path)
 	fprintf(f, "plus = %d,%d,%d,%d,%d,%d,%d,%d\nplay_plus = %d\nshow = %d\ntrain_health = %d\ntrain_lives = %d\ntrain_time = %d\ntrain_calm = %d\ntrain_dummies = %d\n",
 		s->plus.turbo, s->plus.enemy_health, s->plus.enemy_damage, s->plus.enemy_haste, s->plus.player_power, s->plus.moves, s->plus.team, s->plus.boss_rush,
 		s->play_plus, s->show, s->train_health, s->train_lives, s->train_time, s->train_calm, s->train_dummies);
+	{
+		const PracticeSetup *p = &s->practice;
+		fprintf(f, "# Practice: fighter, background, moves, inputs, bar, combo\npractice = %d,%d,%d,%d,%d,%d\n",
+			p->character, p->scene, p->moves, p->inputs, p->bar, p->combo);
+	}
 	fprintf(f, "rom = %s\n[online]\nname = %s\nnet_port = %d\nnet_delay = %d\nlast_code = %s\n[keys]\n",
 		s->rom_path, s->player_name, s->net_port, s->net_delay, s->last_code);
 	for (int p = 0; p < 4; p++)

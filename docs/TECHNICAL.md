@@ -93,6 +93,67 @@ ever); the strongest of the sixth family is never handed out (he waits where he 
 off the screen that is a screen waiting on him); a thing to pick up is swapped only for another the same script
 brings (the script is how it comes: lying about, out of a crate, in someone's hands).
 
+## Practice
+
+`practice.c`. A practice session is a Plus session (moves as chosen, everything else off) with its own hook into
+the program copy (`plus_install_hook`). It writes one arrival list in free space of segment 5040, bringing the
+dummy (kind 6, the robed pirate: one of the game's own spawn records for him, found by the `FD 5A 00 kind` scripts
+as the randomizer does), and points all 16 scenes at it. Then it plays the attract screen, character select and map
+headless (the map's scene is poked at RAM 2E), walks right until the dummy has arrived, and puts the two in place.
+A save state of that moment is what **Reset Training** loads, and what the demo searches from. The screen is held
+by the game's own scroll limits: scroll X is RAM 64, and the scroll routine (linear 0A635-0A6FE) never takes it past
+RAM A5DA to the right or 7E to the left, the limits the game sets for a fight that must be won first. Both are set
+to where practice began, every frame. The panels are drawn into the game's 320x240 picture by `practice_art.c` from
+`practice_view()`, after the HUD, as the Plus super bar is.
+
+**The dummy.** A pirate counts down to his next move at +47 and only stands meanwhile. Held from the moment he
+arrives, he never walks, turns or attacks, but every hit reaction still plays (flinch, fall, throw, getting up).
+The robed pirate is the one that stands cleanly (the first sort crouches now and then while waiting) and can be
+thrown (the fourth can't). Bosses ignore +47. Pointing an enemy's decision table (+44) at an empty one stops
+their choices, but leaves them repeating their last script, an attack included, so that was dropped along with
+bosses and mobs. A dummy who has lain or stood 150 frames unhit (the hit serial at +58 unchanged) out of reach or
+off the screen (which shows x 96 to 416) is put back in front of the player.
+
+**Combos** are steps of keys (the stick relative to facing, A, J; `~` holds) and the state names that show the step
+landed (the player's state name at +0A, `*` matches any). The attack serial at +54 changes with every attack, so the
+same move twice counts twice. The judge (`jfeed`) follows the player's presses and moves frame by frame and confirms
+hits on the dummy, as modern fighting games do, without changing the game. Each step is timed from the one before.
+A plain-blow step ("A") begins when a new move that is one of the chain's blows (SUB1-3, LEN1-2) begins (the state
+name changes) within 4 frames of a press of A with the stick at rest. Every other step (a special, a route move, a
+roll, the EX Special Attack) begins only when its named move comes out, so pressing A+J when the Special doesn't
+come out doesn't count. A and J pressed up to 2 frames apart count as one press. The step's named move counts
+however it came: by a game-buffered press, or by a serial change for the
+same move twice. A serial change alone is never credited to a press, because some moves (Plus's AIR 2) swing twice
+by themselves. So Pockets' second jab pressed a little late (SUB2 rather than the chain's LEN1) still counts. A hit
+is the dummy's health (+6E) going down, which blows, specials, Plus moves and throws all do, or his last-hit serial
+(+58) changing. Each hit belongs to the earliest step begun that hasn't connected. An attack step that hasn't
+connected once the next step has run 3 frames (`JGRACE`), or once the player has rested 6 frames, is MISSED. The
+dummy, held idle, never blocks, so a blow that does no harm is a miss. From the first hit, the dummy's hurt byte
+(+1C: 0 standing at rest, FE reeling, FF in the air or down, 2 landing or lying) must not be 0 on the floor for 2
+frames before the last hit lands; if it is, the next step was TOO LATE, as is too long doing nothing. A press that
+begins another move is judged 2 frames later (the second button of a pair may still be coming). If it begins the
+first step's move, it starts a new try; otherwise it is the WRONG BUTTON, except for the Special Attack that begins
+an EX Special Attack. Moves that follow on with no press of their own are ignored. The combo lands when its last step
+connects. Measured with `HOOK_PRACTICE_WINDOW=1`: every press of every preset can come at least 8 frames late or
+early relative to the one before (most 14 to 23), and holding buttons 5 frames still lands. A press earlier than the
+game accepts is simply not taken, since the game has no input buffer for it. Combo into a Toss was removed: after
+blows, the game throws only on the one frame the dummy comes free. A landed combo sends the sound board command 0x30
+(the game's coin chime) through `m92_sound_command`. Practice has no timer: after every frame `hide_timer` clears
+the top playfield's tile row at screen rows 225-232, which holds only the TIME label and bar (CREDIT is on the row
+below), and the bamboo band on the playfield behind shows through.
+The **demo** finds its own timing with the same judge. From the saved state it tries each step at successive frame
+offsets, running the game headless and loading states (the judge's state is copied with each save), until the step
+is begun and the step before has connected, or for the last step until the combo lands. It then plays the inputs it
+found, after a 3-2-1 countdown at the starting positions with no input (the snapshot is reloaded when the count
+ends). The dives in, and "Two Hits into a Special" for fighters whose Special comes too late, were removed: they
+weren't real combos. A combo with an EX Special Attack step refills the super bar whenever no EX Special Attack is
+running. **Recording** writes a step each time a move begins from a
+press. A press is remembered until a move takes it, as the game itself buffers one, and a move that follows from the
+last within a few frames, with no press of its own, renames that step. `--practice c,s,m` (fighter, scene, Plus moves) starts a session
+headless. `HOOK_PRACTICE_VALIDATE=1` demos every combo and prints how far each got, and `HOOK_PRACTICE_DEMO=n`
+plays one (with `HOOK_PRACTICE_RECTEST=1`, recording it too). `HOOK_PRACTICE_COMBO=n` selects combo n to try. `HOOK_PRACTICE_WINDOW=1`, with the validate switch, prints how
+many frames early or late each press of each demo can come and the combo still land.
+
 ## The colour editor
 
 The colours are put on by the port, not by the game: once a frame is drawn, the dots that came from a player's own

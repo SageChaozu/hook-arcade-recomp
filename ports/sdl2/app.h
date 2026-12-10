@@ -11,15 +11,17 @@
 #include "net/netplay.h"
 #include "plus.h"
 #include "game.h"
+#include "practice.h"
 
-#define HOOK_VERSION "0.3.2"   /* keep in step with project() in CMakeLists.txt */
+#define HOOK_VERSION "0.4.0"   /* keep in step with project() in CMakeLists.txt */
 
 /* what the window is showing */
 enum { MODE_LAUNCHER, MODE_GAME, MODE_NETGAME };
 
 /* logical buttons of one player */
-enum { BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN_ATTACK, BTN_JUMP, BTN_START, BTN_COIN, BTN_SPECIAL, BTN_MENU, BTN_COUNT };   /* (special: Plus games; it is attack and jump pressed together. menu: opens the
-                                                                 * menu, never given to the game; Esc, Guide and Start+Back always do too) */
+enum { BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN_ATTACK, BTN_JUMP, BTN_START, BTN_COIN, BTN_SPECIAL, BTN_MENU, BTN_RESET, BTN_SAVE, BTN_LOAD, BTN_COUNT };   /* (special: Plus games; it is attack and jump pressed together. menu: opens the
+                                                                 * menu, never given to the game; Esc, Guide and Start+Back always do too. reset: Practice's
+                                                                 * Reset Training, never given to the game either) */
 
 typedef struct Settings {
 	int scale;              /* window scale (1-6) */
@@ -49,6 +51,7 @@ typedef struct Settings {
 	int play_plus;          /* the rules last played with: 0 arcade, 1 Plus */
 	int show;               /* GSHOW_*: boxes, enemy health, inputs, states over the picture */
 	int train_health, train_lives, train_time, train_calm, train_dummies;   /* training: what is held; untouchable; enemies that cannot be beaten */
+	PracticeSetup practice; /* Practice: what was last practised */
 } Settings;
 
 /* the game being played: its rules, and whether it is a training game (held health, no scores kept) */
@@ -100,6 +103,7 @@ bool app_load_rom(App *a, const char *path);
 
 /* launcher.c */
 void launcher_open(App *a, const char *message);
+void launcher_open_practice(App *a);   /* Practice's setup page */
 bool launcher_event(App *a, const SDL_Event *e);
 void launcher_update(App *a);
 struct UiCanvas;
@@ -116,6 +120,7 @@ void settings_save(const Settings *s, const char *path);
 void input_pad_defaults(uint32_t pad[BTN_COUNT]);
 uint32_t input_pad_held(SDL_GameController *gc);   /* the buttons held now, as Settings.pad bits */
 bool input_menu_event(App *a, const SDL_Event *e);   /* a key or pad button bound to Menu, pressed */
+bool input_button_event(App *a, const SDL_Event *e, int button);   /* the same for another of those not the game's */
 void input_pad_label(uint32_t mask, char *out, size_t n);         /* "A/X", "RB", "LT" */
 void input_pad_to_ini(uint32_t mask, char *out, size_t n);        /* "a,x", "lefttrigger" */
 uint32_t input_pad_from_ini(const char *s);

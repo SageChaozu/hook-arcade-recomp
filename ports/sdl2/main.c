@@ -214,12 +214,15 @@ void app_reset(App *a)
 /* one frame of the game under the session's rules */
 void app_game_frame(App *a)
 {
+	if (practice_on()) practice_input(a);   /* (before Plus reads them) */
 	plus_frame(a->m, &a->sess.plus);
-	if (a->sess.training) {
+	if (practice_on()) practice_before(a);
+	else if (a->sess.training) {
 		GameTraining t = { a->cfg.train_health != 0, a->cfg.train_lives != 0, a->cfg.train_time != 0, a->cfg.train_calm != 0 || demo_calm(), a->cfg.train_dummies != 0 || demo_dummies() };
 		game_training_apply(a->m, &t);
 	}
 	m92_run_frame(a->m);
+	if (practice_on()) practice_after(a);
 	if (!a->m->no_draw) colors_frame(a);   /* (the players' own colours: on the finished picture only) */
 	/* tests (HOOK_DEBUG_SCENES): say when a scene begins */
 	static int dbg_scenes = -1, scene_was = -1;
@@ -383,6 +386,7 @@ static void present(App *a)
 		}
 		plus_marks(a, screen_buf, 25, 25, 80, M92_SCREEN_W / 2, 52, true);
 	}
+	if (a->m && practice_on() && a->mode == MODE_GAME) practice_art_draw(a, screen_buf);   /* (Practice's panels, in the game's own picture) */
 	if (a->m && a->mode != MODE_LAUNCHER) colors_draw(a, screen_buf);
 	const uint32_t *src = screen_buf;
 	int h = M92_SCREEN_H;
@@ -430,7 +434,7 @@ static void hotkey(App *a, SDL_Keycode k, bool shift)
 	case SDLK_ESCAPE: menu_open(a); break;
 	case SDLK_F1: a->paused = !a->paused; break;
 	case SDLK_F2: a->cfg.show ^= GSHOW_BOXES; app_message(a, a->cfg.show & GSHOW_BOXES ? "HIT BOXES ON" : "HIT BOXES OFF"); break;
-	case SDLK_F3: hard_reset(a); break;
+	case SDLK_F3: if (practice_on()) practice_reset(a); else hard_reset(a); break;
 	case SDLK_F4: a->cfg.show_fps = !a->cfg.show_fps; break;
 	case SDLK_F5: if (state_save_slot(a, a->state_slot)) app_message(a, "SAVED STATE %d", a->state_slot); break;
 	case SDLK_F7: if (state_load_slot(a, a->state_slot)) { replay_invalidate(); app_message(a, "LOADED STATE %d", a->state_slot); } else app_message(a, "%s", state_load_error()); break;
@@ -544,6 +548,11 @@ static void handle_events(App *a)
 		if (a->mode == MODE_LAUNCHER && !a->menu_open && launcher_event(a, &e))
 			continue;
 		if (a->mode != MODE_LAUNCHER && !a->menu_open && input_menu_event(a, &e)) { menu_open(a); continue; }
+		if (a->mode == MODE_GAME && !a->menu_open && practice_on() && input_button_event(a, &e, BTN_RESET)) { practice_reset(a); continue; }
+		/* Save State and Load State as bound on the controls page: the same as F5 and F7 (the slot F6 picks; not
+		 * during an online game) */
+		if (a->mode == MODE_GAME && !a->menu_open && input_button_event(a, &e, BTN_SAVE)) { hotkey(a, SDLK_F5, false); continue; }
+		if (a->mode == MODE_GAME && !a->menu_open && input_button_event(a, &e, BTN_LOAD)) { hotkey(a, SDLK_F7, false); continue; }
 		if (e.type == SDL_KEYDOWN && !e.key.repeat) {
 			if (e.key.keysym.sym == SDLK_RETURN && (e.key.keysym.mod & KMOD_ALT)) {
 				a->cfg.fullscreen = !a->cfg.fullscreen;
@@ -726,6 +735,7 @@ void app_to_launcher(App *a, const char *message)
 {
 	if (replay_playing()) replay_stop(a);
 	if (a->np && np_active(a->np)) np_leave(a->np);
+	practice_end(a);
 	a->mode = MODE_LAUNCHER;
 	a->paused = false;
 	if (a->m) {
@@ -758,6 +768,7 @@ void app_start_local(App *a)
 
 void app_start_session(App *a, bool plus, bool training)
 {
+	practice_end(a);
 	a->sess.plus = a->cfg.plus;
 	a->sess.plus.on = plus ? 1 : 0;
 	if (plus) {
@@ -1264,13 +1275,20 @@ static void dump_sprites(App *a)
 	}
 }
 
+static bool headless_practice;
 static int run_headless(App *a, int frames, const char *dump)
 {
 	colors_keep_file();
 	if (debug_layers >= 0) a->m->layer_mask = (uint32_t)debug_layers;
 	if (watch_hi) m92_watch(a->m, watch_lo, watch_hi, watch_reads, on_watch);
 	a->m->no_tunes = headless_no_music != 0;
-	if (a->sess.plus.on || a->sess.training) { plus_install(a->m, a->roms.maincpu, &a->sess.plus); m92_reset(a->m); }
+	if (headless_practice) {
+		if (!practice_begin(a)) { fprintf(stderr, "practice: could not set up\n"); return 1; }
+		if (getenv("HOOK_PRACTICE_VALIDATE")) { practice_validate(a); return 0; }
+		if (getenv("HOOK_PRACTICE_COMBO")) practice_combo_select(a, atoi(getenv("HOOK_PRACTICE_COMBO")));   /* (tests: the combo tried) */
+		if (getenv("HOOK_PRACTICE_RECTEST")) practice_record_toggle(a);   /* (tests: the demo below, recorded) */
+		if (getenv("HOOK_PRACTICE_DEMO")) { practice_combo_select(a, atoi(getenv("HOOK_PRACTICE_DEMO"))); practice_demo_start(a); }
+	} else if (a->sess.plus.on || a->sess.training) { plus_install(a->m, a->roms.maincpu, &a->sess.plus); m92_reset(a->m); }
 	hiscore_init(a);
 	if (headless_play) {
 		if (!replay_play(a, headless_play)) { fprintf(stderr, "cannot play %s\n", headless_play); return 1; }
@@ -1310,7 +1328,13 @@ static int run_headless(App *a, int frames, const char *dump)
 			if (dump_list[k] == i + 1) {
 				char path[1100];
 				snprintf(path, sizeof(path), "%s/hook_%d.ppm", dump_dir, i + 1);
-				if (getenv("HOOK_DEBUG_SHOW")) {   /* debug: with the training overlay (its flags, as a number) */
+				if (practice_on()) {   /* (Practice: with its panels, as the game shows them) */
+					static uint32_t shown[M92_SCREEN_W * M92_SCREEN_H];
+					memcpy(shown, a->m->frame_rgb, sizeof(shown));
+					if (a->cfg.show) game_draw_overlay(a->m, shown, a->cfg.show);
+					practice_art_draw(a, shown);
+					write_ppm(path, shown, M92_SCREEN_W, M92_SCREEN_H);
+				} else if (getenv("HOOK_DEBUG_SHOW")) {   /* debug: with the training overlay (its flags, as a number) */
 					static uint32_t shown[M92_SCREEN_W * M92_SCREEN_H];
 					memcpy(shown, a->m->frame_rgb, sizeof(shown));
 					game_draw_overlay(a->m, shown, atoi(getenv("HOOK_DEBUG_SHOW")));
@@ -1493,6 +1517,12 @@ int main(int argc, char **argv)
 			if (seed_text[0] && !plus_seed_parse(seed_text, &seed)) { fprintf(stderr, "not a seed: %s\n", seed_text); return 1; }
 			plus_set_seed(r, seed);
 			plus_clamp(r);
+		}
+		else if (!strcmp(argv[i], "--practice") && i + 1 < argc) {
+			/* (headless, for tests: fighter,scene,moves) */
+			PracticeSetup *p = &a->cfg.practice;
+			sscanf(argv[++i], "%d,%d,%d", &p->character, &p->scene, &p->moves);
+			headless_practice = true;
 		}
 		else if (!strcmp(argv[i], "--train")) { a->sess.training = true; a->cfg.train_health = a->cfg.train_lives = a->cfg.train_time = 1; }
 		else if (!strcmp(argv[i], "--real-health")) a->cfg.train_health = 0;   /* (after --train: health is lost as in a game) */

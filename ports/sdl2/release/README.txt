@@ -22,6 +22,9 @@ FIRST RUN
      Coin then Start (keys 5 then 1; pad Back then Start).
      PLAY > PLUS OPTIONS > RANDOMIZER mixes up the enemies and the pick-ups. A randomized game shows its seed (also in the
      pause menu); type it under Seed there to play the same adventure again.
+     PRACTICE (main menu) is a training room: a dummy that never fights back, ready-made
+     combos for each fighter that light up as you land them, demos, and your own recorded
+     combos (see Guide 6 in the README).
 
 CONTROLS            Player 1     Player 2     Player 3     Controller
   Move              arrows       I J K L      keypad 8456  d-pad / left stick
@@ -34,7 +37,8 @@ CONTROLS            Player 1     Player 2     Player 3     Controller
   or controller button. Left clears the key, Right the controller button.
   Each player uses the keyboard OR one controller. Left/Right on a player
   picks which (the menus always work from the keyboard and any controller).
-  "Open the Menu" can be bound to an extra key or button. The menus always use
+  "Open the Menu", "Save State" and "Load State" can be bound to an extra key or
+  controller button (F5/F7 always work too). The menus always use
   the arrows/D-pad, Enter/A and Esc/B, so a binding can't lock you out.
   Special = Attack + Jump together (your Special Attack).
 

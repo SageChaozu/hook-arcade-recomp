@@ -44,6 +44,9 @@ enum { PLUS_TURBO, PLUS_ENEMY_HEALTH, PLUS_ENEMY_DAMAGE, PLUS_ENEMY_HASTE, PLUS_
 	PLUS_ALL_OPTIONS };   /* (the team move is switched off for now: its place in the rules is kept, at 0) */
 #define PLUS_RND_FIRST PLUS_RND_ENEMIES
 
+/* set by Practice while it is on: more written into the private program as it is made */
+extern void (*plus_install_hook)(uint8_t *program, const uint8_t *rom);
+
 uint64_t plus_seed(const PlusRules *r);
 void plus_set_seed(PlusRules *r, uint64_t seed);
 void plus_new_seed(PlusRules *r);                            /* a seed nobody chose */
