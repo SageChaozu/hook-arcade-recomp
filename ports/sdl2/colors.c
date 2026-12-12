@@ -441,9 +441,20 @@ static inline unsigned follow(unsigned set, unsigned was, unsigned now)   /* one
 	return set + (255 - set) * (now - was) / (255 - was);            /* (a flash: as much nearer to white) */
 }
 
+static uint32_t frame_table[4][16];   /* this frame's colours of each seat that wears its own (colors_lut) */
+static bool frame_with[4];
+
+void colors_lut(uint32_t *lut)
+{
+	for (int seat = 0; seat < 4; seat++)
+		if (frame_with[seat])
+			for (int pen = 0; pen < 16; pen++) lut[0x200 + 16 * seat + pen] = frame_table[seat][pen];
+}
+
 void colors_frame(struct App *a)
 {
 	M92 *m = a->m;
+	memset(frame_with, 0, sizeof(frame_with));
 	if (replay_playing())
 		for (; log_pos < nlog && log_[log_pos].frame <= (uint32_t)m->frame_number; log_pos++)
 			put_on(log_[log_pos].seat, log_[log_pos].ch, log_[log_pos].on ? log_[log_pos].c : NULL);
@@ -466,6 +477,8 @@ void colors_frame(struct App *a)
 		with[seat] = any = true;
 	}
 	if (!any) return;
+	memcpy(frame_table, table, sizeof(frame_table));
+	memcpy(frame_with, with, sizeof(frame_with));
 	for (int i = 0; i < M92_SCREEN_W * M92_SCREEN_H; i++) {
 		const unsigned e = m->frame_index[i] & 0x1fff;
 		if (e - 0x200u < 0x40u && with[(e - 0x200u) >> 4]) m->frame_rgb[i] = table[(e - 0x200u) >> 4][e & 15];

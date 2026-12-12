@@ -494,8 +494,12 @@ void m92_programs_changed(M92 *m, const uint8_t *maincpu)
 void m92_init(M92 *m, const uint8_t *maincpu, const uint8_t *gfx1, const uint8_t *gfx2)
 {
 	struct M92Sound *snd = m->snd;
+	struct NvVideo *nv = m->nv;
+	const uint8_t renderer = m->renderer;
 	memset(m, 0, sizeof(*m));
 	m->snd = snd;
+	m->nv = nv;
+	m->renderer = renderer;
 	m->rom = maincpu;
 	m->gfx1 = gfx1;
 	m->gfx2 = gfx2;
@@ -576,6 +580,8 @@ void m92_reset(M92 *m)
 static void scanline_interrupt(M92 *m, int scanline)
 {
 	/* raster interrupt */
+	if (m->render_split && scanline % m->render_split == 0 && scanline != m->raster_irq_position)
+		m92_render_lines(m, m->last_rendered_line, scanline + 1);
 	if (scanline == m->raster_irq_position) {
 		m92_render_lines(m, m->last_rendered_line, scanline + 1);   /* update_partial(scanline) */
 		m92_pic_set_irq(m, 2, 1);

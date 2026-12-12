@@ -107,7 +107,7 @@ static int items_on_page(void)
 	switch (page) {
 	case PAGE_MAIN: { int ids[16]; return main_items(menu_app, ids); }
 	case PAGE_REPLAYS: return 3 + rep_count;
-	case PAGE_VIDEO: return 7;
+	case PAGE_VIDEO: return 10;
 	case PAGE_AUDIO: return 4;
 	case PAGE_GAME: return 9;
 	case PAGE_CONTROLS: return 5;
@@ -247,8 +247,17 @@ static void menu_act(App *a, int dir)
 			}
 			break;
 		}
-		case 5: s->show_fps = !s->show_fps; break;
-		case 6: if (!dir) { go_main(a); } break;
+		case 5: app_renderer_toggle(a); break;
+		case 6: s->filter = (s->filter + (dir < 0 ? HIRES_COUNT - 1 : 1)) % HIRES_COUNT; break;
+		case 7: {   /* Auto, 2x, 3x, 4x */
+			static const int order[4] = { 0, 2, 3, 4 };
+			int k = 0;
+			while (k < 3 && order[k] != s->filter_scale) k++;
+			s->filter_scale = order[(k + (dir < 0 ? 3 : 1)) % 4];
+			break;
+		}
+		case 8: s->show_fps = !s->show_fps; break;
+		case 9: if (!dir) { go_main(a); } break;
 		}
 		break;
 	case PAGE_AUDIO:
@@ -494,8 +503,13 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 		ITEM("Integer Scaling", on_off(s->integer_scale));
 		ITEM("Smooth Filter", on_off(s->smooth));
 		ITEM("Scanlines", s->scanlines ? VAL("%d%%", s->scanlines) : "Off");
+		ITEM("Renderer", s->renderer ? "Native" : "Board");
+		ITEM("Filter", s->filter && !s->renderer ? "Native Only" : hires_names[s->filter]);
+		ITEM("Filter Scale", s->filter_scale ? VAL("%dx", s->filter_scale) : "Auto");
 		ITEM("Show FPS", on_off(s->show_fps));
 		ITEM("Back", NULL);
+		*help = "Renderer: F9 switches between the board's and the native one.   Filter: the native renderer's picture "
+			"at a higher resolution, its pixel art's edges made smooth. Off is the arcade's own pixels.";
 		break;
 	case PAGE_AUDIO:
 		*title = "Audio & Music";

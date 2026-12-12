@@ -10,6 +10,7 @@
  * file owns the window, the frame pacing and the hotkeys.
  */
 #include "app.h"
+#include "native/nv_video.h"
 #include "colors.h"
 #include "game.h"
 #include "plus_random.h"
@@ -154,6 +155,7 @@ static void debug_keys(void)
 }
 static uint32_t screen_buf[M92_SCREEN_W * M92_SCREEN_H];
 static uint32_t scan_buf[M92_SCREEN_W * M92_SCREEN_H * 2];
+static uint32_t scan_hi[M92_SCREEN_W * 4 * M92_SCREEN_H * 4];
 
 static void path_join(char *out, size_t n, const char *dir, const char *file)
 {
@@ -172,6 +174,28 @@ static void write_ppm(const char *path, const uint32_t *px, int w, int h)
 	fclose(f);
 }
 
+/* the filter's scale: as set, or as the window needs (its picture's height over the arcade's, rounded up, 2-4) */
+static int hires_scale(App *a)
+{
+	if (a->cfg.filter_scale) return a->cfg.filter_scale;
+	float sx = 1, sy = 1;
+	if (a->ren) SDL_RenderGetScale(a->ren, &sx, &sy);
+	const int s = (int)(sy + 0.999f);
+	return s < 2 ? 2 : (s > 4 ? 4 : s);
+}
+
+/* the game's texture at this size (it changes with the scanlines and the filter) */
+static void game_texture(App *a, int w, int h, bool smooth)
+{
+	int tw = 0, th = 0;
+	if (a->tex) SDL_QueryTexture(a->tex, NULL, NULL, &tw, &th);
+	if (!a->tex || tw != w || th != h) {
+		if (a->tex) SDL_DestroyTexture(a->tex);
+		a->tex = SDL_CreateTexture(a->ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+	}
+	SDL_SetTextureScaleMode(a->tex, smooth ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
+}
+
 static void save_screenshot(App *a)
 {
 	char name[1100];
@@ -184,8 +208,11 @@ static void save_screenshot(App *a)
 		char dir[1100];
 		path_join(dir, sizeof(dir), a->base_dir, "screenshots");
 		make_dir(dir);
-		SDL_Surface *s = SDL_CreateRGBSurfaceWithFormatFrom(a->m->frame_rgb, M92_SCREEN_W, M92_SCREEN_H, 32,
-			M92_SCREEN_W * 4, SDL_PIXELFORMAT_ARGB8888);
+		/* (with a filter on: the picture as it is shown, at its higher resolution) */
+		int w = M92_SCREEN_W, h = M92_SCREEN_H;
+		const uint32_t *hi = hires_picture(a, NULL, hires_scale(a), &w, &h);
+		SDL_Surface *s = SDL_CreateRGBSurfaceWithFormatFrom(hi ? (void *)hi : (void *)a->m->frame_rgb, w, h, 32,
+			w * 4, SDL_PIXELFORMAT_ARGB8888);
 		if (s) {
 			SDL_SaveBMP(s, name);
 			SDL_FreeSurface(s);
@@ -389,7 +416,35 @@ static void present(App *a)
 	if (a->m && practice_on() && a->mode == MODE_GAME) practice_art_draw(a, screen_buf);   /* (Practice's panels, in the game's own picture) */
 	if (a->m && a->mode != MODE_LAUNCHER) colors_draw(a, screen_buf);
 	const uint32_t *src = screen_buf;
-	int h = M92_SCREEN_H;
+	int h = M92_SCREEN_H, w = M92_SCREEN_W;
+	const int hs = hires_scale(a);
+	const uint32_t *hi = a->m ? hires_picture(a, screen_buf, hs, &w, &h) : NULL;
+	if (hi) {
+		src = hi;
+		if (a->cfg.scanlines) {
+			/* each of the arcade's lines: its lower half darker */
+			const unsigned k = (unsigned)(256 - a->cfg.scanlines * 256 / 100);
+			for (int y = 0; y < h; y++) {
+				const uint32_t *row = &hi[y * w];
+				uint32_t *d = &scan_hi[y * w];
+				if (y % hs < (hs + 1) / 2) { memcpy(d, row, (size_t)w * 4); continue; }
+				for (int x = 0; x < w; x++) {
+					const uint32_t p = row[x];
+					d[x] = ((((p >> 16) & 0xff) * k >> 8) << 16) | ((((p >> 8) & 0xff) * k >> 8) << 8) | ((p & 0xff) * k >> 8);
+				}
+			}
+			src = scan_hi;
+		}
+		/* (shown at another size than drawn: blended, not every so many pixels doubled) */
+		float sx = 1, sy = 1;
+		SDL_RenderGetScale(a->ren, &sx, &sy);
+		game_texture(a, w, h, a->cfg.smooth || (int)(M92_SCREEN_H * sy + 0.5f) != h);
+		SDL_UpdateTexture(a->tex, NULL, src, w * 4);
+		draw_layers(a, true, ui);
+		debug_shot(a, true, ui);
+		SDL_RenderPresent(a->ren);
+		return;
+	}
 	if (a->cfg.scanlines) {
 		unsigned k = (unsigned)(256 - a->cfg.scanlines * 256 / 100);
 		for (int y = 0; y < M92_SCREEN_H; y++) {
@@ -404,6 +459,7 @@ static void present(App *a)
 		src = scan_buf;
 		h *= 2;
 	}
+	game_texture(a, M92_SCREEN_W, h, a->cfg.smooth != 0);
 	SDL_UpdateTexture(a->tex, NULL, src, M92_SCREEN_W * 4);
 	draw_layers(a, true, ui);
 	debug_shot(a, true, ui);
@@ -424,6 +480,7 @@ static void hotkey(App *a, SDL_Keycode k, bool shift)
 		case SDLK_F2: a->cfg.show ^= GSHOW_BOXES; app_message(a, a->cfg.show & GSHOW_BOXES ? "HIT BOXES ON" : "HIT BOXES OFF"); break;
 		case SDLK_F11: a->cfg.fullscreen = !a->cfg.fullscreen; apply_window_mode(a); break;
 		case SDLK_F12: save_screenshot(a); break;
+		case SDLK_F9: app_renderer_toggle(a); break;
 		case SDLK_F1: case SDLK_F3: case SDLK_F5: case SDLK_F7: case SDLK_F8:
 			app_message(a, "NOT DURING AN ONLINE GAME"); break;
 		default: break;
@@ -442,8 +499,16 @@ static void hotkey(App *a, SDL_Keycode k, bool shift)
 	case SDLK_F8: a->step_frame = true; a->paused = true; break;
 	case SDLK_F11: a->cfg.fullscreen = !a->cfg.fullscreen; apply_window_mode(a); break;
 	case SDLK_F12: save_screenshot(a); break;
+	case SDLK_F9: app_renderer_toggle(a); break;
 	default: break;
 	}
+}
+
+void app_renderer_toggle(App *a)
+{
+	a->cfg.renderer = !a->cfg.renderer;
+	if (a->m) a->m->renderer = (uint8_t)(a->cfg.renderer ? M92_RENDER_NATIVE : M92_RENDER_BOARD);
+	app_message(a, a->cfg.renderer ? "RENDERER: NATIVE" : "RENDERER: BOARD");
 }
 
 /* ---- menus with a pad: the left stick acts as the D-pad, and a held direction repeats ---- */
@@ -645,6 +710,10 @@ static void net_start(void *ctx, const NpSettings *s)
 	a->m->in.dsw = (uint16_t)((s->dsw & ~0x0200) | (s->four_players ? 0 : 0x0200));
 }
 
+static int renderer_arg = -1;   /* --renderer board|native|compare: this run only */
+static int render_split_arg;
+static int filter_arg = -1, filter_scale_arg;   /* --filter: this run only */
+
 static void create_machine(App *a)
 {
 	a->m = (M92 *)calloc(1, sizeof(M92));
@@ -652,6 +721,8 @@ static void create_machine(App *a)
 	a->m->snd = a->snd;
 	m92_init(a->m, a->roms.maincpu, a->roms.gfx1, a->roms.gfx2);
 	a->m->snd = a->snd;
+	a->m->render_split = (uint8_t)render_split_arg;
+	a->m->renderer = (uint8_t)(renderer_arg >= 0 ? renderer_arg : (a->cfg.renderer ? M92_RENDER_NATIVE : M92_RENDER_BOARD));
 	v33_use_recompiled = a->cfg.recompiled;
 	v35_use_recompiled = a->cfg.recompiled;
 	coverage_install(a);
@@ -1332,6 +1403,7 @@ static int run_headless(App *a, int frames, const char *dump)
 			if (pokes[k].frame < 0 || pokes[k].frame == i + 1) a->m->ram[pokes[k].addr & 0xffff] = pokes[k].val;
 		app_game_frame(a);
 		hiscore_update(a, false);
+		if (filter_arg > 0) { int hw, hh; hires_picture(a, a->m->frame_rgb, filter_scale_arg ? filter_scale_arg : 4, &hw, &hh); }   /* (as a player would have it: its cost shows in the speed) */
 		if (i + 1 == sprites_frame) dump_sprites(a);
 		for (int k = 0; k < ndump; k++)
 			if (dump_list[k] == i + 1) {
@@ -1350,6 +1422,12 @@ static int run_headless(App *a, int frames, const char *dump)
 					write_ppm(path, shown, M92_SCREEN_W, M92_SCREEN_H);
 				} else
 				write_ppm(path, a->m->frame_rgb, M92_SCREEN_W, M92_SCREEN_H);
+				if (filter_arg > 0) {
+					int hw, hh;
+					const uint32_t *hi = hires_picture(a, NULL, filter_scale_arg ? filter_scale_arg : 4, &hw, &hh);
+					snprintf(path, sizeof(path), "%s/hook_%d_hi.ppm", dump_dir, i + 1);
+					if (hi) write_ppm(path, hi, hw, hh);
+				}
 				if (getenv("HOOK_PF_DUMP")) {   /* debug: the three playfields, whole */
 					static uint32_t pf[1024 * 512];
 					for (int l = 0; l < 3; l++) {
@@ -1436,6 +1514,13 @@ static int run_headless(App *a, int frames, const char *dump)
 		if (replay_save(a, name, sizeof(name))) printf("replay saved: replays/%s\n", name);
 	}
 	coverage_write(a);
+	if (a->m->renderer == M92_RENDER_COMPARE && a->m->nv) {
+		const NvVideo *v = a->m->nv;
+		printf("renderer compare: %llu frames, %llu differ", (unsigned long long)v->frames_compared, (unsigned long long)v->frames_differing);
+		if (v->frames_differing) printf(" (first: frame %llu; at most %u pixels)", (unsigned long long)v->first_differing, v->worst_pixels);
+		printf("; up to %u bands a frame\n", v->most_bands);
+		if (v->frames_differing || !v->frames_compared) return 3;
+	}
 	return 0;
 }
 
@@ -1494,6 +1579,18 @@ int main(int argc, char **argv)
 			title_path = argv[++i];
 		}
 		else if (!strcmp(argv[i], "--sprites") && i + 2 < argc) { sprites_frame = atoi(argv[++i]); sprites_dir = argv[++i]; }
+		else if (!strcmp(argv[i], "--renderer") && i + 1 < argc) {
+			const char *r = argv[++i];
+			renderer_arg = !strcmp(r, "board") ? M92_RENDER_BOARD : !strcmp(r, "native") ? M92_RENDER_NATIVE : !strcmp(r, "compare") ? M92_RENDER_COMPARE : -1;
+			if (renderer_arg < 0) { fprintf(stderr, "--renderer: board, native or compare\n"); return 2; }
+		}
+		else if (!strcmp(argv[i], "--filter") && i + 1 < argc) {   /* off|sharp|soft [SCALE]: this run only; --dump-frames writes hook_N_hi.ppm too */
+			const char *f = argv[++i];
+			a->cfg.filter = !strcmp(f, "sharp") ? HIRES_SHARP : !strcmp(f, "soft") ? HIRES_SOFT : HIRES_OFF;
+			filter_arg = a->cfg.filter;
+			if (i + 1 < argc && argv[i + 1][0] >= '2' && argv[i + 1][0] <= '4' && !argv[i + 1][1]) filter_scale_arg = argv[++i][0] - '0';
+		}
+		else if (!strcmp(argv[i], "--render-split") && i + 1 < argc) render_split_arg = atoi(argv[++i]);   /* tests: many bands a frame */
 		else if (!strcmp(argv[i], "--layers") && i + 1 < argc) debug_layers = (int)strtol(argv[++i], NULL, 16);   /* bits 0-2 playfields, 3 sprites */
 		else if (!strcmp(argv[i], "--chip-dump") && i + 1 < argc) {   /* FILE [SECONDS] [TUNE]: the chips' writes, as text */
 			chip_dump = argv[++i];

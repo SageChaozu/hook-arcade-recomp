@@ -1,0 +1,337 @@
+/*
+ * nv_video.c - the native video renderer: a frame drawn whole from the video
+ * chips' state, captured band by band (see nv_video.h).
+ *
+ * What the chips do with that state is the board's (the scroll offsets, how
+ * the rowscroll table is read, which pens of a tile are in front); how it is
+ * drawn is this renderer's own: planes, then one composition.
+ */
+#include "nv_video.h"
+#include <stdlib.h>
+#include <string.h>
+
+NvVideo *nv_create(void)
+{
+	return (NvVideo *)calloc(1, sizeof(NvVideo));
+}
+
+struct NvHires {
+	uint16_t *plane[NV_PLANES];     /* each scaled, up to 4x */
+	uint16_t *half;                 /* Scale4x's 2x step */
+};
+
+void nv_destroy(NvVideo *v)
+{
+	if (!v) return;
+	if (v->hi) {
+		for (int k = 0; k < NV_PLANES; k++) free(v->hi->plane[k]);
+		free(v->hi->half);
+		free(v->hi);
+	}
+	free(v);
+}
+
+void nv_frame_begin(NvVideo *v)
+{
+	v->frame.nbands = v->frame.nvram = v->frame.nsprites = 0;
+}
+
+/* ---- capture ---------------------------------------------------------------- */
+
+static void regs_of(const M92 *m, NvRegs *r)
+{
+	memset(r, 0, sizeof(*r));
+	memcpy(r->pf_vram_base, m->pf_vram_base, sizeof(r->pf_vram_base));
+	memcpy(r->pf_control, m->pf_control, sizeof(r->pf_control));
+	memcpy(r->pf_master_control, m->pf_master_control, sizeof(r->pf_master_control));
+	r->videocontrol = m->videocontrol;
+	r->layer_mask = m->layer_mask;
+}
+
+void nv_capture(NvVideo *v, const M92 *m, int y0, int y1)
+{
+	NvFrame *f = &v->frame;
+	if (y1 <= y0) return;
+	if (f->nbands == NV_MAX_BANDS) {
+		/* more bands than kept (the game never does this): the last one stretches, with the state as it is now */
+		NvBand *b = &f->band[f->nbands - 1];
+		b->y1 = (int16_t)y1;
+		regs_of(m, &b->r);
+		memcpy(f->vram[b->vram], m->vram, sizeof(f->vram[0]));
+		memcpy(f->sprites[b->sprites], m->spriteram_buffer, sizeof(f->sprites[0]));
+		return;
+	}
+	NvBand *b = &f->band[f->nbands++];
+	b->y0 = (int16_t)y0;
+	b->y1 = (int16_t)y1;
+	regs_of(m, &b->r);
+	/* the video RAM and sprite list: a band that saw the same bytes as the one before shares its copy */
+	if (f->nvram && !memcmp(f->vram[f->nvram - 1], m->vram, sizeof(f->vram[0])))
+		b->vram = (uint8_t)(f->nvram - 1);
+	else {
+		memcpy(f->vram[f->nvram], m->vram, sizeof(f->vram[0]));
+		b->vram = (uint8_t)f->nvram++;
+	}
+	if (f->nsprites && !memcmp(f->sprites[f->nsprites - 1], m->spriteram_buffer, sizeof(f->sprites[0])))
+		b->sprites = (uint8_t)(f->nsprites - 1);
+	else {
+		memcpy(f->sprites[f->nsprites], m->spriteram_buffer, sizeof(f->sprites[0]));
+		b->sprites = (uint8_t)f->nsprites++;
+	}
+}
+
+/* ---- playfields ------------------------------------------------------------- */
+
+/* What a tile's pen does, by playfield (0: playfields 0 and 1, 1: playfield 2, the bottom one) and the tile's
+ * priority group: 0 not drawn, NV_PF_BACK drawn, NV_PF_FRONT drawn and in front (of sprites that go behind). */
+static uint16_t pen_role[2][3][16];
+
+static void pen_roles_init(void)
+{
+	static int done;
+	if (done) return;
+	/* the chips' transparency masks (a set bit: that pen is clear) in their front and back halves */
+	static const uint16_t front_clear[3] = { 0xffff, 0x00ff, 0x0001 };
+	static const uint16_t back_clear[2][3] = { { 0x0001, 0xff01, 0xffff }, { 0x0000, 0xff00, 0xfffe } };
+	for (int k = 0; k < 2; k++)
+		for (int g = 0; g < 3; g++)
+			for (int pen = 0; pen < 16; pen++)
+				pen_role[k][g][pen] = (uint16_t)(!((front_clear[g] >> pen) & 1) ? NV_PF_FRONT
+					: !((back_clear[k][g] >> pen) & 1) ? NV_PF_BACK : 0);
+	done = 1;
+}
+
+static inline uint16_t vword(const uint8_t *vram, unsigned word)
+{
+	word &= 0x7fff;
+	return (uint16_t)(vram[word * 2] | (vram[word * 2 + 1] << 8));
+}
+
+static inline int wrap(int v, int n) { return ((v % n) + n) % n; }
+
+/* playfield `layer` over bitmap row y into its plane */
+static void playfield_row(NvPlanes *p, const uint8_t *tiles, const NvRegs *r, const uint8_t *vram, int layer, int y)
+{
+	const uint16_t ctl = r->pf_master_control[layer];
+	if (ctl & 0x10) return;   /* off */
+	const int wide = (ctl & 0x04) != 0;
+	const int width = wide ? 1024 : 512, cols = wide ? 128 : 64;
+	/* the chips' offsets: each playfield 2 pixels right of the one above it, and 128 lines of blanking */
+	const int dx = wide ? 2 * layer - 256 : 2 * layer, dy = -128;
+	const uint16_t base = r->pf_vram_base[layer];
+	const uint16_t (*role)[16] = pen_role[layer == 2];
+
+	const int ty = wrap(y - wrap(dy - (int)r->pf_control[layer][0], 512), 512);
+	const int rowscroll = (ctl & 0x40) ? vword(vram, (0xf400u + 0x400u * (unsigned)layer) / 2 + (unsigned)ty) : r->pf_control[layer][2];
+	const int xscroll = wrap(dx - rowscroll, width);
+	const int trow = ty >> 3, py = ty & 7;
+	const uint16_t bank = (uint16_t)((r->videocontrol >> 7) & 0x180);
+
+	uint16_t *pf = &p->key[layer][(y - M92_VIS_Y0) * M92_SCREEN_W];
+	for (int sx = 0; sx < M92_SCREEN_W; ) {
+		const int tx = wrap(sx + M92_VIS_X0 - xscroll, width);
+		const int px = tx & 7;
+		const unsigned w0 = 2u * (unsigned)(trow * cols + (tx >> 3)) + base;
+		const uint16_t attr = vword(vram, w0 + 1);
+		const unsigned code = (vword(vram, w0) + ((attr & 0x8000u) << 1)) & 0x7fff;
+		const uint16_t color = (uint16_t)(((attr & 0x7f) | bank) << 4);
+		const int flipx = (attr >> 9) & 1, flipy = (attr >> 10) & 1;
+		const uint16_t *rl = role[(attr & 0x100) ? 2 : ((attr & 0x80) ? 1 : 0)];
+		const uint8_t *src = &tiles[code * 64 + (flipy ? 7 - py : py) * 8];
+		int n = 8 - px;
+		if (sx + n > M92_SCREEN_W) n = M92_SCREEN_W - sx;
+		for (int k = 0; k < n; k++) {
+			const uint8_t pen = src[flipx ? 7 - (px + k) : px + k];
+			if (rl[pen]) pf[sx + k] = (uint16_t)(rl[pen] | (color + pen));
+		}
+		sx += n;
+	}
+}
+
+/* ---- sprites ------------------------------------------------------------------ */
+
+static void sprite_tile(NvPlanes *p, const uint8_t *gfx, uint16_t color, uint16_t flags, int flipx, int flipy, int sx, int sy, int y0, int y1)
+{
+	for (int yy = 0; yy < 16; yy++) {
+		const int y = sy + yy;
+		if (y < y0 || y >= y1) continue;
+		const uint8_t *src = &gfx[(flipy ? 15 - yy : yy) * 16];
+		const int row = (y - M92_VIS_Y0) * M92_SCREEN_W;
+		for (int xx = 0; xx < 16; xx++) {
+			const int x = sx + xx - M92_VIS_X0;
+			if (x < 0 || x >= M92_SCREEN_W) continue;
+			const uint8_t pen = src[flipx ? 15 - xx : xx];
+			if (!pen || p->key[3][row + x]) continue;   /* clear, or a sprite before it in the list is here */
+			p->key[3][row + x] = (uint16_t)(flags | (color + pen));
+		}
+	}
+}
+
+/* the band's sprite list over rows [y0, y1) into the sprite plane */
+static void sprites_band(NvPlanes *p, const uint8_t *sprite_gfx, const NvRegs *r, const uint16_t *list, int y0, int y1)
+{
+	const int pri_on = (r->videocontrol >> 13) & 1;
+	const unsigned cmask = pri_on ? 0x7f : 0xff, chigh = ((r->videocontrol >> 15) & 1) ? 0x100 : 0;
+	for (int offs = 0; offs < 0x400; ) {
+		const uint16_t *e = &list[offs];
+		const int numcols = 1 << ((e[0] >> 11) & 3), numrows = 1 << ((e[0] >> 9) & 3);
+		offs += 4 * numcols;
+		const unsigned code = e[1];
+		const uint16_t color = (uint16_t)(((e[2] & cmask) | chigh) << 4);
+		/* behind the front pens: all sprites while their priority bits are off, else those without bit 7 */
+		const uint16_t flags = (uint16_t)(NV_SPR_SET | (!pri_on || !(e[2] & 0x80) ? NV_SPR_BEHIND : 0));
+		const int flipx = (e[2] >> 8) & 1, flipy = (e[2] >> 9) & 1;
+		int x = ((e[3] & 0x1ff) - 16) & 0x1ff;
+		const int y = 384 - 16 - (e[0] & 0x1ff);
+		if (flipx) x += 16 * (numcols - 1);
+		for (int col = 0; col < numcols; col++) {
+			/* the tiles of a column go up the screen from its bottom row */
+			for (int row = 0; row < numrows; row++) {
+				const unsigned t = code + 8u * (unsigned)col + (unsigned)(flipy ? row : numrows - 1 - row);
+				const uint8_t *gfx = &sprite_gfx[(t & 0x7fff) * 256];
+				sprite_tile(p, gfx, color, flags, flipx, flipy, x, y - row * 16, y0, y1);
+				sprite_tile(p, gfx, color, flags, flipx, flipy, x - 512, y - row * 16, y0, y1);   /* (x wraps at 512) */
+			}
+			x += flipx ? -16 : 16;
+		}
+	}
+}
+
+/* ---- the frame ------------------------------------------------------------------ */
+
+/* The planes into one picture. Playfields bottom (2) to top (0), each drawn where it has a pen; a pixel is "front" if
+ * any of them put a front pen there (on the board a later back pen does not take that away). Then the sprite there
+ * shows unless it goes behind and the pixel is front. A NULL plane is empty. */
+static void compose(uint16_t *const plane[NV_PLANES], int n, uint16_t *out)
+{
+	const uint16_t *l2 = plane[2], *l1 = plane[1], *l0 = plane[0], *sp = plane[3];
+	for (int i = 0; i < n; i++) {
+		unsigned pf = 0, front = 0, k;
+		if (l2 && (k = l2[i])) { pf = k; front |= k; }
+		if (l1 && (k = l1[i])) { pf = k; front |= k; }
+		if (l0 && (k = l0[i])) { pf = k; front |= k; }
+		const unsigned s = sp ? sp[i] : 0;
+		out[i] = (uint16_t)(((s && !((s & NV_SPR_BEHIND) && (front & NV_PF_FRONT))) ? s : pf) & NV_INDEX);
+	}
+}
+
+void nv_render(NvVideo *v, M92 *m, uint16_t *out)
+{
+	pen_roles_init();
+	const uint8_t *tiles = m92_tile(m, 0), *sprite_gfx = m92_sprite_tile(m, 0);
+	NvPlanes *p = &v->planes;
+	const NvFrame *f = &v->frame;
+	memset(p->key, 0, sizeof(p->key));
+	for (int b = 0; b < f->nbands; b++) {
+		const NvBand *band = &f->band[b];
+		const uint8_t *vram = f->vram[band->vram];
+		for (int y = band->y0; y < band->y1; y++)
+			for (int layer = 2; layer >= 0; layer--)
+				if (band->r.layer_mask & (1u << layer))
+					playfield_row(p, tiles, &band->r, vram, layer, y);
+		if (!(band->r.videocontrol & 0x80) && (band->r.layer_mask & 8))
+			sprites_band(p, sprite_gfx, &band->r, f->sprites[band->sprites], band->y0, band->y1);
+	}
+	p->valid = 1;
+	uint16_t *planes[NV_PLANES] = { p->key[0], p->key[1], p->key[2], p->key[3] };
+	compose(planes, M92_SCREEN_W * M92_SCREEN_H, out);
+}
+
+/* ---- higher resolutions ------------------------------------------------------------ */
+
+/* Scale2x (AdvMAME2x): each pixel E becomes 2x2; a corner takes the colour of the two neighbours that meet there
+ * when they are alike and the edge runs on. Keys are compared whole, so "nothing here" is a colour of its own. */
+static void scale2x(const uint16_t *src, int w, int h, uint16_t *dst)
+{
+	const int dw = 2 * w;
+	for (int y = 0; y < h; y++) {
+		const uint16_t *up = src + (y > 0 ? y - 1 : y) * w, *row = src + y * w, *dn = src + (y < h - 1 ? y + 1 : y) * w;
+		uint16_t *d0 = dst + 2 * y * dw, *d1 = d0 + dw;
+		for (int x = 0; x < w; x++) {
+			const uint16_t B = up[x], H = dn[x], E = row[x], D = row[x > 0 ? x - 1 : x], F = row[x < w - 1 ? x + 1 : x];
+			uint16_t e0 = E, e1 = E, e2 = E, e3 = E;
+			if (B != H && D != F) {
+				if (D == B) e0 = D;
+				if (B == F) e1 = F;
+				if (D == H) e2 = D;
+				if (H == F) e3 = F;
+			}
+			d0[2 * x] = e0; d0[2 * x + 1] = e1; d1[2 * x] = e2; d1[2 * x + 1] = e3;
+		}
+	}
+}
+
+/* Scale3x (AdvMAME3x) */
+static void scale3x(const uint16_t *src, int w, int h, uint16_t *dst)
+{
+	const int dw = 3 * w;
+	for (int y = 0; y < h; y++) {
+		const uint16_t *up = src + (y > 0 ? y - 1 : y) * w, *row = src + y * w, *dn = src + (y < h - 1 ? y + 1 : y) * w;
+		uint16_t *d0 = dst + 3 * y * dw, *d1 = d0 + dw, *d2 = d1 + dw;
+		for (int x = 0; x < w; x++) {
+			const int l = x > 0 ? x - 1 : x, r = x < w - 1 ? x + 1 : x;
+			const uint16_t A = up[l], B = up[x], C = up[r], D = row[l], E = row[x], F = row[r], G = dn[l], H = dn[x], I = dn[r];
+			uint16_t o[9] = { E, E, E, E, E, E, E, E, E };
+			if (B != H && D != F) {
+				if (D == B) o[0] = D;
+				if ((D == B && E != C) || (B == F && E != A)) o[1] = B;
+				if (B == F) o[2] = F;
+				if ((D == B && E != G) || (D == H && E != A)) o[3] = D;
+				if ((B == F && E != I) || (H == F && E != C)) o[5] = F;
+				if (D == H) o[6] = D;
+				if ((D == H && E != I) || (H == F && E != G)) o[7] = H;
+				if (H == F) o[8] = F;
+			}
+			d0[3 * x] = o[0]; d0[3 * x + 1] = o[1]; d0[3 * x + 2] = o[2];
+			d1[3 * x] = o[3]; d1[3 * x + 1] = o[4]; d1[3 * x + 2] = o[5];
+			d2[3 * x] = o[6]; d2[3 * x + 1] = o[7]; d2[3 * x + 2] = o[8];
+		}
+	}
+}
+
+static void nearest(const uint16_t *src, int w, int h, int s, uint16_t *dst)
+{
+	for (int y = 0; y < h * s; y++) {
+		const uint16_t *row = src + (y / s) * w;
+		uint16_t *d = dst + y * w * s;
+		for (int x = 0; x < w; x++)
+			for (int k = 0; k < s; k++) *d++ = row[x];
+	}
+}
+
+int nv_upscale(NvVideo *v, int scale, int how, uint16_t *out)
+{
+	if (!v->planes.valid || scale < 2 || scale > 4) return 0;
+	const int W = M92_SCREEN_W, H = M92_SCREEN_H;
+	if (!v->hi) {
+		struct NvHires *hi = (struct NvHires *)calloc(1, sizeof(*hi));
+		if (!hi) return 0;
+		for (int k = 0; k < NV_PLANES; k++) hi->plane[k] = (uint16_t *)malloc(sizeof(uint16_t) * W * H * 16);
+		hi->half = (uint16_t *)malloc(sizeof(uint16_t) * W * H * 4);
+		v->hi = hi;
+		int ok = hi->half != NULL;
+		for (int k = 0; k < NV_PLANES; k++) ok = ok && hi->plane[k];
+		if (!ok) {
+			for (int k = 0; k < NV_PLANES; k++) free(hi->plane[k]);
+			free(hi->half);
+			free(hi);
+			v->hi = NULL;
+			return 0;
+		}
+	}
+	uint16_t *planes[NV_PLANES];
+	for (int k = 0; k < NV_PLANES; k++) {
+		const uint16_t *src = v->planes.key[k];
+		/* (a plane with nothing in it, as a playfield that is off: not scaled, and left out) */
+		int any = 0;
+		for (int i = 0; i < W * H && !any; i++) any = src[i] != 0;
+		if (!any) { planes[k] = NULL; continue; }
+		planes[k] = v->hi->plane[k];
+		if (how == NV_SCALE_EDGES && scale == 2) scale2x(src, W, H, planes[k]);
+		else if (how == NV_SCALE_EDGES && scale == 3) scale3x(src, W, H, planes[k]);
+		else if (how == NV_SCALE_EDGES) { scale2x(src, W, H, v->hi->half); scale2x(v->hi->half, 2 * W, 2 * H, planes[k]); }
+		else nearest(src, W, H, scale, planes[k]);
+	}
+	compose(planes, W * H * scale * scale, out);
+	return 1;
+}

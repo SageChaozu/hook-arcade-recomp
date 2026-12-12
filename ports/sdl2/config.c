@@ -10,6 +10,7 @@ void settings_defaults(Settings *s)
 {
 	memset(s, 0, sizeof(*s));
 	s->scale = 3;
+	s->renderer = 1;   /* (M92_RENDER_NATIVE) */
 	s->integer_scale = 1;
 	s->vsync = 1;
 	s->volume = 80;
@@ -71,6 +72,9 @@ void settings_load(Settings *s, const char *path)
 		else if (!strcmp(k, "vsync")) s->vsync = iv;
 		else if (!strcmp(k, "volume")) s->volume = iv < 0 ? 0 : (iv > 100 ? 100 : iv);
 		else if (!strcmp(k, "show_fps")) s->show_fps = iv;
+		else if (!strcmp(k, "renderer")) s->renderer = iv ? 1 : 0;
+		else if (!strcmp(k, "filter")) s->filter = iv < 0 || iv >= HIRES_COUNT ? 0 : iv;
+		else if (!strcmp(k, "filter_scale")) s->filter_scale = iv < 2 ? 0 : (iv > 4 ? 4 : iv);
 		else if (!strcmp(k, "menu_theme")) s->menu_theme = 1;   /* (the title theme waits for an unlock: the jig for now, whatever was saved) */
 		else if (!strcmp(k, "music_volume")) s->music_volume = iv < 0 ? 0 : (iv > 100 ? 100 : iv);
 		else if (!strcmp(k, "dsw")) s->dsw = iv & 0xffff;
@@ -134,6 +138,9 @@ void settings_save(const Settings *s, const char *path)
 	fprintf(f, "# Hook recompiled - settings (written on exit)\n[video]\n");
 	fprintf(f, "scale = %d\nfullscreen = %d\ninteger_scale = %d\nsmooth = %d\nscanlines = %d\nvsync = %d\nshow_fps = %d\n",
 		s->scale, s->fullscreen, s->integer_scale, s->smooth, s->scanlines, s->vsync, s->show_fps);
+	fprintf(f, "# 0: the board's renderer (the video chips imitated, the reference); 1: the native renderer (F9 switches)\nrenderer = %d\n", s->renderer);
+	fprintf(f, "# the native renderer at a higher resolution: 0 off (the arcade's pixels), 1 sharp edges, 2 soft edges; filter_scale 2-4, or 0: as the window needs\n"
+		"filter = %d\nfilter_scale = %d\n", s->filter, s->filter_scale);
 	fprintf(f, "[audio]\nvolume = %d\nmusic_volume = %d\nmenu_theme = %d\naudio_latency_ms = %d\n", s->volume, s->music_volume, s->menu_theme, s->audio_latency_ms);
 	fprintf(f, "[game]\n# the DIP switches as the board's port 0x04 reads them (MAME's defaults: 0xffbf)\n");
 	fprintf(f, "dsw = 0x%04x\nfour_players = %d\nautofire = %d\nrewind_seconds = %d\nrecompiled = %d\n",

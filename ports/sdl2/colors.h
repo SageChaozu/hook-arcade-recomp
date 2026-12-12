@@ -60,6 +60,7 @@ void colors_shift(ColorSet *s, int what, int dir, bool clothes);   /* what: 0 hu
 void colors_session(struct App *a);                                   /* a game begins: nobody has colours yet */
 void colors_player(struct App *a, int seat, int ch, const uint16_t c[16]);   /* a player's colours from now on (c NULL: the game's own) */
 bool colors_player_get(int seat, int *ch, uint16_t c[16]);            /* false: the game's own */
+void colors_lut(uint32_t *lut);   /* the seats' own colours over a palette (0x2000 entries of 0x00RRGGBB), as this frame wears them */
 void colors_frame(struct App *a);                                     /* once a frame of the game has been drawn */
 /* the controls of a seat this frame (bits as the board's: right 1, left 2, down 4, up 8, jump 0x40, attack 0x80,
  * set = pressed), and what the game is to be given of them: on the select screen the choice of colours takes them */

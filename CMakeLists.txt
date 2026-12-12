@@ -39,6 +39,7 @@ add_library(hook_runtime STATIC
 	runtime/cpu/v35.c
 	runtime/m92/m92.c
 	runtime/m92/m92_video.c
+	runtime/native/nv_video.c
 	runtime/m92/m92_sound.c
 	runtime/m92/m92_ym.cpp
 	runtime/rom/romset.c
@@ -105,6 +106,7 @@ add_executable(hook WIN32
 	ports/sdl2/practice.c
 	ports/sdl2/practice_art.c
 	ports/sdl2/colors.c
+	ports/sdl2/hires.c
 	ports/sdl2/demo.c
 	ports/sdl2/theme.c
 	ports/sdl2/art.c
@@ -158,6 +160,10 @@ if(HOOK_ROM)
 	enable_testing()
 	add_test(NAME cpu_diff COMMAND cpu_diff ${HOOK_ROM} 2)
 	add_test(NAME boot_headless COMMAND hook_console --rom ${HOOK_ROM} --headless --frames 600)
+	# the native renderer against the board's, every frame (attract mode); and with frames cut into many bands
+	add_test(NAME renderer_parity COMMAND hook_console --rom ${HOOK_ROM} --headless --frames 6000 --renderer compare)
+	add_test(NAME renderer_parity_bands COMMAND hook_console --rom ${HOOK_ROM} --headless --frames 3000 --renderer compare --render-split 13)
+	add_test(NAME hires_filters COMMAND hook_console --rom ${HOOK_ROM} --headless --frames 600 --renderer compare --filter soft 3)
 	add_test(NAME rollback_selftest COMMAND net_test ${HOOK_ROM} selftest 3000)
 	add_test(NAME netplay_2p COMMAND net_test ${HOOK_ROM} 2 900 60 5)
 	add_test(NAME netplay_4p COMMAND net_test ${HOOK_ROM} 4 900 120 8)

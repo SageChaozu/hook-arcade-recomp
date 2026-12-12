@@ -34,6 +34,9 @@ typedef struct Settings {
 	int music_volume;       /* 0-100: the menus' music */
 	int menu_theme;         /* 0: the title theme played by the game's sound chips (instruments from the ROM set), 1: the original jig */
 	int show_fps;
+	int renderer;           /* M92_RENDER_BOARD (the video chips imitated) or M92_RENDER_NATIVE (frames drawn whole) */
+	int filter;             /* HIRES_*: the picture at a higher resolution (native renderer only); 0, the arcade's pixels */
+	int filter_scale;       /* 2-4: how many times the size; 0: as the window needs (up to 4) */
 	int dsw;                /* the DIP switches (port 0x04) */
 	int four_players;       /* cabinet: 4 players (SW2:2 off) */
 	int autofire;           /* the attack button repeats while held */
@@ -150,6 +153,14 @@ void rewind_clear(App *a);
 /* overlay.c */
 void overlay_text(uint32_t *fb, int w, int h, int x, int y, const char *s, uint32_t color);
 void app_message(App *a, const char *fmt, ...);
+void app_renderer_toggle(App *a);   /* board <-> native (F9, the Video menu) */
+
+/* the picture at a higher resolution (hires.c), from the native renderer's planes */
+enum { HIRES_OFF, HIRES_SHARP, HIRES_SOFT, HIRES_COUNT };
+extern const char *const hires_names[HIRES_COUNT];
+/* this frame at `scale` (2-4) times the size, with what was drawn over it at 1x (`shown`: the 320x240 picture as
+ * presented, overlays and all; or NULL) laid on as blocks; NULL when the filter is off or there is nothing to scale */
+const uint32_t *hires_picture(App *a, const uint32_t *shown, int scale, int *w, int *h);
 void menu_open(App *a);
 bool menu_event(App *a, const SDL_Event *e);   /* true if consumed */
 bool menu_binding(void);   /* waiting for a new key or pad button */

@@ -10,6 +10,7 @@
  * prio_transpen's marking of every sprite pixel drawn or hidden.
  */
 #include "m92.h"
+#include "../native/nv_video.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -118,6 +119,7 @@ void m92_video_reset(M92 *m)
 	memset(m->frame_index, 0, sizeof(m->frame_index));
 	memset(m->frame_rgb, 0, sizeof(m->frame_rgb));
 	m->last_rendered_line = 0;
+	if (m->nv) nv_frame_begin(m->nv);
 }
 
 static inline uint16_t vram_w(const M92 *m, unsigned word)
@@ -287,6 +289,13 @@ void m92_render_lines(M92 *m, int y0, int y1)
 		return;
 	}
 	if (m->no_draw) { m->last_rendered_line = y1; return; }
+	if (m->renderer != M92_RENDER_BOARD) {
+		if (!m->nv && !(m->nv = nv_create())) m->renderer = M92_RENDER_BOARD;
+		else {
+			nv_capture(m->nv, m, y0, y1);   /* the chips' state over these lines, for the native renderer */
+			if (m->renderer == M92_RENDER_NATIVE) { m->last_rendered_line = y1; return; }
+		}
+	}
 	for (int y = y0; y < y1; y++) {
 		memset(&m->frame_index[(y - M92_VIS_Y0) * M92_SCREEN_W], 0, M92_SCREEN_W * sizeof(uint16_t));
 		memset(&m->pri_bitmap[(y - M92_VIS_Y0) * M92_SCREEN_W], 0, M92_SCREEN_W);
@@ -305,6 +314,22 @@ void m92_render_lines(M92 *m, int y0, int y1)
 void m92_finish_frame(M92 *m)
 {
 	m92_render_lines(m, m->last_rendered_line, M92_VIS_Y1);
+	if (!m->no_draw && m->nv && m->renderer == M92_RENDER_NATIVE)
+		nv_render(m->nv, m, m->frame_index);
+	else if (!m->no_draw && m->nv && m->renderer == M92_RENDER_COMPARE) {
+		struct NvVideo *v = m->nv;
+		nv_render(v, m, v->compare_index);
+		uint32_t differ = 0;
+		for (int i = 0; i < M92_SCREEN_W * M92_SCREEN_H; i++)
+			differ += (v->compare_index[i] & 0x1fff) != (m->frame_index[i] & 0x1fff);
+		v->frames_compared++;
+		if ((uint32_t)v->frame.nbands > v->most_bands) v->most_bands = (uint32_t)v->frame.nbands;
+		if (differ) {
+			if (!v->frames_differing++) v->first_differing = m->frame_number;
+			if (differ > v->worst_pixels) v->worst_pixels = differ;
+		}
+	}
+	if (m->nv) nv_frame_begin(m->nv);
 	if (!m->no_draw)
 		for (int i = 0; i < M92_SCREEN_W * M92_SCREEN_H; i++)
 			m->frame_rgb[i] = m->pen_rgb[m->frame_index[i] & 0x1fff];

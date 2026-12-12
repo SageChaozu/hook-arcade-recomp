@@ -68,6 +68,14 @@ typedef struct M92Event {
 	int param;
 } M92Event;
 
+/* how a frame's picture is made (M92.renderer) */
+enum {
+	M92_RENDER_BOARD,       /* the video chips imitated line range by line range (m92_video.c): the reference */
+	M92_RENDER_NATIVE,      /* the frame drawn whole from the chips' captured state (runtime/native/nv_video.c) */
+	M92_RENDER_COMPARE,     /* both: the board's picture shown, the native one checked against it (M92.nv's counts) */
+};
+struct NvVideo;
+
 typedef struct M92 {
 	/* --- state saved in save states starts here --- */
 	NecCpu main;
@@ -120,6 +128,11 @@ typedef struct M92 {
 	bool no_draw;                   /* the frame is run but not drawn (one run again after a correction online: nobody sees it,
 	                                 * and drawing is two thirds of a frame's work). The game cannot tell: drawing changes nothing it reads */
 	bool no_tunes;                  /* recordings: the game's commands to play a tune (1-0x1F) never reach the sound board: effects only */
+	uint8_t renderer;               /* M92_RENDER_*. Drawing changes nothing the game reads, so replays and online play do not
+	                                 * depend on it */
+	uint8_t render_split;           /* tests: the picture is also drawn up to every this many lines (as at a raster interrupt),
+	                                 * so frames have many bands; 0: only where the board draws */
+	struct NvVideo *nv;             /* the native renderer's frame and planes (made when first needed) */
 	uint8_t *power_on_state;        /* the whole saved state just after the first reset: every later reset starts from it, so a
 	                                 * board that has been running (menus, the title screen's art and music, another game) begins
 	                                 * exactly as a fresh one. Online matches and replays depend on it */
