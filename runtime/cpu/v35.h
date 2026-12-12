@@ -51,6 +51,12 @@ void v35_fix_pointers(NecCpu *cpu);
 unsigned v35_clock_divider(NecCpu *cpu);
 /* advance the time base by `clocks` input clocks (raises INTTB) */
 void v35_timebase(NecCpu *cpu, uint64_t clocks);
+/* a special function register written as the program would (offset 0-FF in the SFR area) */
+void v35_sfr_wr8(NecCpu *cpu, unsigned sfr, uint8_t d);
+/* the CPU idling in a program's main loop (seg:ip, interrupts on, stack ss:sp), and whether it is there
+ * with no interrupt being served or waiting: for a driver in native code that takes over from it */
+void v35_set_idle(NecCpu *cpu, uint16_t seg, uint16_t ip, uint16_t ss, uint16_t sp);
+int v35_is_idle(NecCpu *cpu, uint16_t seg, uint16_t ip);
 extern int v35_use_recompiled;
 
 /* the generated program (src/sound; src/soundj for the Japanese version) */

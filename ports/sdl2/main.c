@@ -10,6 +10,7 @@
  * file owns the window, the frame pacing and the hotkeys.
  */
 #include "app.h"
+#include "../../runtime/native/ns_replace.h"
 #include "native/nv_video.h"
 #include "colors.h"
 #include "game.h"
@@ -481,7 +482,7 @@ static void hotkey(App *a, SDL_Keycode k, bool shift)
 		case SDLK_F11: a->cfg.fullscreen = !a->cfg.fullscreen; apply_window_mode(a); break;
 		case SDLK_F12: save_screenshot(a); break;
 		case SDLK_F9: app_renderer_toggle(a); break;
-		case SDLK_F1: case SDLK_F3: case SDLK_F5: case SDLK_F7: case SDLK_F8:
+		case SDLK_F1: case SDLK_F3: case SDLK_F5: case SDLK_F7: case SDLK_F8: case SDLK_F10:
 			app_message(a, "NOT DURING AN ONLINE GAME"); break;
 		default: break;
 		}
@@ -500,8 +501,111 @@ static void hotkey(App *a, SDL_Keycode k, bool shift)
 	case SDLK_F11: a->cfg.fullscreen = !a->cfg.fullscreen; apply_window_mode(a); break;
 	case SDLK_F12: save_screenshot(a); break;
 	case SDLK_F9: app_renderer_toggle(a); break;
+	case SDLK_F10: app_sound_toggle(a); break;
 	default: break;
 	}
+}
+
+/* the build as other players are told it, before the sound driver's mark (create_machine) */
+static uint32_t build_base;
+#define BUILD_NATIVE_SOUND 0x50554e44u
+
+/* the sound driver changes the main CPU's timing a little (an idle count differs), so players need the same one */
+static void net_build_update(App *a)
+{
+	const bool native = a->snd && a->snd->want_driver == M92_SOUND_NATIVE && m92_sound_native_supported(a->snd);
+	a->np->game.build = build_base ^ (native ? BUILD_NATIVE_SOUND : 0);
+}
+
+void app_sound_toggle(App *a)
+{
+	if (a->mode == MODE_NETGAME || a->np->phase != NP_OFF) { app_message(a, "NOT DURING AN ONLINE GAME"); return; }
+	a->cfg.sound_driver = !a->cfg.sound_driver;
+	if (a->snd && m92_sound_driver(a->snd) != M92_SOUND_COMPARE) {
+		m92_sound_set_driver(a->snd, a->cfg.sound_driver ? M92_SOUND_NATIVE : M92_SOUND_BOARD);
+		net_build_update(a);
+	}
+	if (a->cfg.sound_driver && a->snd && !m92_sound_native_supported(a->snd)) app_message(a, "SOUND: BOARD (NO NATIVE DRIVER FOR THIS VERSION)");
+	else app_message(a, a->cfg.sound_driver ? "SOUND: NATIVE" : "SOUND: BOARD");
+}
+
+static const char *sound_dir_arg;   /* --sound-dir DIR: the music pack in that folder (this run only) */
+
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <dirent.h>
+#include <sys/stat.h>
+#endif
+
+/* the folders in packs/, sorted by name */
+static int pack_list(App *a, char names[][64], int max)
+{
+	int n = 0;
+#ifdef _WIN32
+	char pat[1100];
+	snprintf(pat, sizeof(pat), "%spacks/*", a->base_dir);
+	struct _finddata_t fd;
+	intptr_t h = _findfirst(pat, &fd);
+	if (h != -1) {
+		do if ((fd.attrib & _A_SUBDIR) && fd.name[0] != '.' && n < max && strlen(fd.name) < 64) snprintf(names[n++], 64, "%s", fd.name);
+		while (_findnext(h, &fd) == 0);
+		_findclose(h);
+	}
+#else
+	char dir[1100];
+	snprintf(dir, sizeof(dir), "%spacks", a->base_dir);
+	DIR *d = opendir(dir);
+	if (d) {
+		struct dirent *e;
+		while ((e = readdir(d)) && n < max) {
+			char path[1200];
+			struct stat st;
+			snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
+			if (e->d_name[0] != '.' && strlen(e->d_name) < 64 && !stat(path, &st) && S_ISDIR(st.st_mode)) snprintf(names[n++], 64, "%s", e->d_name);
+		}
+		closedir(d);
+	}
+#endif
+	for (int i = 0; i < n; i++)
+		for (int j = i + 1; j < n; j++)
+			if (strcmp(names[i], names[j]) > 0) { char t[64]; memcpy(t, names[i], 64); memcpy(names[i], names[j], 64); memcpy(names[j], t, 64); }
+	return n;
+}
+
+/* the music pack chosen (none: the game's own sound) */
+static void replace_load(App *a)
+{
+	if (!a->snd) return;
+	ns_replace_free(a->snd->repl);
+	a->snd->repl = NULL;
+	a->snd->ns_mute_music = 0;
+	for (int k = 0; k < 4; k++) a->snd->ga20_repl[k] = NULL;
+	if ((!sound_dir_arg && !a->cfg.music_pack[0]) || !a->cfg.replace_volume || !m92_sound_native_supported(a->snd)) return;
+	char dir[1200];
+	if (sound_dir_arg) snprintf(dir, sizeof(dir), "%s/", sound_dir_arg);
+	else snprintf(dir, sizeof(dir), "%spacks/%s/", a->base_dir, a->cfg.music_pack);
+	a->snd->repl = ns_replace_load(dir, a->roms.soundcpu, a->roms.samples);
+	if (!a->snd->repl) return;
+	a->snd->repl->gain = (float)a->cfg.replace_volume / 100.0f;
+	if (!a->snd->repl->name[0]) snprintf(a->snd->repl->name, sizeof(a->snd->repl->name), "%s", sound_dir_arg ? sound_dir_arg : a->cfg.music_pack);
+}
+
+void app_music_pack_next(App *a, int dir)
+{
+	char names[64][64];
+	const int n = pack_list(a, names, 64);
+	if (!n) { a->cfg.music_pack[0] = 0; replace_load(a); app_message(a, "NO MUSIC PACKS IN PACKS/"); return; }
+	/* none, then each folder */
+	int at = 0;
+	for (int i = 0; i < n; i++)
+		if (!strcmp(names[i], a->cfg.music_pack)) at = i + 1;
+	at = (at + (dir < 0 ? n : 1)) % (n + 1);
+	snprintf(a->cfg.music_pack, sizeof(a->cfg.music_pack), "%s", at ? names[at - 1] : "");
+	replace_load(a);
+	if (!at) app_message(a, "MUSIC PACK: NONE");
+	else if (!a->snd || !a->snd->repl) app_message(a, "MUSIC PACK %s HAS NO FILES", names[at - 1]);
+	else app_message(a, "MUSIC PACK: %s (%d FILES)%s", a->snd->repl->name, a->snd->repl->count, a->cfg.sound_driver ? "" : " - NATIVE DRIVER ONLY");
 }
 
 void app_renderer_toggle(App *a)
@@ -712,6 +816,7 @@ static void net_start(void *ctx, const NpSettings *s)
 
 static int renderer_arg = -1;   /* --renderer board|native|compare: this run only */
 static int render_split_arg;
+static int sound_arg = -1;   /* --sound board|native|compare: this run only */
 static int filter_arg = -1, filter_scale_arg;   /* --filter: this run only */
 
 static void create_machine(App *a)
@@ -725,6 +830,10 @@ static void create_machine(App *a)
 	a->m->renderer = (uint8_t)(renderer_arg >= 0 ? renderer_arg : (a->cfg.renderer ? M92_RENDER_NATIVE : M92_RENDER_BOARD));
 	v33_use_recompiled = a->cfg.recompiled;
 	v35_use_recompiled = a->cfg.recompiled;
+	m92_sound_set_driver(a->snd, sound_arg >= 0 ? sound_arg : (a->cfg.sound_driver ? M92_SOUND_NATIVE : M92_SOUND_BOARD));
+	if (a->snd->cmp && getenv("HOOK_SOUND_DEBUG")) a->snd->cmp->verbose = 1;
+	replace_load(a);
+	if (a->snd->repl) fprintf(stderr, "music pack: %s, %d files\n", a->snd->repl->name, a->snd->repl->count);
 	coverage_install(a);
 	m92_reset(a->m);
 	NpGame g = { a, m92_state_size(), net_save, net_load, net_run, net_start, 0 };
@@ -732,7 +841,9 @@ static void create_machine(App *a)
 	 * the board is run changes, as it did within 0.2.0: two such builds played the same game and were reported out of sync) */
 	g.build = rom_crc32((const uint8_t *)HOOK_VERSION, strlen(HOOK_VERSION));
 	if (a->m->power_on_state) g.build ^= rom_crc32(a->m->power_on_state, m92_state_size());
+	build_base = g.build;
 	np_init(a->np, &g, a->roms.info.id, a->cfg.player_name);
+	net_build_update(a);
 	np_set_rom_names(a->np, a->roms.info.title, a->roms.info.words);
 }
 
@@ -1295,6 +1406,12 @@ static void log_sound(M92 *m, uint8_t command)
 	printf("sound %llu %02x\n", (unsigned long long)m->frame_number, command);
 }
 
+static void trace_sound(M92 *m, int kind, unsigned value, int64_t when)
+{
+	static const char *const what[] = { "", "reset held", "reset released", "answer" };
+	printf("sound %llu +%lld %s %02x\n", (unsigned long long)m->frame_number, (long long)when, what[kind & 3], value);
+}
+
 static int debug_layers = -1;
 /* --watch LO-HI[r] [--watch-from FRAME]: every write (r: and read) of work RAM there: the frame, where
  * the program was (exact only with --interp), the address, the byte before and after */
@@ -1521,6 +1638,17 @@ static int run_headless(App *a, int frames, const char *dump)
 		printf("; up to %u bands a frame\n", v->most_bands);
 		if (v->frames_differing || !v->frames_compared) return 3;
 	}
+	if (a->snd->cmp) {
+		char line[512];
+		m92_sound_compare_report(a->snd, line, sizeof(line));
+		printf("%s\n", line);
+		/* The two cannot agree to the last cycle: the board's program takes its interrupts an instruction or two
+		 * late, and a command or a long tick within a few microseconds of a tick can fall to either side of it on
+		 * each (in the attract, a frame in a thousand). A routine done wrong shows in most frames. */
+		const M92SoundCompare *c = a->snd->cmp;
+		if (!c->frames_checked || c->frames_differing * 100 > c->frames_checked ||
+			c->ym_differing * 100 > c->ym_writes / 10 || c->ga_differing * 100 > c->ga_writes) return 3;
+	}
 	return 0;
 }
 
@@ -1560,6 +1688,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--dump-dir") && i + 1 < argc) dump_dir = argv[++i];
 		else if (!strcmp(argv[i], "--dump-mem") && i + 1 < argc) dump_mem = argv[++i];
 		else if (!strcmp(argv[i], "--wav") && i + 1 < argc) wav_path = argv[++i];
+		else if (!strcmp(argv[i], "--sound-dir") && i + 1 < argc) sound_dir_arg = argv[++i];
 		else if (!strcmp(argv[i], "--inputs") && i + 1 < argc) load_script(argv[++i]);
 		else if (!strcmp(argv[i], "--record")) headless_record = 1;
 		else if (!strcmp(argv[i], "--demo") && i + 1 < argc) demo_path = argv[++i];
@@ -1589,6 +1718,11 @@ int main(int argc, char **argv)
 			a->cfg.filter = !strcmp(f, "sharp") ? HIRES_SHARP : !strcmp(f, "soft") ? HIRES_SOFT : HIRES_OFF;
 			filter_arg = a->cfg.filter;
 			if (i + 1 < argc && argv[i + 1][0] >= '2' && argv[i + 1][0] <= '4' && !argv[i + 1][1]) filter_scale_arg = argv[++i][0] - '0';
+		}
+		else if (!strcmp(argv[i], "--sound") && i + 1 < argc) {
+			const char *r = argv[++i];
+			sound_arg = !strcmp(r, "board") ? M92_SOUND_BOARD : !strcmp(r, "native") ? M92_SOUND_NATIVE : !strcmp(r, "compare") ? M92_SOUND_COMPARE : -1;
+			if (sound_arg < 0) { fprintf(stderr, "--sound: board, native or compare\n"); return 2; }
 		}
 		else if (!strcmp(argv[i], "--render-split") && i + 1 < argc) render_split_arg = atoi(argv[++i]);   /* tests: many bands a frame */
 		else if (!strcmp(argv[i], "--layers") && i + 1 < argc) debug_layers = (int)strtol(argv[++i], NULL, 16);   /* bits 0-2 playfields, 3 sprites */
@@ -1632,7 +1766,7 @@ int main(int argc, char **argv)
 		}
 		else if (!strcmp(argv[i], "--train")) { a->sess.training = true; a->cfg.train_health = a->cfg.train_lives = a->cfg.train_time = 1; }
 		else if (!strcmp(argv[i], "--real-health")) a->cfg.train_health = 0;   /* (after --train: health is lost as in a game) */
-		else if (!strcmp(argv[i], "--log-sound")) m92_sound_log = log_sound;   /* each command to the sound board */
+		else if (!strcmp(argv[i], "--log-sound")) { m92_sound_log = log_sound; m92_sound_trace = trace_sound; }   /* each command to the sound board, its resets and answers */
 		else if (!strcmp(argv[i], "--dsw") && i + 1 < argc) a->cfg.dsw = (int)strtol(argv[++i], NULL, 16) & 0xffff;   /* this run only */
 		else if (!strcmp(argv[i], "--play-replay") && i + 1 < argc) headless_play = argv[++i];
 		else if (!strcmp(argv[i], "--export-mame") && i + 1 < argc) export_mame = argv[++i];

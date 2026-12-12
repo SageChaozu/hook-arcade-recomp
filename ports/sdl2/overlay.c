@@ -4,6 +4,7 @@
  * game's DIP switches and key bindings.
  */
 #include "app.h"
+#include "../../runtime/native/ns_replace.h"
 #include "ui.h"
 #include <stdio.h>
 #include <string.h>
@@ -266,7 +267,9 @@ static void menu_act(App *a, int dir)
 		case 1: s->music_volume += (dir ? dir : 1) * 10; if (s->music_volume > 100) s->music_volume = 0; if (s->music_volume < 0) s->music_volume = 100; break;
 		/* (the menu theme: not offered for now, see config.c) */
 		case 2: s->audio_latency_ms += (dir ? dir : 1) * 20; if (s->audio_latency_ms > 200) s->audio_latency_ms = 40; if (s->audio_latency_ms < 40) s->audio_latency_ms = 200; break;
-		case 3: if (!dir) { go_main(a); } break;
+		case 3: app_sound_toggle(a); break;
+		case 4: app_music_pack_next(a, dir); break;
+		case 5: if (!dir) { go_main(a); } break;
 		}
 		break;
 	case PAGE_GAME:
@@ -459,7 +462,10 @@ static const char *on_off(int v) { return v ? "On" : "Off"; }
 static const char *page_help_audio(const Settings *s)
 {
 	(void)s;
-	return "Lower latency answers faster; raise it if the sound crackles.";
+	return "Lower latency answers faster; raise it if the sound crackles.   Sound Driver: F10 switches between the "
+		"sound board (its CPU and chips imitated) and the native driver (the board's program as native code).   "
+		"Music Pack: with the native driver, a folder in packs/ plays in place of the game's music, effects and samples "
+		"(what it has no file for stays the original).";
 }
 
 static int page_items(App *a, UiItem *it, const char **title, const char **help)
@@ -516,6 +522,8 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 		ITEM("Volume", VAL("%d%%", s->volume));
 		ITEM("Menu Music", s->music_volume ? VAL("%d%%", s->music_volume) : "Off");
 		ITEM("Latency", VAL("%d ms", s->audio_latency_ms));
+		ITEM("Sound Driver", s->sound_driver ? "Native" : "Board");
+		ITEM("Music Pack", !s->music_pack[0] ? "None" : a->snd && a->snd->repl ? a->snd->repl->name : "(no files)");
 		ITEM("Back", NULL);
 		*help = page_help_audio(s);
 		break;

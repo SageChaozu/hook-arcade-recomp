@@ -20,6 +20,7 @@ enum { EV_DMA_DONE = 1, EV_SOUNDLATCH = 2, EV_SOUNDLATCH2 = 3, EV_PIC_UPDATE = 4
 
 int64_t m92_frame_attos(void) { return FRAME_ATTOS; }
 void (*m92_sound_log)(M92 *m, uint8_t command);
+void (*m92_sound_trace)(M92 *m, int kind, unsigned value, int64_t when);
 
 static void abort_main_slice(M92 *m)
 {
@@ -459,6 +460,7 @@ static void main_out16(void *ctx, uint32_t port, uint16_t data, uint16_t mask)
 	if (port == 0xc0) {
 		/* data != 0 releases the sound CPU's reset (CLEAR_LINE), 0 holds it */
 		int hold = data ? 0 : 1;
+		if (m92_sound_trace && hold != m->sound_reset) m92_sound_trace(m, hold ? 1 : 2, 0, main_now(m));
 		if (m->sound_reset && !hold)
 			m92_sound_reset(m->snd);
 		m->sound_reset = (uint8_t)hold;
@@ -610,6 +612,7 @@ static void run_event(M92 *m, M92Event *e)
 		latch_set_written(m, &m->soundlatch, 1);
 		break;
 	case EV_SOUNDLATCH2:
+		if (m92_sound_trace) m92_sound_trace(m, 3, (unsigned)e->param, e->when);
 		m->soundlatch2.value = (uint8_t)e->param;
 		latch_set_written(m, &m->soundlatch2, 1);
 		break;
@@ -700,6 +703,7 @@ void m92_run_frame(M92 *m)
 	m->frame_time -= FRAME_ATTOS;
 	m->main_time -= FRAME_ATTOS;
 	m92_sound_rebase(m->snd, to_sound(m, FRAME_ATTOS));
+	m92_sound_frame_end(m->snd);
 	for (int i = 0; i < m->nevents; i++)
 		m->events[i].when -= FRAME_ATTOS;
 	m->scanline = 0;

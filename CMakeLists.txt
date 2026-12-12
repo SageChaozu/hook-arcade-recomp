@@ -40,6 +40,8 @@ add_library(hook_runtime STATIC
 	runtime/m92/m92.c
 	runtime/m92/m92_video.c
 	runtime/native/nv_video.c
+	runtime/native/ns_sound.c
+	runtime/native/ns_replace.c
 	runtime/m92/m92_sound.c
 	runtime/m92/m92_ym.cpp
 	runtime/rom/romset.c
@@ -164,7 +166,14 @@ if(HOOK_ROM)
 	add_test(NAME renderer_parity COMMAND hook_console --rom ${HOOK_ROM} --headless --frames 6000 --renderer compare)
 	add_test(NAME renderer_parity_bands COMMAND hook_console --rom ${HOOK_ROM} --headless --frames 3000 --renderer compare --render-split 13)
 	add_test(NAME hires_filters COMMAND hook_console --rom ${HOOK_ROM} --headless --frames 600 --renderer compare --filter soft 3)
+	# the native sound driver beside the sound board, its RAM and chip writes checked after each frame
+	add_test(NAME sound_parity COMMAND hook_console --rom ${HOOK_ROM} --headless --frames 12000 --sound compare)
 	add_test(NAME rollback_selftest COMMAND net_test ${HOOK_ROM} selftest 3000)
+	# the same with the native sound driver (its state, saved and loaded back, must play the same)
+	add_test(NAME rollback_selftest_native COMMAND net_test ${HOOK_ROM} selftest 3000)
+	add_test(NAME netplay_4p_native COMMAND net_test ${HOOK_ROM} 4 900 120 8)
+	add_test(NAME netplay_stage_native COMMAND net_test ${HOOK_ROM} stages 2 1 60 5)
+	set_tests_properties(rollback_selftest_native netplay_4p_native netplay_stage_native PROPERTIES ENVIRONMENT HOOK_SOUND_DRIVER=native)
 	add_test(NAME netplay_2p COMMAND net_test ${HOOK_ROM} 2 900 60 5)
 	add_test(NAME netplay_4p COMMAND net_test ${HOOK_ROM} 4 900 120 8)
 	add_test(NAME netplay_punch COMMAND net_test ${HOOK_ROM} punch 600 30 0)

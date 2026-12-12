@@ -214,6 +214,14 @@ static uint8_t stages_input(Peer *p, int frame)
 	return v;
 }
 
+/* the sound driver: the board's (the default) or, with HOOK_SOUND_DRIVER=native, the native one */
+static M92Sound *sound_new(M92Sound *s)
+{
+	const char *e = getenv("HOOK_SOUND_DRIVER");
+	if (e && !strcmp(e, "native")) m92_sound_set_driver(s, M92_SOUND_NATIVE);
+	return s;
+}
+
 /* "drops": people leaving and coming back, on purpose and not (three players, so one is always looking on).
  * Each scenario prints what every peer was left with; it fails if a peer is left hanging, a match goes out of step,
  * or a new match cannot be made with the same people after one ended. */
@@ -222,7 +230,7 @@ static RomSet *drops_rs;
 static void drops_peer_new(Peer *p, int i)
 {
 	p->m = (M92 *)calloc(1, sizeof(M92));
-	p->snd = m92_sound_create(p->m, drops_rs->soundcpu, drops_rs->samples, hook_sound_decryption_table);
+	p->snd = sound_new(m92_sound_create(p->m, drops_rs->soundcpu, drops_rs->samples, hook_sound_decryption_table));
 	p->m->snd = p->snd;
 	m92_init(p->m, drops_rs->maincpu, drops_rs->gfx1, drops_rs->gfx2);
 	p->m->snd = p->snd;
@@ -411,7 +419,7 @@ static int selftest(RomSet *rs, int frames)
 	for (int i = 0; i < 2; i++) {
 		Peer *p = ps[i];
 		p->m = (M92 *)calloc(1, sizeof(M92));
-		p->snd = m92_sound_create(p->m, rs->soundcpu, rs->samples, hook_sound_decryption_table);
+		p->snd = sound_new(m92_sound_create(p->m, rs->soundcpu, rs->samples, hook_sound_decryption_table));
 		p->m->snd = p->snd;
 		m92_init(p->m, rs->maincpu, rs->gfx1, rs->gfx2);
 		p->m->snd = p->snd;
@@ -569,7 +577,7 @@ int main(int argc, char **argv)
 	for (int i = 0; i < players; i++) {
 		Peer *p = &peers[i];
 		p->m = (M92 *)calloc(1, sizeof(M92));
-		p->snd = m92_sound_create(p->m, rs.soundcpu, rs.samples, hook_sound_decryption_table);
+		p->snd = sound_new(m92_sound_create(p->m, rs.soundcpu, rs.samples, hook_sound_decryption_table));
 		p->m->snd = p->snd;
 		m92_init(p->m, rs.maincpu, rs.gfx1, rs.gfx2);
 		p->m->snd = p->snd;

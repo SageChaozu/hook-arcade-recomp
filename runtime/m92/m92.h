@@ -191,6 +191,8 @@ void m92_watch(M92 *m, uint32_t lo, uint32_t hi, bool reads, M92WatchFn fn);
 void m92_pic_set_irq(M92 *m, int irq, int state);
 void m92_sync_soundlatch2(M92 *m, uint8_t data);   /* written by the sound CPU */
 extern void (*m92_sound_log)(M92 *m, uint8_t command);   /* debugging: each command to the sound board */
+/* debugging: the sound board's reset (kind 1 held, 2 released) and its answers (3, value), with their time in the frame */
+extern void (*m92_sound_trace)(M92 *m, int kind, unsigned value, int64_t when);
 int64_t m92_frame_attos(void);
 
 #ifdef __cplusplus

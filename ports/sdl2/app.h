@@ -35,6 +35,9 @@ typedef struct Settings {
 	int menu_theme;         /* 0: the title theme played by the game's sound chips (instruments from the ROM set), 1: the original jig */
 	int show_fps;
 	int renderer;           /* M92_RENDER_BOARD (the video chips imitated) or M92_RENDER_NATIVE (frames drawn whole) */
+	int sound_driver;       /* 1: the sound driver in native code (runtime/native/ns_sound.c, the default); 0: the board's sound CPU */
+	char music_pack[64];    /* the folder in packs/ the native driver plays in place of the game's music, effects and samples ("": none) */
+	int replace_volume;     /* the pack's loudness, percent (40: about the board's own level for music mastered to full scale) */
 	int filter;             /* HIRES_*: the picture at a higher resolution (native renderer only); 0, the arcade's pixels */
 	int filter_scale;       /* 2-4: how many times the size; 0: as the window needs (up to 4) */
 	int dsw;                /* the DIP switches (port 0x04) */
@@ -154,6 +157,9 @@ void rewind_clear(App *a);
 void overlay_text(uint32_t *fb, int w, int h, int x, int y, const char *s, uint32_t color);
 void app_message(App *a, const char *fmt, ...);
 void app_renderer_toggle(App *a);   /* board <-> native (F9, the Video menu) */
+void app_sound_toggle(App *a);      /* the sound board <-> the native sound driver (F10, the Audio menu) */
+void app_music_pack_next(App *a, int dir);   /* the next music pack in packs/ (or none) */
+
 
 /* the picture at a higher resolution (hires.c), from the native renderer's planes */
 enum { HIRES_OFF, HIRES_SHARP, HIRES_SOFT, HIRES_COUNT };
