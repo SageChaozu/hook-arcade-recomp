@@ -1,0 +1,31 @@
+/* ng_wide.h - layer 3, the game's own routines for a wider screen (see ng_wide.c) */
+#ifndef HOOK_NG_WIDE_H
+#define HOOK_NG_WIDE_H
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* the most dots the arrivals can be moved out by (the native renderer's widest margin, NV_MAX_MARGIN) */
+#define NG_WIDE_MOST 56
+
+/* The game's lists of arrivals (who comes into each scene, where, and when the screen has scrolled how far),
+ * in `program` (a copy of the main CPU's program, 1 MB as the bus sees it): everyone the game brings in from
+ * beyond the screen's edges is moved `shift` dots further out (0-NG_WIDE_MOST), out of sight of a screen that
+ * many dots wider to each side. Returns how many were moved, or -1 if the lists were not found (the program
+ * is then left as it was). */
+int ng_wide_arrivals(uint8_t *program, int shift);
+
+struct M92;
+
+/* Everyone else who comes in from beyond the edges (what bosses bring or throw in, the players coming back in, what
+ * later scenes have): on each actor's first run (a hook where the actors' script player begins, `actor_entry`, a
+ * linear address), one that is not a player and starts within `shift` dots (and a little more) outside the arcade's
+ * screen is moved `shift` dots further out. The actor's byte 0xFF (never used by the game, cleared when it is made)
+ * says its first run is done: it is saved with the game. shift 0 takes the hook away. */
+void ng_wide_hook(struct M92 *m, uint32_t actor_entry, int shift);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

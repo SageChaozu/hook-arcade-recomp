@@ -13,6 +13,7 @@ void settings_defaults(Settings *s)
 	s->renderer = 1;   /* (M92_RENDER_NATIVE) */
 	s->sound_driver = 1;
 	s->replace_volume = 40;
+	s->hud_edges = 1;
 	s->integer_scale = 1;
 	s->vsync = 1;
 	s->volume = 80;
@@ -79,6 +80,8 @@ void settings_load(Settings *s, const char *path)
 		else if (!strcmp(k, "music_pack")) snprintf(s->music_pack, sizeof(s->music_pack), "%.63s", v);
 		else if (!strcmp(k, "replace_volume")) s->replace_volume = iv < 0 ? 0 : (iv > 200 ? 200 : iv);
 		else if (!strcmp(k, "filter")) s->filter = iv < 0 || iv >= HIRES_COUNT ? 0 : iv;
+		else if (!strcmp(k, "widescreen")) s->widescreen = iv < 0 || iv >= WIDE_COUNT ? 0 : iv;
+		else if (!strcmp(k, "hud_edges")) s->hud_edges = iv ? 1 : 0;
 		else if (!strcmp(k, "filter_scale")) s->filter_scale = iv < 2 ? 0 : (iv > 4 ? 4 : iv);
 		else if (!strcmp(k, "menu_theme")) s->menu_theme = 1;   /* (the title theme waits for an unlock: the jig for now, whatever was saved) */
 		else if (!strcmp(k, "music_volume")) s->music_volume = iv < 0 ? 0 : (iv > 100 ? 100 : iv);
@@ -148,6 +151,9 @@ void settings_save(const Settings *s, const char *path)
 	fprintf(f, "# 0: the board's renderer (the video chips imitated, the reference); 1: the native renderer (F9 switches)\nrenderer = %d\n", s->renderer);
 	fprintf(f, "# the native renderer at a higher resolution: 0 off (the arcade's pixels), 1 sharp edges, 2 soft edges; filter_scale 2-4, or 0: as the window needs\n"
 		"filter = %d\nfilter_scale = %d\n", s->filter, s->filter_scale);
+	fprintf(f, "# widescreen (native renderer): 0 off, the arcade's 4:3; 1 16:10; 2 16:9. Enemies then come from further out:\n"
+		"# a game's own rule, taken when it starts (kept in its replay, and the host's online)\nwidescreen = %d\n", s->widescreen);
+	fprintf(f, "# widescreen: 1 the players' panels at the picture's edges, 0 where the arcade has them\nhud_edges = %d\n", s->hud_edges);
 	fprintf(f, "[audio]\nvolume = %d\nmusic_volume = %d\nmenu_theme = %d\naudio_latency_ms = %d\n", s->volume, s->music_volume, s->menu_theme, s->audio_latency_ms);
 	fprintf(f, "[game]\n# the DIP switches as the board's port 0x04 reads them (MAME's defaults: 0xffbf)\n");
 	fprintf(f, "dsw = 0x%04x\nfour_players = %d\nautofire = %d\nrewind_seconds = %d\nrecompiled = %d\n",

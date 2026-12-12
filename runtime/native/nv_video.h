@@ -58,7 +58,13 @@ typedef struct NvFrame {
 	uint16_t sprites[NV_MAX_BANDS][0x400];   /* the sprite list (buffered sprite RAM) */
 } NvFrame;
 
-/* The planes, as last drawn (M92_SCREEN_W x M92_SCREEN_H). Each pixel is a key: the palette index (bits 0-12) and
+/* widescreen: the planes drawn wider than the board's 320, the same playfields and sprite list seen further to each
+ * side (the board's picture in the middle) */
+#define NV_MAX_W 432
+#define NV_MAX_MARGIN ((NV_MAX_W - M92_SCREEN_W) / 2)
+#define NV_HUD_ROWS 40              /* the players' panels, at the top */
+
+/* The planes, as last drawn (NvVideo.pw x M92_SCREEN_H). Each pixel is a key: the palette index (bits 0-12) and
  * what it is (bits 13-14); 0 is "nothing here". */
 #define NV_INDEX 0x1fff
 #define NV_PF_BACK (1u << 13)       /* playfields: a pen drawn */
@@ -67,7 +73,7 @@ typedef struct NvFrame {
 #define NV_SPR_BEHIND (2u << 13)    /* ... and it goes behind the playfields' front pens */
 #define NV_PLANES 4                 /* playfields 0-2, then the sprites */
 typedef struct NvPlanes {
-	uint16_t key[NV_PLANES][M92_SCREEN_W * M92_SCREEN_H];
+	uint16_t key[NV_PLANES][NV_MAX_W * M92_SCREEN_H];
 	int valid;                      /* drawn at least once */
 } NvPlanes;
 
@@ -87,6 +93,13 @@ typedef struct NvVideo {
 	uint32_t worst_pixels;          /* the most pixels that differed in a frame */
 	uint32_t most_bands;            /* the most bands a frame compared had */
 	struct NvHires *hi;             /* nv_upscale's buffers */
+	/* widescreen */
+	int margin;                     /* dots drawn to each side of the board's picture (0-NV_MAX_MARGIN; 0: off) */
+	int pw;                         /* the planes' width as last drawn: 320 + 2 * margin */
+	int hud_spread;                 /* widescreen: the HUD's top (playfield 0's first NV_HUD_ROWS) split to the edges, in the planes
+	                                 * and wide_index only (the frontend says when: a stage being played) */
+	int drawn_bands;                /* the bands of the frame last drawn (still in `frame` until the next capture) */
+	uint16_t wide_index[NV_MAX_W * M92_SCREEN_H];   /* the frame, pw wide (when margin > 0) */
 } NvVideo;
 
 NvVideo *nv_create(void);
@@ -95,9 +108,10 @@ void nv_destroy(NvVideo *v);
 void nv_frame_begin(NvVideo *v);
 /* rows [y0, y1) were shown with the board's video state as it is now */
 void nv_capture(NvVideo *v, const M92 *m, int y0, int y1);
-/* the frame captured, drawn: 320 x 240 palette indexes (into the board's palette) */
+/* the frame captured, drawn: 320 x 240 palette indexes (into the board's palette); with a margin, the whole of it
+ * (pw x 240) also in wide_index */
 void nv_render(NvVideo *v, M92 *m, uint16_t *out_index);
-/* the frame last rendered, at `scale` times the size (2-4): (320 * scale) x (240 * scale) palette indexes.
+/* the frame last rendered, at `scale` times the size (2-4): (pw * scale) x (240 * scale) palette indexes.
  * Returns 0 if there is no frame yet or no memory for it */
 int nv_upscale(NvVideo *v, int scale, int how, uint16_t *out_index);
 

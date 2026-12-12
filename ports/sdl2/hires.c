@@ -10,6 +10,7 @@
  * Everything that is drawn over the game's picture at 1x (the frame
  * counter, Practice's panels, the colour choice, Plus's marks) is laid on
  * as blocks wherever it changed a pixel, so all of it keeps working.
+ * With widescreen the picture is the renderer's whole width (its margins too).
  */
 #include "app.h"
 #include "colors.h"
@@ -18,7 +19,7 @@
 
 const char *const hires_names[HIRES_COUNT] = { "Off", "Sharp Edges", "Soft Edges" };
 
-#define HI_MAX (M92_SCREEN_W * 4 * M92_SCREEN_H * 4)
+#define HI_MAX (NV_MAX_W * 4 * M92_SCREEN_H * 4)
 static uint16_t hi_index[HI_MAX];
 static uint32_t hi_rgb[HI_MAX], hi_soft[HI_MAX];
 
@@ -46,7 +47,8 @@ const uint32_t *hires_picture(App *a, const uint32_t *shown, int scale, int *w, 
 	if (scale < 2) scale = 2;
 	if (scale > 4) scale = 4;
 	if (!nv_upscale(m->nv, scale, NV_SCALE_EDGES, hi_index)) return NULL;
-	const int W = M92_SCREEN_W * scale, H = M92_SCREEN_H * scale;
+	const int PW = m->nv->pw ? m->nv->pw : M92_SCREEN_W, margin = (PW - M92_SCREEN_W) / 2;   /* (widescreen: wider, the board's picture in the middle) */
+	const int W = PW * scale, H = M92_SCREEN_H * scale;
 	/* the palette as this frame shows it, with the players' own colours */
 	static uint32_t lut[0x2000];
 	memcpy(lut, m->pen_rgb, sizeof(lut));
@@ -61,7 +63,7 @@ const uint32_t *hires_picture(App *a, const uint32_t *shown, int scale, int *w, 
 				const int i = y * M92_SCREEN_W + x;
 				if (shown[i] == m->frame_rgb[i]) continue;
 				for (int yy = 0; yy < scale; yy++) {
-					uint32_t *d = pic + (y * scale + yy) * W + x * scale;
+					uint32_t *d = pic + (y * scale + yy) * W + (x + margin) * scale;
 					for (int xx = 0; xx < scale; xx++) d[xx] = shown[i];
 				}
 			}

@@ -325,10 +325,11 @@ void m92_watch(M92 *m, uint32_t lo, uint32_t hi, bool reads, M92WatchFn fn)
 	watch_fn = fn;
 	watch_lo = lo;
 	watch_hi = hi;
-	if (!fn || lo < 0xe0000 || hi > 0xeffff || hi < lo) { watch_fn = NULL; return; }
-	for (uint32_t pg = lo >> 12; pg <= hi >> 12; pg++) {
+	/* (work RAM, or video RAM and the video chips' registers, D0000-FFFFF: writes only) */
+	if (!fn || lo < 0xd0000 || hi < lo) { watch_fn = NULL; return; }
+	for (uint32_t pg = lo >> 12; pg <= hi >> 12 && pg < 0xf0; pg++) {
 		m->bus.wpage[pg] = NULL;
-		if (reads) m->bus.rpage[pg] = NULL;
+		if (reads && pg >= 0xe0) m->bus.rpage[pg] = NULL;
 	}
 }
 
@@ -369,6 +370,11 @@ static void main_write16(void *ctx, uint32_t a, uint16_t data, uint16_t mask)
 				if (watch_fn && a + k >= watch_lo && a + k <= watch_hi) watch_fn(m, a + k, 1, before, now);
 			}
 		return;
+	}
+	if (watch_fn && a >= watch_lo && a <= watch_hi && (a < 0xe0000 || a >= 0xf0000)) {
+		const uint16_t before = a >= 0xd0000 && a < 0xe0000 ? (uint16_t)(m->vram[a - 0xd0000] | m->vram[a - 0xd0000 + 1] << 8) : 0;
+		watch_fn(m, a, 1, (uint8_t)before, (uint8_t)data);
+		if (mask & 0xff00) watch_fn(m, a + 1, 1, (uint8_t)(before >> 8), (uint8_t)(data >> 8));
 	}
 	if (a >= 0xd0000 && a < 0xe0000) {   /* VRAM (page writes normally) */
 		unsigned o = a - 0xd0000;
@@ -746,6 +752,9 @@ void m92_state_load(M92 *m, const uint8_t *in)
 	m->main.code_lo = keep.code_lo;
 	m->main.code_hi = keep.code_hi;
 	m->main.on_interp_miss = keep.on_interp_miss;
+	m->main.hook_pc = keep.hook_pc;
+	m->main.on_hook = keep.on_hook;
+	m->main.hook_ctx = keep.hook_ctx;
 	m->main.ext = keep.ext;
 	m->main.interp_steps = keep.interp_steps;
 	m92_sound_state_load(m->snd, in + (STATE_END - STATE_BEGIN) + sizeof(NecCpu));

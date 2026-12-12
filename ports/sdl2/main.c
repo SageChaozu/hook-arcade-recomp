@@ -155,8 +155,10 @@ static void debug_keys(void)
 	}
 }
 static uint32_t screen_buf[M92_SCREEN_W * M92_SCREEN_H];
-static uint32_t scan_buf[M92_SCREEN_W * M92_SCREEN_H * 2];
-static uint32_t scan_hi[M92_SCREEN_W * 4 * M92_SCREEN_H * 4];
+static uint32_t scan_buf[NV_MAX_W * M92_SCREEN_H * 2];
+static uint32_t scan_hi[NV_MAX_W * 4 * M92_SCREEN_H * 4];
+static uint32_t wide_buf[NV_MAX_W * M92_SCREEN_H];   /* widescreen: the picture with its margins */
+static int logical_w = M92_SCREEN_W;   /* the renderer's logical size's width, as last set */
 
 static void path_join(char *out, size_t n, const char *dir, const char *file)
 {
@@ -294,7 +296,7 @@ static void apply_window_mode(App *a)
 {
 	SDL_SetWindowFullscreen(a->win, a->cfg.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
 	if (!a->cfg.fullscreen)
-		SDL_SetWindowSize(a->win, M92_SCREEN_W * a->cfg.scale, M92_SCREEN_H * a->cfg.scale);
+		SDL_SetWindowSize(a->win, logical_w * a->cfg.scale, M92_SCREEN_H * a->cfg.scale);
 	SDL_RenderSetIntegerScale(a->ren, a->cfg.integer_scale ? SDL_TRUE : SDL_FALSE);
 }
 
@@ -304,7 +306,51 @@ static void recreate_texture(App *a)
 	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, a->cfg.smooth ? "linear" : "nearest");
 	int h = a->cfg.scanlines ? M92_SCREEN_H * 2 : M92_SCREEN_H;
 	a->tex = SDL_CreateTexture(a->ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, M92_SCREEN_W, h);
-	SDL_RenderSetLogicalSize(a->ren, M92_SCREEN_W, M92_SCREEN_H);
+	SDL_RenderSetLogicalSize(a->ren, logical_w, M92_SCREEN_H);
+}
+
+const char *const wide_names[WIDE_COUNT] = { "Off (4:3)", "16:10", "16:9" };
+
+void app_wide_apply(App *a, int margin)
+{
+	if (!a->m || !a->m->nv) return;
+	NvVideo *v = a->m->nv;
+	v->margin = margin;
+	/* the HUD split to the edges only while a stage is played (playfield 0 is the title, the maps... otherwise) */
+	v->hud_spread = margin > 0 && a->cfg.hud_edges && game_running(a->m) && !memcmp(&a->m->ram[0x0a], "TSEG", 4);
+}
+
+void app_wide_picture(App *a, const uint32_t *shown, uint32_t *rgb)
+{
+	static uint32_t lut[0x2000];
+	memcpy(lut, a->m->pen_rgb, sizeof(lut));
+	colors_lut(lut);
+	const NvVideo *v = a->m->nv;
+	const int pw = v->pw, m = (pw - M92_SCREEN_W) / 2;
+	for (int y = 0; y < M92_SCREEN_H; y++) {
+		const uint16_t *wi = &v->wide_index[y * pw];
+		uint32_t *d = &rgb[y * pw];
+		for (int x = 0; x < pw; x++) d[x] = lut[wi[x] & 0x1fff];
+		/* what the frontend drew over the board's picture (its own colours are in the table) */
+		const uint32_t *s = &shown[y * M92_SCREEN_W], *f = &a->m->frame_rgb[y * M92_SCREEN_W];
+		for (int x = 0; x < M92_SCREEN_W; x++) if (s[x] != f[x]) d[m + x] = s[x];
+	}
+}
+
+/* widescreen as it is shown now: the native renderer draws the margins, for a game being played (the launcher stays 4:3) */
+int app_view_w(const App *a)
+{
+	if (!a->m || a->mode == MODE_LAUNCHER || !a->m->nv || a->m->renderer != M92_RENDER_NATIVE) return M92_SCREEN_W;
+	return a->m->nv->pw > M92_SCREEN_W ? a->m->nv->pw : M92_SCREEN_W;
+}
+
+/* the renderer's logical size: the picture's (the menus are drawn 4:3 in its middle) */
+static void view_logical(App *a, int w)
+{
+	if (w == logical_w) return;
+	logical_w = w;
+	SDL_RenderSetLogicalSize(a->ren, w, M92_SCREEN_H);
+	if (!a->cfg.fullscreen) SDL_SetWindowSize(a->win, w * a->cfg.scale, M92_SCREEN_H * a->cfg.scale);
 }
 
 /* the textures of this frame to the renderer: the game, then the UI over it */
@@ -313,7 +359,22 @@ static void draw_layers(App *a, bool game, bool ui)
 	SDL_SetRenderDrawColor(a->ren, 0, 0, 0, 255);
 	SDL_RenderClear(a->ren);
 	if (game) SDL_RenderCopy(a->ren, a->tex, NULL, NULL);
-	if (ui) SDL_RenderCopy(a->ren, a->ui_tex, NULL, NULL);
+	if (ui) {
+		/* (widescreen: the menus 4:3, in the middle; in the renderer's logical size, or in the output's when it has none) */
+		int lw = 0, lh = 0;
+		SDL_RenderGetLogicalSize(a->ren, &lw, &lh);
+		if (!lw) SDL_GetRendererOutputSize(a->ren, &lw, &lh);
+		const int uw = lw * M92_SCREEN_W / logical_w;
+		const SDL_Rect r = { (lw - uw) / 2, 0, uw, lh };
+		if (logical_w > M92_SCREEN_W && a->menu_open && game) {
+			/* (the margins darkened as the menu darkens the picture behind it) */
+			const SDL_Rect side[2] = { { 0, 0, r.x, lh }, { r.x + uw, 0, lw - r.x - uw, lh } };
+			SDL_SetRenderDrawBlendMode(a->ren, SDL_BLENDMODE_BLEND);
+			SDL_SetRenderDrawColor(a->ren, 0, 0, 0, MENU_DIM_ALPHA);
+			SDL_RenderFillRects(a->ren, side, 2);
+		}
+		SDL_RenderCopy(a->ren, a->ui_tex, NULL, logical_w > M92_SCREEN_W ? &r : NULL);
+	}
 }
 
 /* HOOK_DEBUG_SHOT=frame: what the renderer drew, read back, as debug_shot.bmp */
@@ -330,7 +391,7 @@ static void debug_shot(App *a, bool game, bool ui)
 	draw_layers(a, game, ui);
 	SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, ow, oh, 32, SDL_PIXELFORMAT_ARGB8888);
 	int ok = s && SDL_RenderReadPixels(a->ren, NULL, SDL_PIXELFORMAT_ARGB8888, s->pixels, s->pitch) == 0;
-	SDL_RenderSetLogicalSize(a->ren, M92_SCREEN_W, M92_SCREEN_H);
+	SDL_RenderSetLogicalSize(a->ren, logical_w, M92_SCREEN_H);
 	if (ok) {
 		char path[1100];
 		snprintf(path, sizeof(path), "%sdebug_shot.bmp", a->base_dir);
@@ -379,8 +440,10 @@ static void present(App *a)
 	}
 	if (!game_ui) ui_drawn = false;   /* (the texture is the launcher's now, or nothing is over the game) */
 	if (ui && launcher) SDL_UpdateTexture(a->ui_tex, NULL, c->px, UI_W * 4);
+	app_wide_apply(a, app_wide_margin(a->cfg.widescreen));   /* (for the frames to come) */
 	if (launcher) {
 		/* the game is not running: only the title screen and its menus */
+		view_logical(a, M92_SCREEN_W);
 		draw_layers(a, false, true);
 		debug_shot(a, false, true);
 		SDL_RenderPresent(a->ren);
@@ -418,6 +481,8 @@ static void present(App *a)
 	if (a->m && a->mode != MODE_LAUNCHER) colors_draw(a, screen_buf);
 	const uint32_t *src = screen_buf;
 	int h = M92_SCREEN_H, w = M92_SCREEN_W;
+	const int vw = app_view_w(a);
+	view_logical(a, vw);
 	const int hs = hires_scale(a);
 	const uint32_t *hi = a->m ? hires_picture(a, screen_buf, hs, &w, &h) : NULL;
 	if (hi) {
@@ -446,12 +511,18 @@ static void present(App *a)
 		SDL_RenderPresent(a->ren);
 		return;
 	}
+	if (vw > M92_SCREEN_W) {
+		/* widescreen: the native renderer's whole picture, with what was drawn over the board's */
+		app_wide_picture(a, screen_buf, wide_buf);
+		src = wide_buf;
+		w = vw;
+	}
 	if (a->cfg.scanlines) {
 		unsigned k = (unsigned)(256 - a->cfg.scanlines * 256 / 100);
 		for (int y = 0; y < M92_SCREEN_H; y++) {
-			const uint32_t *row = &screen_buf[y * M92_SCREEN_W];
-			uint32_t *d0 = &scan_buf[(2 * y) * M92_SCREEN_W], *d1 = d0 + M92_SCREEN_W;
-			for (int x = 0; x < M92_SCREEN_W; x++) {
+			const uint32_t *row = &src[y * w];
+			uint32_t *d0 = &scan_buf[(2 * y) * w], *d1 = d0 + w;
+			for (int x = 0; x < w; x++) {
 				uint32_t p = row[x];
 				d0[x] = p;
 				d1[x] = ((((p >> 16) & 0xff) * k >> 8) << 16) | ((((p >> 8) & 0xff) * k >> 8) << 8) | ((p & 0xff) * k >> 8);
@@ -460,12 +531,11 @@ static void present(App *a)
 		src = scan_buf;
 		h *= 2;
 	}
-	game_texture(a, M92_SCREEN_W, h, a->cfg.smooth != 0);
-	SDL_UpdateTexture(a->tex, NULL, src, M92_SCREEN_W * 4);
+	game_texture(a, w, h, a->cfg.smooth != 0);
+	SDL_UpdateTexture(a->tex, NULL, src, w * 4);
 	draw_layers(a, true, ui);
 	debug_shot(a, true, ui);
 	SDL_RenderPresent(a->ren);
-	(void)h;
 }
 
 static void hotkey(App *a, SDL_Keycode k, bool shift)
@@ -818,6 +888,7 @@ static int renderer_arg = -1;   /* --renderer board|native|compare: this run onl
 static int render_split_arg;
 static int sound_arg = -1;   /* --sound board|native|compare: this run only */
 static int filter_arg = -1, filter_scale_arg;   /* --filter: this run only */
+static int widescreen_arg = -1;   /* --widescreen MARGIN: dots drawn to each side, and the enemies that much further out (this run only) */
 
 static void create_machine(App *a)
 {
@@ -828,6 +899,7 @@ static void create_machine(App *a)
 	a->m->snd = a->snd;
 	a->m->render_split = (uint8_t)render_split_arg;
 	a->m->renderer = (uint8_t)(renderer_arg >= 0 ? renderer_arg : (a->cfg.renderer ? M92_RENDER_NATIVE : M92_RENDER_BOARD));
+	if (widescreen_arg >= 0 && (a->m->nv || (a->m->nv = nv_create()))) a->m->nv->margin = widescreen_arg;
 	v33_use_recompiled = a->cfg.recompiled;
 	v35_use_recompiled = a->cfg.recompiled;
 	m92_sound_set_driver(a->snd, sound_arg >= 0 ? sound_arg : (a->cfg.sound_driver ? M92_SOUND_NATIVE : M92_SOUND_BOARD));
@@ -953,6 +1025,7 @@ void app_start_session(App *a, bool plus, bool training)
 	practice_end(a);
 	a->sess.plus = a->cfg.plus;
 	a->sess.plus.on = plus ? 1 : 0;
+	a->sess.plus.wide = (uint8_t)app_wide_margin(a->cfg.widescreen);   /* (a rule of the game: kept in its replay) */
 	if (plus) {
 		/* a new adventure: its seed kept in the settings, to be seen and played again */
 		plus_begin_game(&a->sess.plus);
@@ -1477,7 +1550,10 @@ static int run_headless(App *a, int frames, const char *dump)
 		if (getenv("HOOK_PRACTICE_COMBO")) practice_combo_select(a, atoi(getenv("HOOK_PRACTICE_COMBO")));   /* (tests: the combo tried) */
 		if (getenv("HOOK_PRACTICE_RECTEST")) practice_record_toggle(a);   /* (tests: the demo below, recorded) */
 		if (getenv("HOOK_PRACTICE_DEMO")) { practice_combo_select(a, atoi(getenv("HOOK_PRACTICE_DEMO"))); practice_demo_start(a); }
-	} else if (a->sess.plus.on || a->sess.training) { plus_install(a->m, a->roms.maincpu, &a->sess.plus); m92_reset(a->m); }
+	} else {
+		if (widescreen_arg > 0) { a->sess.plus.wide = (uint8_t)widescreen_arg; plus_clamp(&a->sess.plus); }   /* (and the game's rule with it) */
+		if (a->sess.plus.on || a->sess.training || a->sess.plus.wide) { plus_install(a->m, a->roms.maincpu, &a->sess.plus); m92_reset(a->m); }
+	}
 	hiscore_init(a);
 	if (export_mame) {
 		char why[96];
@@ -1518,8 +1594,47 @@ static int run_headless(App *a, int frames, const char *dump)
 		watch_frame = i + 1;
 		for (int k = 0; k < npokes; k++)
 			if (pokes[k].frame < 0 || pokes[k].frame == i + 1) a->m->ram[pokes[k].addr & 0xffff] = pokes[k].val;
+		if (widescreen_arg >= 0) app_wide_apply(a, widescreen_arg);
 		app_game_frame(a);
 		hiscore_update(a, false);
+		if (getenv("HOOK_TILE_LOG") && a->m->nv && a->m->nv->drawn_bands) {   /* debug: where on screen each changed tile is */
+			static uint8_t prevv[0x10000];
+			static int have;
+			const NvFrame *f = &a->m->nv->frame;
+			const NvRegs *r = &f->band[0].r;
+			const uint8_t *v = f->vram[f->band[0].vram];
+			if (have)
+				for (int layer = 0; layer < 3; layer++) {
+					const uint16_t ctl = r->pf_master_control[layer];
+					if (ctl & 0x10) continue;
+					const int wide = (ctl & 4) != 0, width = wide ? 1024 : 512, cols = wide ? 128 : 64;
+					const int dx = wide ? 2 * layer - 256 : 2 * layer;
+					const int xs = ((dx - (int)r->pf_control[layer][2]) % width + width) % width;
+					const unsigned base = r->pf_vram_base[layer] * 2u;
+					for (int t = 0; t < cols * 64; t++) {
+						const unsigned o = (base + 4u * (unsigned)t) & 0xffff;
+						if (!memcmp(&v[o], &prevv[o], 4)) continue;
+						const int tx = (t % cols) * 8;
+						int sx = ((tx + xs - M92_VIS_X0) % width + width) % width;   /* screen x of the tile's left edge */
+						if (sx >= width - 256) sx -= width;
+						printf("T %d %d %d %d %d\n", i + 1, layer, sx, (t / cols) * 8, (int)r->pf_control[layer][2]);
+					}
+				}
+			memcpy(prevv, v, sizeof(prevv));
+			have = 1;
+		}
+		if (getenv("HOOK_ACTOR_LOG")) {   /* debug: every object that runs the actors' code: slot, kind, x, depth, height, state */
+			const uint8_t *r = a->m->ram;
+			const uint32_t code = game_actor_code(a->m->rom);
+			for (unsigned o = 0x300; o < 0x9000; o += 0x100) {
+				if ((uint32_t)(r[o] | r[o + 1] << 8 | r[o + 2] << 16 | r[o + 3] << 24) != code) continue;
+				char st[7];
+				for (int k = 0; k < 6; k++) st[k] = (char)(r[o + 0xa + (k ^ 1)] >= 32 && r[o + 0xa + (k ^ 1)] < 127 ? r[o + 0xa + (k ^ 1)] : '.');
+				st[6] = 0;
+				printf("A %d %04x %d %d %d %d %s %d\n", i + 1, o, r[o + 0x5a] | r[o + 0x5b] << 8, (int16_t)(r[o + 0x22] | r[o + 0x23] << 8) - 96,
+					(int16_t)(r[o + 0x26] | r[o + 0x27] << 8), (int16_t)(r[o + 0x2a] | r[o + 0x2b] << 8), st, r[0x64] | r[0x65] << 8);
+			}
+		}
 		if (filter_arg > 0) { int hw, hh; hires_picture(a, a->m->frame_rgb, filter_scale_arg ? filter_scale_arg : 4, &hw, &hh); }   /* (as a player would have it: its cost shows in the speed) */
 		if (i + 1 == sprites_frame) dump_sprites(a);
 		for (int k = 0; k < ndump; k++)
@@ -1539,6 +1654,14 @@ static int run_headless(App *a, int frames, const char *dump)
 					write_ppm(path, shown, M92_SCREEN_W, M92_SCREEN_H);
 				} else
 				write_ppm(path, a->m->frame_rgb, M92_SCREEN_W, M92_SCREEN_H);
+				if (a->m->nv && a->m->nv->margin && a->m->renderer != M92_RENDER_BOARD) {
+					/* widescreen: the whole picture, the board's (as shown) in the middle */
+					static uint32_t wide[NV_MAX_W * M92_SCREEN_H];
+					const NvVideo *v = a->m->nv;
+					app_wide_picture(a, a->m->frame_rgb, wide);
+					snprintf(path, sizeof(path), "%s/hook_%d_wide.ppm", dump_dir, i + 1);
+					write_ppm(path, wide, v->pw, M92_SCREEN_H);
+				}
 				if (filter_arg > 0) {
 					int hw, hh;
 					const uint32_t *hi = hires_picture(a, NULL, filter_scale_arg ? filter_scale_arg : 4, &hw, &hh);
@@ -1689,6 +1812,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--dump-mem") && i + 1 < argc) dump_mem = argv[++i];
 		else if (!strcmp(argv[i], "--wav") && i + 1 < argc) wav_path = argv[++i];
 		else if (!strcmp(argv[i], "--sound-dir") && i + 1 < argc) sound_dir_arg = argv[++i];
+		else if (!strcmp(argv[i], "--widescreen") && i + 1 < argc) widescreen_arg = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--inputs") && i + 1 < argc) load_script(argv[++i]);
 		else if (!strcmp(argv[i], "--record")) headless_record = 1;
 		else if (!strcmp(argv[i], "--demo") && i + 1 < argc) demo_path = argv[++i];

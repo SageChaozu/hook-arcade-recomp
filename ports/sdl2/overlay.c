@@ -227,7 +227,7 @@ static void menu_act(App *a, int dir)
 			int left = 0;
 			const int n = mame_export_all(a, &left);
 			if (!n && !left) app_message(a, "NO REPLAYS TO EXPORT: SAVE ONE FIRST");
-			else if (left) app_message(a, "EXPORTED %d TO REPLAYS/MAME (%d PLUS GAME%s LEFT OUT)", n, left, left == 1 ? "" : "S");
+			else if (left) app_message(a, "EXPORTED %d TO REPLAYS/MAME (%d PLUS OR WIDESCREEN GAME%s LEFT OUT)", n, left, left == 1 ? "" : "S");
 			else app_message(a, "EXPORTED %d TO REPLAYS/MAME", n);
 		} else if (!dir) { go_main(a); }
 		break;
@@ -257,8 +257,13 @@ static void menu_act(App *a, int dir)
 			s->filter_scale = order[(k + (dir < 0 ? 3 : 1)) % 4];
 			break;
 		}
-		case 8: s->show_fps = !s->show_fps; break;
-		case 9: if (!dir) { go_main(a); } break;
+		case 8: s->widescreen = (s->widescreen + (dir < 0 ? WIDE_COUNT - 1 : 1)) % WIDE_COUNT;
+			if (a->mode != MODE_LAUNCHER && !s->widescreen != !a->sess.plus.wide)
+				app_message(a, s->widescreen ? "ENEMIES COME FROM FURTHER OUT FROM THE NEXT GAME ON" : "ENEMIES COME FROM THE ARCADE'S PLACES FROM THE NEXT GAME ON");
+			break;
+		case 9: s->hud_edges = !s->hud_edges; break;
+		case 10: s->show_fps = !s->show_fps; break;
+		case 11: if (!dir) { go_main(a); } break;
 		}
 		break;
 	case PAGE_AUDIO:
@@ -512,9 +517,13 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 		ITEM("Renderer", s->renderer ? "Native" : "Board");
 		ITEM("Filter", s->filter && !s->renderer ? "Native Only" : hires_names[s->filter]);
 		ITEM("Filter Scale", s->filter_scale ? VAL("%dx", s->filter_scale) : "Auto");
+		ITEM("Widescreen", s->widescreen && !s->renderer ? "Native Only" : wide_names[s->widescreen]);
+		ITEM("HUD at the Edges", on_off(s->hud_edges));
 		ITEM("Show FPS", on_off(s->show_fps));
 		ITEM("Back", NULL);
-		*help = "Renderer: F9 switches between the board's and the native one.   Filter: the native renderer's picture "
+		*help = sel == 9 ? "Widescreen: the players' panels at the picture's edges (On), or where the arcade has them." : sel == 8 ? "Widescreen: more of each scene to the sides, drawn by the native renderer. Enemies then come in from "
+			"further out (from the next game on: it is kept in the game's replay, and online the host's is played)."
+			: "Renderer: F9 switches between the board's and the native one.   Filter: the native renderer's picture "
 			"at a higher resolution, its pixel art's edges made smooth. Off is the arcade's own pixels.";
 		break;
 	case PAGE_AUDIO:
@@ -661,7 +670,7 @@ void menu_draw(App *a, UiCanvas *c, double t)
 	const char *title = "", *help = NULL;
 	int n = page_items(a, it, &title, &help);
 	if (sel >= n) sel = n - 1;
-	ui_dim(c, from_launcher || a->mode == MODE_LAUNCHER ? 40 : 165);
+	ui_dim(c, from_launcher || a->mode == MODE_LAUNCHER ? 40 : MENU_DIM_ALPHA);
 	ui_page_title(c, title, t);
 	/* as big as the page allows between the title and the help */
 	int top = 190, bottom = help ? 770 : 840;

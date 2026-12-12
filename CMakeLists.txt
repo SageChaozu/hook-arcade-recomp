@@ -42,6 +42,7 @@ add_library(hook_runtime STATIC
 	runtime/native/nv_video.c
 	runtime/native/ns_sound.c
 	runtime/native/ns_replace.c
+	runtime/native/ng_wide.c
 	runtime/m92/m92_sound.c
 	runtime/m92/m92_ym.cpp
 	runtime/rom/romset.c
@@ -174,6 +175,9 @@ if(HOOK_ROM)
 	add_test(NAME netplay_4p_native COMMAND net_test ${HOOK_ROM} 4 900 120 8)
 	add_test(NAME netplay_stage_native COMMAND net_test ${HOOK_ROM} stages 2 1 60 5)
 	set_tests_properties(rollback_selftest_native netplay_4p_native netplay_stage_native PROPERTIES ENVIRONMENT HOOK_SOUND_DRIVER=native)
+	# widescreen's rule (the arrivals moved out): online, every peer plays the host's
+	add_test(NAME netplay_stage_wide COMMAND net_test ${HOOK_ROM} stages 2 1 60 5)
+	set_tests_properties(netplay_stage_wide PROPERTIES ENVIRONMENT HOOK_WIDE=53)
 	add_test(NAME netplay_2p COMMAND net_test ${HOOK_ROM} 2 900 60 5)
 	add_test(NAME netplay_4p COMMAND net_test ${HOOK_ROM} 4 900 120 8)
 	add_test(NAME netplay_punch COMMAND net_test ${HOOK_ROM} punch 600 30 0)

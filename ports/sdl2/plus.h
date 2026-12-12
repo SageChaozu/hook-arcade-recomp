@@ -24,7 +24,8 @@ typedef struct PlusRules {
 	uint8_t boss_rush;      /* 1: the boss rush instead of the game's stages */
 	uint8_t random;         /* the randomizer: RND_* bits (none: off; see plus_random.h) */
 	uint8_t seed[5];        /* its seed, 35 bits, low byte first: the same seed makes the same adventure */
-	uint8_t reserved[1];
+	uint8_t wide;           /* widescreen: the arrivals from beyond the edges come this many dots further out (0: where the game
+	                         * puts them; up to NG_WIDE_MOST). Kept even when `on` is 0: it is not one of Plus's rules */
 } PlusRules;
 
 /* the randomizer's bits */

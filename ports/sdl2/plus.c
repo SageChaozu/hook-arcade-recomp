@@ -45,6 +45,7 @@
  * (save states, rewinding, and the rollbacks of an online game).
  */
 #include "plus.h"
+#include "native/ng_wide.h"
 #include "game.h"
 #include "plus_art.h"
 #include "plus_random.h"
@@ -127,7 +128,7 @@ void plus_clamp(PlusRules *r)
 	for (int o = 0; o < PLUS_RND_FIRST; o++)
 		if (opt_get(r, o) >= choices[o]) opt_set(r, o, 0);
 	r->team = 0;   /* (the team move, the rally, is switched off for now: see plus_frame) */
-	memset(r->reserved, 0, sizeof(r->reserved));
+	if (r->wide > NG_WIDE_MOST) r->wide = NG_WIDE_MOST;
 	r->random &= (uint8_t)~RND_UNUSED;   /* (settings saved when the scenery colours were an option) */
 	r->seed[4] &= 7;
 }
@@ -192,8 +193,8 @@ void plus_option_step(PlusRules *r, int option, int dir)
 
 void plus_summary(const PlusRules *r, char *out, size_t n)
 {
-	if (!r->on) { snprintf(out, n, "Arcade: the game as it was"); return; }
-	size_t k = (size_t)snprintf(out, n, "Plus");
+	if (!r->on) { snprintf(out, n, r->wide ? "Arcade, widescreen (enemies come from further out)" : "Arcade: the game as it was"); return; }
+	size_t k = (size_t)snprintf(out, n, r->wide ? "Plus, widescreen" : "Plus");
 	for (int o = 0; o < PLUS_OPTIONS && k < n; o++) {
 		if (!opt_get(r, o)) continue;
 		if (o == PLUS_MOVES) k += (size_t)snprintf(out + k, n - k, ", new moves");
@@ -505,7 +506,19 @@ static void rush_health(uint8_t *p, const uint8_t *rom)
 void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 {
 	memset(m->mod, 0, sizeof(m->mod));
-	if (!r->on) { plus_art_reset(); m92_set_program(m, rom); m92_set_sound_clock(m, 1, 1); return; }
+	{   /* widescreen: the actors that come in at the edges, on their first run */
+		const uint32_t entry = game_actor_code(rom);
+		ng_wide_hook(m, ((entry >> 16) << 4) + (entry & 0xffff), r->wide);
+	}
+	if (!r->on) {
+		plus_art_reset();
+		m92_set_sound_clock(m, 1, 1);
+		if (!r->wide) { m92_set_program(m, rom); return; }
+		memcpy(program, rom, sizeof(program));
+		{ const int moved = ng_wide_arrivals(program, r->wide); if (moved < 0) fprintf(stderr, "widescreen: the arrivals were not found in this program\n"); else if (getenv("HOOK_PLUS_DEBUG")) fprintf(stderr, "widescreen: %d arrivals moved %d dots out\n", moved, r->wide); }
+		m92_set_program(m, program);
+		return;
+	}
 	{
 		/* Turbo is more of the game's frames to a second. The sound board is not to go faster with it (its music
 		 * would be quicker and higher): its clock is slowed against the main board's by as much as the game is
@@ -549,6 +562,7 @@ void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 					rd16(program, COMBO_TABLES + 4u * (unsigned)ch + 2), rd16(program, COMBO_TABLES + 4u * (unsigned)ch));
 	}
 	if (r->random & RND_ANY) plus_random_install(program, rom, r);
+	if (r->wide && ng_wide_arrivals(program, r->wide) < 0) fprintf(stderr, "widescreen: the arrivals were not found in this program\n");
 	if (plus_install_hook) plus_install_hook(program, rom);   /* (practice: the scene's arrivals) */
 	m92_set_program(m, program);
 	if (r->moves) m92_set_program_extra(m, program + ((uint32_t)PLUS_ART_SEG << 4));   /* (the new scripts: see plus_art.h) */
