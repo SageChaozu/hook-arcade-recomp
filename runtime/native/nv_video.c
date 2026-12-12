@@ -111,7 +111,8 @@ static inline uint16_t vword(const uint8_t *vram, unsigned word)
 static inline int wrap(int v, int n) { return ((v % n) + n) % n; }
 
 /* playfield `layer` over bitmap row y into its plane */
-static void playfield_row(NvPlanes *p, int pw, int margin, const uint8_t *tiles, const NvRegs *r, const uint8_t *vram, int layer, int y, int split)
+/* playfield `layer` over bitmap row y into `pf`, `pw` pixels from the board's x -margin */
+static void playfield_row(uint16_t *pf, int pw, int margin, const uint8_t *tiles, const NvRegs *r, const uint8_t *vram, int layer, int y)
 {
 	const uint16_t ctl = r->pf_master_control[layer];
 	if (ctl & 0x10) return;   /* off */
@@ -128,13 +129,8 @@ static void playfield_row(NvPlanes *p, int pw, int margin, const uint8_t *tiles,
 	const int trow = ty >> 3, py = ty & 7;
 	const uint16_t bank = (uint16_t)((r->videocontrol >> 7) & 0x180);
 
-	uint16_t *pf = &p->key[layer][(y - M92_VIS_Y0) * pw];
-	/* split (widescreen, the HUD): the board's left half drawn against the picture's left edge, its right half against
-	 * the right one */
-	const int half = margin + M92_SCREEN_W / 2;
 	for (int sx = 0; sx < pw; ) {
-		const int off = !split ? -margin : sx < half ? 0 : -2 * margin;
-		const int tx = wrap(sx + off + M92_VIS_X0 - xscroll, width);
+		const int tx = wrap(sx - margin + M92_VIS_X0 - xscroll, width);
 		const int px = tx & 7;
 		const unsigned w0 = 2u * (unsigned)(trow * cols + (tx >> 3)) + base;
 		const uint16_t attr = vword(vram, w0 + 1);
@@ -145,12 +141,37 @@ static void playfield_row(NvPlanes *p, int pw, int margin, const uint8_t *tiles,
 		const uint8_t *src = &tiles[code * 64 + (flipy ? 7 - py : py) * 8];
 		int n = 8 - px;
 		if (sx + n > pw) n = pw - sx;
-		if (split && sx < half && sx + n > half) n = half - sx;
 		for (int k = 0; k < n; k++) {
 			const uint8_t pen = src[flipx ? 7 - (px + k) : px + k];
 			if (rl[pen]) pf[sx + k] = (uint16_t)(rl[pen] | (color + pen));
 		}
 		sx += n;
+	}
+}
+
+/* The HUD at the edges (widescreen): one row of playfield 0 as the board draws it (`line`, 320) laid into the wider
+ * picture's row `wide` (320 + 2 * margin). The players' panels (the top) and the credits (the bottom): the left half
+ * against the left edge, the right half against the right. The time bar (a bottom row solid from x 64 to 304, its
+ * segments 4 dots apart): its ends and the word TIME go with their sides, its inside longer by whole segments (each
+ * one of the board's), so it still shows the time left. Nothing but the board's own pixels. */
+#define BAR_IN0 64
+#define BAR_IN1 304
+static void hud_spread_row(const uint16_t *line, uint16_t *wide, int margin, int bottom)
+{
+	const int s = bottom ? margin & ~1 : margin;   /* (at the bottom by an even count: the bar longer by whole segments) */
+	const int left = margin - s, right = margin + s;   /* where the board's x 0 goes for each side */
+	int bar = bottom;
+	for (int x = BAR_IN0; bar && x < BAR_IN1; x++) bar = line[x] != 0;
+	if (!bar) {
+		for (int x = 0; x < M92_SCREEN_W; x++) if (line[x]) wide[x + (x < M92_SCREEN_W / 2 ? left : right)] = line[x];
+		return;
+	}
+	for (int x = 0; x < BAR_IN0; x++) if (line[x]) wide[x + left] = line[x];
+	for (int x = BAR_IN1; x < M92_SCREEN_W; x++) if (line[x]) wide[x + right] = line[x];
+	const int segs = (BAR_IN1 - BAR_IN0) / 4, wsegs = segs + s / 2;
+	for (int k = 0; k < wsegs; k++) {
+		const int from = BAR_IN0 + 4 * (k * segs / wsegs), to = BAR_IN0 + left + 4 * k;
+		for (int i = 0; i < 4; i++) wide[to + i] = line[from + i];
 	}
 }
 
@@ -237,7 +258,7 @@ void nv_render(NvVideo *v, M92 *m, uint16_t *out)
 		for (int y = band->y0; y < band->y1; y++)
 			for (int layer = 2; layer >= 0; layer--)
 				if (band->r.layer_mask & (1u << layer))
-					playfield_row(p, pw, margin, tiles, &band->r, vram, layer, y, 0);
+					playfield_row(&p->key[layer][(y - M92_VIS_Y0) * pw], pw, margin, tiles, &band->r, vram, layer, y);
 		if (!(band->r.videocontrol & 0x80) && (band->r.layer_mask & 8))
 			sprites_band(p, pw, margin, sprite_gfx, &band->r, f->sprites[band->sprites], band->y0, band->y1);
 	}
@@ -248,14 +269,25 @@ void nv_render(NvVideo *v, M92 *m, uint16_t *out)
 	for (int y = 0; y < M92_SCREEN_H; y++)
 		memcpy(&out[y * M92_SCREEN_W], &v->wide_index[y * pw + margin], sizeof(uint16_t) * M92_SCREEN_W);
 	if (!v->hud_spread) return;
-	/* the HUD at the edges: the top of playfield 0 (the panels) drawn again, split; the board's frame (`out`) as it was */
+	/* the HUD at the edges: the top and bottom of playfield 0 drawn again, spread; the board's frame (`out`) as it was */
+	const int bottom = M92_SCREEN_H - NV_HUD_BOTTOM;
 	memset(p->key[0], 0, sizeof(p->key[0][0]) * (size_t)(pw * NV_HUD_ROWS));
+	memset(&p->key[0][bottom * pw], 0, sizeof(p->key[0][0]) * (size_t)(pw * NV_HUD_BOTTOM));
 	for (int b = 0; b < f->nbands; b++) {
 		const NvBand *band = &f->band[b];
-		for (int y = band->y0; y < band->y1 && y < M92_VIS_Y0 + NV_HUD_ROWS; y++)
-			if (band->r.layer_mask & 1) playfield_row(p, pw, margin, tiles, &band->r, f->vram[band->vram], 0, y, 1);
+		if (!(band->r.layer_mask & 1)) continue;
+		for (int y = band->y0; y < band->y1; y++) {
+			const int row = y - M92_VIS_Y0;
+			if (row >= NV_HUD_ROWS && row < bottom) continue;
+			uint16_t line[M92_SCREEN_W];
+			memset(line, 0, sizeof(line));
+			playfield_row(line, M92_SCREEN_W, 0, tiles, &band->r, f->vram[band->vram], 0, y);
+			hud_spread_row(line, &p->key[0][row * pw], margin, row >= bottom);
+		}
 	}
 	compose(planes, pw * NV_HUD_ROWS, v->wide_index);
+	compose((uint16_t *[NV_PLANES]) { p->key[0] + bottom * pw, p->key[1] + bottom * pw, p->key[2] + bottom * pw, p->key[3] + bottom * pw },
+		pw * NV_HUD_BOTTOM, v->wide_index + bottom * pw);
 }
 
 /* ---- higher resolutions ------------------------------------------------------------ */

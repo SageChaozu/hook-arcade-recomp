@@ -45,6 +45,27 @@ static uint32_t find(const uint8_t *p, uint32_t from, uint32_t to, const uint8_t
 	return 0;
 }
 
+/* The players coming back in: their scripts put them at X 64 (32 dots left of the screen) with the script command
+ * FE 22 00 lo hi ("the word at +22h = ..."), before the first picture of their jump in (one for each character, at
+ * 30000-3A000; the actor is made anew, so the first-run hook below comes too early for it). Any such command putting
+ * an actor beyond either edge is moved like the arrivals. */
+static int entries(uint8_t *program, int shift)
+{
+	int moved = 0;
+	for (uint32_t a = 0x30000; a < 0x3a000; a++) {
+		if (program[a] != 0xfe || program[a + 1] != 0x22 || program[a + 2] != 0x00) continue;
+		const unsigned x = rd16(program, a + 3);
+		unsigned nx = x;
+		if (x >= SCREEN_RIGHT && x < 512) nx = x + (unsigned)shift > RIGHT_MOST ? RIGHT_MOST : x + (unsigned)shift;
+		else if (x < SCREEN_LEFT && x > LEFT_MOST + 8) nx = x < LEFT_MOST + (unsigned)shift ? LEFT_MOST : x - (unsigned)shift;
+		if (nx == x) continue;
+		program[a + 3] = (uint8_t)nx;
+		program[a + 4] = (uint8_t)(nx >> 8);
+		moved++;
+	}
+	return moved;
+}
+
 int ng_wide_arrivals(uint8_t *program, int shift)
 {
 	if (shift <= 0) return 0;
@@ -88,7 +109,8 @@ int ng_wide_arrivals(uint8_t *program, int shift)
 			moved++;
 		}
 	}
-	return nlists ? moved : -1;
+	if (!nlists) return -1;
+	return moved + entries(program, shift);
 }
 
 /* ---- the actors' first run -------------------------------------------------------------------------------------- */

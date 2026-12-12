@@ -63,6 +63,7 @@ typedef struct NvFrame {
 #define NV_MAX_W 432
 #define NV_MAX_MARGIN ((NV_MAX_W - M92_SCREEN_W) / 2)
 #define NV_HUD_ROWS 40              /* the players' panels, at the top */
+#define NV_HUD_BOTTOM 16            /* the time bar and the credits, at the bottom */
 
 /* The planes, as last drawn (NvVideo.pw x M92_SCREEN_H). Each pixel is a key: the palette index (bits 0-12) and
  * what it is (bits 13-14); 0 is "nothing here". */
@@ -96,7 +97,7 @@ typedef struct NvVideo {
 	/* widescreen */
 	int margin;                     /* dots drawn to each side of the board's picture (0-NV_MAX_MARGIN; 0: off) */
 	int pw;                         /* the planes' width as last drawn: 320 + 2 * margin */
-	int hud_spread;                 /* widescreen: the HUD's top (playfield 0's first NV_HUD_ROWS) split to the edges, in the planes
+	int hud_spread;                 /* widescreen: the HUD (playfield 0's first NV_HUD_ROWS and last NV_HUD_BOTTOM rows) spread to the edges, in the planes
 	                                 * and wide_index only (the frontend says when: a stage being played) */
 	int drawn_bands;                /* the bands of the frame last drawn (still in `frame` until the next capture) */
 	uint16_t wide_index[NV_MAX_W * M92_SCREEN_H];   /* the frame, pw wide (when margin > 0) */
