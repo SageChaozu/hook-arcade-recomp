@@ -46,6 +46,7 @@ void v35_step(NecCpu *cpu);
 void v35_set_intp(NecCpu *cpu, int line, int state);
 void v35_register(NecCpu *cpu, uint32_t lin, NecUnitFn fn);
 void v35_set_rb(NecCpu *cpu, unsigned bank);
+void v35_fint(NecCpu *cpu);   /* FINT: the end of an interrupt (the generated sound program calls it) */
 void v35_fix_pointers(NecCpu *cpu);
 /* clocks of the input clock per CPU cycle (2, 4 or 8, set by PRC) */
 unsigned v35_clock_divider(NecCpu *cpu);
