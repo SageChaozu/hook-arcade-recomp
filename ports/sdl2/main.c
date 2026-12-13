@@ -286,6 +286,16 @@ void app_game_frame(App *a)
 	}
 }
 
+bool app_aids_allowed(const App *a) { return a->mode == MODE_GAME && (a->sess.training || practice_on()) && !replay_playing(); }
+int app_show(const App *a) { return app_aids_allowed(a) ? a->cfg.show : 0; }
+
+/* F2: the hit boxes, where the display aids are offered */
+static void toggle_boxes(App *a)
+{
+	if (!app_aids_allowed(a)) { app_message(a, "HIT BOXES: IN TRAINING AND PRACTICE"); return; }
+	a->cfg.show ^= GSHOW_BOXES;
+	app_message(a, a->cfg.show & GSHOW_BOXES ? "HIT BOXES ON" : "HIT BOXES OFF");
+}
 static void hard_reset(App *a)
 {
 	app_reset(a);
@@ -467,7 +477,7 @@ static void present(App *a)
 	if (a->rewinding) overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, M92_SCREEN_W - 26, 2, "<<", 0x40ffff);
 	if (replay_playing() && ((SDL_GetTicks() / 500) & 1)) overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, 2, M92_SCREEN_H - 20, "REPLAY", 0xff6060);
 	if (a->paused && !a->menu_open) overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, 136, 112, "PAUSED", 0xffffff);
-	if (a->m && a->cfg.show) game_draw_overlay(a->m, screen_buf, a->cfg.show);
+	if (a->m && app_show(a)) game_draw_overlay(a->m, screen_buf, app_show(a));
 	if (a->m && a->sess.plus.on) {
 		int n = 0, left = plus_rally(a->m, &n);
 		if (left && (left > 40 || (left & 4))) {   /* (it blinks as it runs out) */
@@ -548,7 +558,7 @@ static void hotkey(App *a, SDL_Keycode k, bool shift)
 		switch (k) {
 		case SDLK_ESCAPE: menu_open(a); break;
 		case SDLK_F4: a->cfg.show_fps = !a->cfg.show_fps; break;
-		case SDLK_F2: a->cfg.show ^= GSHOW_BOXES; app_message(a, a->cfg.show & GSHOW_BOXES ? "HIT BOXES ON" : "HIT BOXES OFF"); break;
+		case SDLK_F2: toggle_boxes(a); break;
 		case SDLK_F11: a->cfg.fullscreen = !a->cfg.fullscreen; apply_window_mode(a); break;
 		case SDLK_F12: save_screenshot(a); break;
 		case SDLK_F9: app_renderer_toggle(a); break;
@@ -561,7 +571,7 @@ static void hotkey(App *a, SDL_Keycode k, bool shift)
 	switch (k) {
 	case SDLK_ESCAPE: menu_open(a); break;
 	case SDLK_F1: a->paused = !a->paused; break;
-	case SDLK_F2: a->cfg.show ^= GSHOW_BOXES; app_message(a, a->cfg.show & GSHOW_BOXES ? "HIT BOXES ON" : "HIT BOXES OFF"); break;
+	case SDLK_F2: toggle_boxes(a); break;
 	case SDLK_F3: if (practice_on()) practice_reset(a); else hard_reset(a); break;
 	case SDLK_F4: a->cfg.show_fps = !a->cfg.show_fps; break;
 	case SDLK_F5: if (state_save_slot(a, a->state_slot)) app_message(a, "SAVED STATE %d", a->state_slot); break;
@@ -1648,7 +1658,7 @@ static int run_headless(App *a, int frames, const char *dump)
 				if (practice_on()) {   /* (Practice: with its panels, as the game shows them) */
 					static uint32_t shown[M92_SCREEN_W * M92_SCREEN_H];
 					memcpy(shown, a->m->frame_rgb, sizeof(shown));
-					if (a->cfg.show) game_draw_overlay(a->m, shown, a->cfg.show);
+					if (app_show(a)) game_draw_overlay(a->m, shown, app_show(a));
 					practice_art_draw(a, shown);
 					write_ppm(path, shown, M92_SCREEN_W, M92_SCREEN_H);
 				} else if (getenv("HOOK_DEBUG_SHOW")) {   /* debug: with the training overlay (its flags, as a number) */

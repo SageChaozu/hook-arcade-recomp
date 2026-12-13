@@ -68,8 +68,8 @@ static int main_items(App *a, int *ids)
 {
 	int n = 0;
 	if (a->mode == MODE_NETGAME) {
-		/* online: the game keeps running behind the menu; no states, rewind or resets */
-		ids[n++] = MI_RESUME; ids[n++] = MI_TRAIN; ids[n++] = MI_VIDEO; ids[n++] = MI_AUDIO; ids[n++] = MI_CONTROLS;
+		/* online: the game keeps running behind the menu; no states, rewind or resets (nor Training's display aids) */
+		ids[n++] = MI_RESUME; ids[n++] = MI_VIDEO; ids[n++] = MI_AUDIO; ids[n++] = MI_CONTROLS;
 		ids[n++] = MI_LEAVE; ids[n++] = MI_QUIT;
 		return n;
 	}
@@ -80,7 +80,9 @@ static int main_items(App *a, int *ids)
 		ids[n++] = MI_POPTS; ids[n++] = MI_VIDEO; ids[n++] = MI_AUDIO; ids[n++] = MI_CONTROLS; ids[n++] = MI_PSETUP; ids[n++] = MI_QUIT;
 		return n;
 	}
-	ids[n++] = MI_RESUME; ids[n++] = MI_TRAIN; ids[n++] = MI_SAVE; ids[n++] = MI_LOAD; ids[n++] = MI_SLOT; ids[n++] = MI_REPLAYS;
+	ids[n++] = MI_RESUME;
+	if (a->sess.training) ids[n++] = MI_TRAIN;
+	ids[n++] = MI_SAVE; ids[n++] = MI_LOAD; ids[n++] = MI_SLOT; ids[n++] = MI_REPLAYS;
 	ids[n++] = MI_VIDEO; ids[n++] = MI_AUDIO; ids[n++] = MI_GAME; ids[n++] = MI_CONTROLS; ids[n++] = MI_RESET;
 	ids[n++] = MI_LAUNCHER; ids[n++] = MI_QUIT;
 	return n;
@@ -607,7 +609,7 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 			"The enemies cannot be beaten: practise on the same ones as long as you like (the stage waits).", "",
 		};
 		*help = th[sel < 4 ? sel : train && sel < 9 ? sel : 9];
-		if (!train && sel >= 4) *help = a->mode == MODE_GAME ? "Infinite health, lives and time are in Training (from the main menu)." : "These only show: they change nothing in the game, so they work online too.";
+		if (!train && sel >= 4) *help = a->mode == MODE_GAME ? "Infinite health, lives and time are in Training (from the main menu)." : "These show in Training and Practice only, and change nothing in the game.";
 		break;
 	}
 	case PAGE_CONTROLS:
