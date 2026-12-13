@@ -625,7 +625,7 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 		ITEM("Back", NULL);
 		static const char *th[10] = {
 			"Blue and green: where a player or an enemy can be hit. Red: what is hitting. The flat boxes are their place on the floor. F2 switches them.",
-			"What each enemy has left, as a number over its head.",
+			"The enemy each player hit last: its face and what it has left, under that player's panel, for 5 seconds after the hit.",
 			"Each player's stick and buttons as the game read them, frame by frame.",
 			"The game's own name for what each one is doing (P1_MOV, T1_SIT...).",
 			"Your health is topped up before every frame.", "You never run out of lives.", "The stage's clock does not run down.",

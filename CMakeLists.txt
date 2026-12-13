@@ -108,6 +108,7 @@ add_executable(hook WIN32
 	ports/sdl2/plus_random.c
 	ports/sdl2/practice.c
 	ports/sdl2/practice_art.c
+	ports/sdl2/foe_bar.c
 	ports/sdl2/colors.c
 	ports/sdl2/hires.c
 	ports/sdl2/demo.c

@@ -252,13 +252,8 @@ void game_draw_overlay(const M92 *m, uint32_t *fb, int show)
 	}
 	for (int i = 0; i < n; i++) {
 		const GameActor *a = &act[i];
-		int tx = SCR_X(a->x), ty = SCR_Y(a->y + a->z) - 82;
-		char s[24];
-		if ((show & GSHOW_HEALTH) && a->player < 0) {
-			snprintf(s, sizeof(s), "%d", a->health > 0 ? a->health : 0);
-			overlay_text(fb, W, H, tx - 3 * (int)strlen(s), ty < 12 ? 12 : ty, s, a->health > 0 ? 0xffe040 : 0xa0a0a0);
-			ty -= 9;
-		}
+		const int tx = SCR_X(a->x), ty = SCR_Y(a->y + a->z) - 82;
+		/* (GSHOW_HEALTH: the portraits and life bars under the panels, foe_bar.c) */
 		if (show & GSHOW_STATE) overlay_text(fb, W, H, tx - 18, ty < 2 ? 2 : ty, a->state, a->player >= 0 ? 0x80d0ff : 0xc0ffc0);
 	}
 	if (show & GSHOW_INPUTS) {

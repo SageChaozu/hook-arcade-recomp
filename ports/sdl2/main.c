@@ -21,6 +21,7 @@
 #include "cpu/v33.h"
 #include "cpu/v35.h"
 #include "hook_sound_decrypt.h"
+#include "foe_bar.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,6 +36,7 @@
 #define make_dir(d) mkdir(d, 0755)
 #endif
 static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int cx, int cy, bool at_hud);   /* (below) */
+static void debug_shown(App *a, uint32_t *shown, int show);   /* (below) */
 
 static App app;
 static unsigned long loop_count;   /* display frames since the start (debug hooks) */
@@ -155,6 +157,7 @@ static void debug_keys(void)
 	}
 }
 static uint32_t screen_buf[M92_SCREEN_W * M92_SCREEN_H];
+static uint8_t hud_mask[M92_SCREEN_W * M92_SCREEN_H];   /* the dots drawn over screen_buf that go with their player's half of the HUD (foe_bar) */
 static uint32_t scan_buf[NV_MAX_W * M92_SCREEN_H * 2];
 static uint32_t scan_hi[NV_MAX_W * 4 * M92_SCREEN_H * 4];
 static uint32_t wide_buf[NV_MAX_W * M92_SCREEN_H];   /* widescreen: the picture with its margins */
@@ -296,6 +299,18 @@ static void toggle_boxes(App *a)
 	a->cfg.show ^= GSHOW_BOXES;
 	app_message(a, a->cfg.show & GSHOW_BOXES ? "HIT BOXES ON" : "HIT BOXES OFF");
 }
+
+/* headless dumps: the board's picture with what is drawn over it (the display aids `show`, as HOOK_DEBUG_SHOW gives them,
+ * and Plus's marks) */
+static void debug_shown(App *a, uint32_t *shown, int show)
+{
+	memset(hud_mask, 0, sizeof(hud_mask));
+	memcpy(shown, a->m->frame_rgb, sizeof(uint32_t) * M92_SCREEN_W * M92_SCREEN_H);
+	if (show) game_draw_overlay(a->m, shown, show);
+	if (show & GSHOW_HEALTH) foe_bar_draw(a, shown, hud_mask);
+	plus_marks(a, shown, 25, 25, 80, M92_SCREEN_W / 2, 52, true);
+}
+
 static void hard_reset(App *a)
 {
 	app_reset(a);
@@ -336,7 +351,7 @@ int app_wide_x(const App *a, int x, int y)
 	const int m = (v->pw - M92_SCREEN_W) / 2;
 	if (!v->hud_spread || !m) return x + m;
 	const bool bottom = y >= M92_SCREEN_H - NV_HUD_BOTTOM;
-	if (y >= NV_HUD_ROWS && !bottom) return x + m;
+	if (y >= NV_HUD_ROWS && !bottom && !hud_mask[y * M92_SCREEN_W + x]) return x + m;
 	const int s = bottom ? m & ~1 : m;   /* (as hud_spread_row moves the HUD's halves) */
 	return x + (x < M92_SCREEN_W / 2 ? m - s : m + s);
 }
@@ -470,6 +485,7 @@ static void present(App *a)
 		SDL_RenderPresent(a->ren);
 		return;
 	}
+	memset(hud_mask, 0, sizeof(hud_mask));
 	if (a->m) memcpy(screen_buf, a->m->frame_rgb, sizeof(screen_buf));
 	else memset(screen_buf, 0, sizeof(screen_buf));
 	if (a->mode == MODE_NETGAME) {
@@ -489,6 +505,7 @@ static void present(App *a)
 	if (replay_playing() && ((SDL_GetTicks() / 500) & 1)) overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, 2, M92_SCREEN_H - 20, "REPLAY", 0xff6060);
 	if (a->paused && !a->menu_open) overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, 136, 112, "PAUSED", 0xffffff);
 	if (a->m && app_show(a)) game_draw_overlay(a->m, screen_buf, app_show(a));
+	if (a->m && (app_show(a) & GSHOW_HEALTH)) foe_bar_draw(a, screen_buf, hud_mask);
 	if (a->m && a->sess.plus.on) {
 		int n = 0, left = plus_rally(a->m, &n);
 		if (left && (left > 40 || (left & 4))) {   /* (it blinks as it runs out) */
@@ -1230,18 +1247,8 @@ static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int
 	for (int p = 0; p < GAME_PLAYERS; p++) {
 		if (!(in & (1 << p))) continue;
 		/* Only where the game is showing that player's own health bar (not on the map between stages, nor
-		 * while the picture fades): its light edge is looked for where the bar stands, in a game for four
-		 * (each player an 80-dot place) or for two (the second player's at the right). The super bar goes
-		 * under it, wherever it is. */
-		int hud = -1;
-		const int places[2] = { 24 + 80 * p, p == 1 ? 264 : -1 };
-		for (int k = 0; k < 2 && hud < 0; k++) {
-			if (places[k] < 0) continue;
-			bool there = true;
-			for (int x = places[k] + 2; x < places[k] + 12 && there; x++)
-				there = (fb[17 * M92_SCREEN_W + x] & 0xffffff) == 0x9cadff && (fb[23 * M92_SCREEN_W + x] & 0xffffff) == 0x9cadff;
-			if (there) hud = places[k];
-		}
+		 * while the picture fades). The super bar goes under it, wherever it is. */
+		const int hud = hud_place(fb, p);
 		if (hud < 0) continue;
 		const int v = plus_bar(m, p), x0 = at_hud ? hud + 1 : ox + step * p;
 		const int fill = v * BAR_LEN / PLUS_BAR_FULL;
@@ -1662,6 +1669,8 @@ static int run_headless(App *a, int frames, const char *dump)
 		}
 		if (filter_arg > 0 || hires_text_arg) { int hw, hh; hires_picture(a, a->m->frame_rgb, filter_scale_arg ? filter_scale_arg : 4, &hw, &hh); }   /* (as a player would have it: its cost shows in the speed) */
 		if (i + 1 == sprites_frame) dump_sprites(a);
+		const int debug_show = getenv("HOOK_DEBUG_SHOW") ? atoi(getenv("HOOK_DEBUG_SHOW")) : 0;
+		if (debug_show & GSHOW_HEALTH) { a->frames_run = (uint64_t)i + 1; foe_bar_track(a); }   /* (debug: Training's Enemy Health) */
 		for (int k = 0; k < ndump; k++)
 			if (dump_list[k] == i + 1) {
 				char path[1100];
@@ -1674,8 +1683,7 @@ static int run_headless(App *a, int frames, const char *dump)
 					write_ppm(path, shown, M92_SCREEN_W, M92_SCREEN_H);
 				} else if (getenv("HOOK_DEBUG_SHOW")) {   /* debug: with the training overlay (its flags, as a number) */
 					static uint32_t shown[M92_SCREEN_W * M92_SCREEN_H];
-					memcpy(shown, a->m->frame_rgb, sizeof(shown));
-					game_draw_overlay(a->m, shown, atoi(getenv("HOOK_DEBUG_SHOW")));
+					debug_shown(a, shown, debug_show);
 					write_ppm(path, shown, M92_SCREEN_W, M92_SCREEN_H);
 				} else
 				write_ppm(path, a->m->frame_rgb, M92_SCREEN_W, M92_SCREEN_H);
@@ -1683,7 +1691,9 @@ static int run_headless(App *a, int frames, const char *dump)
 					/* widescreen: the whole picture, the board's (as shown) in the middle */
 					static uint32_t wide[NV_MAX_W * M92_SCREEN_H];
 					const NvVideo *v = a->m->nv;
-					app_wide_picture(a, a->m->frame_rgb, wide);
+					static uint32_t shown[M92_SCREEN_W * M92_SCREEN_H];   /* (with what is drawn over it, as a player sees it) */
+					debug_shown(a, shown, debug_show);
+					app_wide_picture(a, shown, wide);
 					snprintf(path, sizeof(path), "%s/hook_%d_wide.ppm", dump_dir, i + 1);
 					write_ppm(path, wide, v->pw, M92_SCREEN_H);
 				}
@@ -2079,6 +2089,7 @@ int main(int argc, char **argv)
 				}
 				a->frames_run++;
 				fps_frames++;
+				if (app_show(a) & GSHOW_HEALTH) foe_bar_track(a);   /* (Training's Enemy Health: who hit whom) */
 			}
 			push_audio = runs && !a->fast_forward && !a->rewinding;
 		}
