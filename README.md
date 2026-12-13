@@ -399,6 +399,7 @@ any of these in **Plus Options → Randomizer**:
 
 | Option | What it does |
 |---|---|
+| **Randomizer** | **On** or **Off**. Off plays without the randomizer, and keeps the choices below and the seed for when you turn it back on |
 | **Mix Up the Enemies** | Each group of pirates is made of other kinds |
 | **Kinds in a Group** | How many different kinds make up one group: 1 to 3 at random, 1, up to 2 or up to 3 |
 | **Mix Up Boss Helpers** | The pirates who join a boss fight are other kinds |
@@ -409,7 +410,8 @@ any of these in **Plus Options → Randomizer**:
 
 **Sharing an adventure.** A randomized game shows its seed as it starts, and in
 the pause menu. To play it again, or play a friend's, open **Seed**, press
-Enter and type it. Typing a seed turns **New Seed Each Game** off so it's kept.
+Enter and type it. Typing a seed turns the randomizer on, and turns **New Seed
+Each Game** off so the seed is kept.
 **Left/Right** on Seed picks a new one at random. Online, the host's seed is
 used by everyone, and replays play back with the seed they were played with.
 
@@ -491,7 +493,8 @@ only what they turned on.
 6. Give it a **Name**. You can keep up to 8 sets per character, saved in
    `colors.cfg`.
 
-In game, choose your colours right after your character on the select screen.
+In game, choose your colours right after your character on the select screen,
+in any mode, and again when you continue or join a game already going.
 Two players can't wear the same colours on the same character. Colours work in
 every mode, show up for your opponents online and are kept in replays, and they
 never affect gameplay.

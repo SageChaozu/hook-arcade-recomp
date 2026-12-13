@@ -1065,10 +1065,16 @@ void app_start_local(App *a)
 	else app_message(a, a->sess.training ? "TRAINING   5: COIN   1: START   ESC: MENU" : "5: COIN   1: START   ESC: MENU");
 }
 
+void app_plus_rules(const App *a, PlusRules *out)
+{
+	*out = a->cfg.plus;
+	if (!a->cfg.randomizer_on) out->random &= (uint8_t)~RND_ANY;
+}
+
 void app_start_session(App *a, bool plus, bool training)
 {
 	practice_end(a);
-	a->sess.plus = a->cfg.plus;
+	app_plus_rules(a, &a->sess.plus);
 	a->sess.plus.on = plus ? 1 : 0;
 	a->sess.plus.wide = (uint8_t)app_wide_margin(a->cfg.widescreen);   /* (a rule of the game: kept in its replay) */
 	a->sess.plus.no_slowdown = a->cfg.no_slowdown ? 1 : 0;   /* (so is this) */

@@ -28,6 +28,7 @@ void settings_defaults(Settings *s)
 	s->net_port = NP_DEFAULT_PORT;
 	s->net_delay = 0;   /* (chosen by the ping when the match starts) */
 	plus_defaults(&s->plus);
+	s->randomizer_on = 1;
 	s->train_health = s->train_lives = s->train_time = 1;
 	practice_defaults(&s->practice);
 	SDL_Scancode p1[BTN_COUNT] = { SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT,
@@ -116,6 +117,7 @@ void settings_load(Settings *s, const char *path)
 			}
 		}
 		else if (!strcmp(k, "randomizer")) s->plus.random = (uint8_t)iv;
+		else if (!strcmp(k, "randomizer_on")) s->randomizer_on = iv ? 1 : 0;
 		else if (!strcmp(k, "seed")) { uint64_t sd; if (plus_seed_parse(v, &sd)) plus_set_seed(&s->plus, sd); }
 		else if (!strcmp(k, "plus")) {
 			int p[9] = { 0 };   /* (the ninth, in files from before the randomizer: the new levels, gone) */
@@ -166,8 +168,8 @@ void settings_save(const Settings *s, const char *path)
 		char seed[10];
 		plus_seed_text(plus_seed(&s->plus), seed);
 		fprintf(f, "# Plus's randomizer: bits 1 enemies, 2 boss helpers, 4 strength, 8 pick-ups, 32/64 kinds in a\n"
-			"# group (0: 1 to 3 at random), 128 a new seed each game; and the seed (the last one played)\nrandomizer = %d\nseed = %s\n",
-			s->plus.random, seed);
+			"# group (0: 1 to 3 at random), 128 a new seed each game; and the seed (the last one played); its switch (0: off, the rest kept)\nrandomizer = %d\nseed = %s\nrandomizer_on = %d\n",
+			s->plus.random, seed, s->randomizer_on);
 	}
 	fprintf(f, "# Plus: speed, enemy health, enemy damage, enemy haste, player power, new moves, team moves, boss rush\n");
 	fprintf(f, "plus = %d,%d,%d,%d,%d,%d,%d,%d\nplay_plus = %d\nshow = %d\ntrain_health = %d\ntrain_lives = %d\ntrain_time = %d\ntrain_calm = %d\ntrain_dummies = %d\n",

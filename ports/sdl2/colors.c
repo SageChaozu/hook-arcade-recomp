@@ -441,47 +441,59 @@ static inline unsigned follow(unsigned set, unsigned was, unsigned now)   /* one
 	return set + (255 - set) * (now - was) / (255 - was);            /* (a flash: as much nearer to white) */
 }
 
+/* The game draws each player from the sixteen palette entries of a slot of its own (the player's object +0x11: 32 + the
+ * character, so not the seat): the slot each seat that wears its own colours is drawn from, this frame. */
 static uint32_t frame_table[4][16];   /* this frame's colours of each seat that wears its own (colors_lut) */
-static bool frame_with[4];
+static int frame_slot[4];             /* ...and its slot, or -1 */
 
 void colors_lut(uint32_t *lut)
 {
 	for (int seat = 0; seat < 4; seat++)
-		if (frame_with[seat])
-			for (int pen = 0; pen < 16; pen++) lut[0x200 + 16 * seat + pen] = frame_table[seat][pen];
+		if (frame_slot[seat] >= 0)
+			for (int pen = 0; pen < 16; pen++) lut[16 * frame_slot[seat] + pen] = frame_table[seat][pen];
 }
 
 void colors_frame(struct App *a)
 {
 	M92 *m = a->m;
-	memset(frame_with, 0, sizeof(frame_with));
+	for (int seat = 0; seat < 4; seat++) frame_slot[seat] = -1;
 	if (replay_playing())
 		for (; log_pos < nlog && log_[log_pos].frame <= (uint32_t)m->frame_number; log_pos++)
 			put_on(log_[log_pos].seat, log_[log_pos].ch, log_[log_pos].on ? log_[log_pos].c : NULL);
 	if (!ready || !game_running(m)) return;
 	static uint32_t table[4][16];
-	bool any = false, with[4] = { false, false, false, false };
+	int slot_of_seat[4] = { -1, -1, -1, -1 }, users[64] = { 0 };
 	for (int seat = 0; seat < 4; seat++) {
-		if (!worn[seat].on) continue;
 		const uint32_t obj = 0x8500u + 0x100u * (unsigned)seat;
-		/* the player's object: an actor, of that character, drawn from the seat's own sixteen entries */
+		/* the player's object: an actor (whoever wears colours or not: a slot two players share is left alone) */
 		if (m->ram[obj] != 0xe2 || m->ram[obj + 1] != 0x8f || m->ram[obj + 2] != 0x40 || m->ram[obj + 3] != 0x00) continue;
-		if (m->ram[obj + 0x5a] != worn[seat].ch || m->ram[obj + 0x11] != 32 + seat) continue;
+		const int slot = m->ram[obj + 0x11];
+		if (slot < 32 || slot >= 64) continue;
+		users[slot]++;
+		if (worn[seat].on && m->ram[obj + 0x5a] == worn[seat].ch) slot_of_seat[seat] = slot;
+	}
+	bool any = false;
+	int seat_of_slot[64];
+	for (int i = 0; i < 64; i++) seat_of_slot[i] = -1;
+	for (int seat = 0; seat < 4; seat++) {
+		const int slot = slot_of_seat[seat];
+		if (slot < 0 || users[slot] != 1) continue;
 		const uint8_t *rom = a->roms.maincpu;
 		for (int pen = 0; pen < 16; pen++) {
 			const uint32_t was = colors_rgb((uint16_t)(rom[palette_at[worn[seat].ch] + 2 * pen] | (rom[palette_at[worn[seat].ch] + 2 * pen + 1] << 8)));
-			const uint32_t set = colors_rgb(worn[seat].c[pen]), now = m->pen_rgb[0x200 + 16 * seat + pen] & 0xffffff;
+			const uint32_t set = colors_rgb(worn[seat].c[pen]), now = m->pen_rgb[16 * slot + pen] & 0xffffff;
 			table[seat][pen] = (follow((set >> 16) & 255, (was >> 16) & 255, (now >> 16) & 255) << 16) |
 				(follow((set >> 8) & 255, (was >> 8) & 255, (now >> 8) & 255) << 8) | follow(set & 255, was & 255, now & 255);
 		}
-		with[seat] = any = true;
+		seat_of_slot[slot] = seat;
+		any = true;
 	}
 	if (!any) return;
 	memcpy(frame_table, table, sizeof(frame_table));
-	memcpy(frame_with, with, sizeof(frame_with));
+	for (int i = 0; i < 64; i++) if (seat_of_slot[i] >= 0) frame_slot[seat_of_slot[i]] = i;
 	for (int i = 0; i < M92_SCREEN_W * M92_SCREEN_H; i++) {
 		const unsigned e = m->frame_index[i] & 0x1fff;
-		if (e - 0x200u < 0x40u && with[(e - 0x200u) >> 4]) m->frame_rgb[i] = table[(e - 0x200u) >> 4][e & 15];
+		if (e - 0x200u < 0x200u && seat_of_slot[e >> 4] >= 0) m->frame_rgb[i] = table[seat_of_slot[e >> 4]][e & 15];
 	}
 }
 

@@ -59,6 +59,7 @@ typedef struct Settings {
 	char last_code[32];     /* the last game code joined */
 	PlusRules plus;         /* the Plus rules as last set */
 	int play_plus;          /* the rules last played with: 0 arcade, 1 Plus */
+	int randomizer_on;      /* the randomizer's switch: off plays without it, its options and seed kept for when it is on again */
 	int show;               /* GSHOW_*: boxes, enemy health, inputs, states over the picture */
 	int train_health, train_lives, train_time, train_calm, train_dummies;   /* training: what is held; untouchable; enemies that cannot be beaten */
 	PracticeSetup practice; /* Practice: what was last practised */
@@ -162,6 +163,8 @@ void overlay_text(uint32_t *fb, int w, int h, int x, int y, const char *s, uint3
 void app_message(App *a, const char *fmt, ...);
 /* the display aids (GSHOW_*: hit boxes, enemy health, inputs, state names) as they are shown now: in any game (Training,
  * Practice, Arcade, Plus, online, replays). Drawn on this screen only: the game is not changed */
+/* the Plus rules the settings give a game: the randomizer's switch applied (off: none of its mixing) */
+void app_plus_rules(const App *a, PlusRules *out);
 int app_show(const App *a);
 void app_renderer_toggle(App *a);   /* board <-> native (F9, the Video menu) */
 void app_sound_toggle(App *a);      /* the sound board <-> the native sound driver (F10, the Audio menu) */
