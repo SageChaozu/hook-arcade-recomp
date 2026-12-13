@@ -352,7 +352,7 @@ static void nearest(const uint16_t *src, int w, int h, int s, uint16_t *dst)
 	}
 }
 
-int nv_upscale(NvVideo *v, int scale, int how, uint16_t *out)
+int nv_upscale(NvVideo *v, int scale, int how_rest, int hud_how, uint16_t *out)
 {
 	if (!v->planes.valid || scale < 2 || scale > 4) return 0;
 	const int W = v->pw ? v->pw : M92_SCREEN_W, H = M92_SCREEN_H;
@@ -380,6 +380,7 @@ int nv_upscale(NvVideo *v, int scale, int how, uint16_t *out)
 		for (int i = 0; i < W * H && !any; i++) any = src[i] != 0;
 		if (!any) { planes[k] = NULL; continue; }
 		planes[k] = v->hi->plane[k];
+		const int how = k == 0 ? hud_how : how_rest;
 		if (how == NV_SCALE_EDGES && scale == 2) scale2x(src, W, H, planes[k]);
 		else if (how == NV_SCALE_EDGES && scale == 3) scale3x(src, W, H, planes[k]);
 		else if (how == NV_SCALE_EDGES) { scale2x(src, W, H, v->hi->half); scale2x(v->hi->half, 2 * W, 2 * H, planes[k]); }

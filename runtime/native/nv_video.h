@@ -114,7 +114,8 @@ void nv_capture(NvVideo *v, const M92 *m, int y0, int y1);
 void nv_render(NvVideo *v, M92 *m, uint16_t *out_index);
 /* the frame last rendered, at `scale` times the size (2-4): (pw * scale) x (240 * scale) palette indexes.
  * Returns 0 if there is no frame yet or no memory for it */
-int nv_upscale(NvVideo *v, int scale, int how, uint16_t *out_index);
+/* (`hud_how`: how playfield 0 is scaled, the HUD and the text: it can be smoothed where the rest is not) */
+int nv_upscale(NvVideo *v, int scale, int how, int hud_how, uint16_t *out_index);
 
 #ifdef __cplusplus
 }

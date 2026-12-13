@@ -103,14 +103,22 @@ static int choice_index(const Choice *c, int n, int mask, int dsw)
 	return 0;
 }
 
+static int page_items(App *a, UiItem *it, const char **title, const char **help);
+
+/* the settings pages' entries, as their lists have them */
+static int listed_items(void)
+{
+	UiItem it[UI_MAX_ITEMS];
+	const char *title, *help;
+	return page_items(menu_app, it, &title, &help);
+}
+
 static int items_on_page(void)
 {
 	switch (page) {
 	case PAGE_MAIN: { int ids[16]; return main_items(menu_app, ids); }
 	case PAGE_REPLAYS: return 3 + rep_count;
-	case PAGE_VIDEO: return 10;
-	case PAGE_AUDIO: return 4;
-	case PAGE_GAME: return 9;
+	case PAGE_VIDEO: case PAGE_AUDIO: case PAGE_GAME: return listed_items();
 	case PAGE_CONTROLS: return 5;
 	case PAGE_BIND: return BTN_COUNT + 2;
 	case PAGE_TRAIN: return 5 + (menu_app->sess.training && menu_app->mode == MODE_GAME ? 5 : 0);
@@ -227,7 +235,7 @@ static void menu_act(App *a, int dir)
 			int left = 0;
 			const int n = mame_export_all(a, &left);
 			if (!n && !left) app_message(a, "NO REPLAYS TO EXPORT: SAVE ONE FIRST");
-			else if (left) app_message(a, "EXPORTED %d TO REPLAYS/MAME (%d PLUS OR WIDESCREEN GAME%s LEFT OUT)", n, left, left == 1 ? "" : "S");
+			else if (left) app_message(a, "EXPORTED %d TO REPLAYS/MAME (%d PLUS, WIDESCREEN OR NO-SLOWDOWN GAME%s LEFT OUT)", n, left, left == 1 ? "" : "S");
 			else app_message(a, "EXPORTED %d TO REPLAYS/MAME", n);
 		} else if (!dir) { go_main(a); }
 		break;
@@ -262,8 +270,9 @@ static void menu_act(App *a, int dir)
 				app_message(a, s->widescreen ? "ENEMIES COME FROM FURTHER OUT FROM THE NEXT GAME ON" : "ENEMIES COME FROM THE ARCADE'S PLACES FROM THE NEXT GAME ON");
 			break;
 		case 9: s->hud_edges = !s->hud_edges; break;
-		case 10: s->show_fps = !s->show_fps; break;
-		case 11: if (!dir) { go_main(a); } break;
+		case 10: s->hires_text = !s->hires_text; break;
+		case 11: s->show_fps = !s->show_fps; break;
+		case 12: if (!dir) { go_main(a); } break;
 		}
 		break;
 	case PAGE_AUDIO:
@@ -287,7 +296,10 @@ static void menu_act(App *a, int dir)
 		case 5: s->dsw ^= 0x0400; break;   /* coin slots */
 		case 6: s->dsw |= 0x0800; cycle_choice(a, coin_c, 6, 0xf000, dir ? dir : 1); break;
 		case 7: s->autofire = !s->autofire; break;
-		case 8: if (!dir) { go_main(a); } break;
+		case 8: s->no_slowdown = !s->no_slowdown;
+			if (a->mode != MODE_LAUNCHER && !s->no_slowdown != !a->sess.plus.no_slowdown) app_message(a, "FROM THE NEXT GAME ON");
+			break;
+		case 9: if (!dir) { go_main(a); } break;
 		}
 		break;
 	case PAGE_PRACTICE: {
@@ -519,9 +531,11 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 		ITEM("Filter Scale", s->filter_scale ? VAL("%dx", s->filter_scale) : "Auto");
 		ITEM("Widescreen", s->widescreen && !s->renderer ? "Native Only" : wide_names[s->widescreen]);
 		ITEM("HUD at the Edges", on_off(s->hud_edges));
+		ITEM("High-Res HUD & Text", s->hires_text && !s->renderer ? "Native Only" : on_off(s->hires_text));
 		ITEM("Show FPS", on_off(s->show_fps));
 		ITEM("Back", NULL);
-		*help = sel == 9 ? "Widescreen: the players' panels at the picture's edges (On), or where the arcade has them." : sel == 8 ? "Widescreen: more of each scene to the sides, drawn by the native renderer. Enemies then come in from "
+		*help = sel == 10 ? "High-Res HUD & Text: the players' panels and the game's writing drawn at the window's resolution, their "
+			"edges made smooth, while the rest keeps the filter's look (with the filter off, the arcade's own pixels)." : sel == 9 ? "Widescreen: the players' panels at the picture's edges (On), or where the arcade has them." : sel == 8 ? "Widescreen: more of each scene to the sides, drawn by the native renderer. Enemies then come in from "
 			"further out (from the next game on: it is kept in the game's replay, and online the host's is played)."
 			: "Renderer: F9 switches between the board's and the native one.   Filter: the native renderer's picture "
 			"at a higher resolution, its pixel art's edges made smooth. Off is the arcade's own pixels.";
@@ -546,8 +560,11 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 		ITEM("Coin Slots", (s->dsw & 0x400) ? "Common" : "Separate");
 		ITEM("Coinage", coin_c[choice_index(coin_c, 6, 0xf000, s->dsw)].label);
 		ITEM("Autofire", on_off(s->autofire));
+		ITEM("No Slowdown", on_off(s->no_slowdown));
 		ITEM("Back", NULL);
-		*help = "The arcade's DIP switches. Some changes apply after a reset.";
+		*help = sel == 8 ? "No Slowdown: the game's processor made fast enough that it never slows down when the screen "
+			"is busy. A rule of the game, from the next game on: kept in its replay, and online the host's is played."
+			: "The arcade's DIP switches. Some changes apply after a reset.";
 		break;
 	case PAGE_PRACTICE: {
 		const PracticeSetup *p = practice_current();

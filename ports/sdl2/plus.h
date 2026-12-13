@@ -24,9 +24,15 @@ typedef struct PlusRules {
 	uint8_t boss_rush;      /* 1: the boss rush instead of the game's stages */
 	uint8_t random;         /* the randomizer: RND_* bits (none: off; see plus_random.h) */
 	uint8_t seed[5];        /* its seed, 35 bits, low byte first: the same seed makes the same adventure */
-	uint8_t wide;           /* widescreen: the arrivals from beyond the edges come this many dots further out (0: where the game
+	uint8_t wide : 6;       /* widescreen: the arrivals from beyond the edges come this many dots further out (0: where the game
 	                         * puts them; up to NG_WIDE_MOST). Kept even when `on` is 0: it is not one of Plus's rules */
+	uint8_t no_slowdown : 1;   /* 1: the main CPU fast enough that the game never drops a frame (PLUS_NO_SLOWDOWN_SPEED
+	                         * times the board's). Kept even when `on` is 0, as `wide` (the same byte: old replays have it 0) */
+	uint8_t spare : 1;
 } PlusRules;
+/* (16 bytes in replays and in the online settings) */
+typedef char plus_rules_size_check[sizeof(PlusRules) == 16 ? 1 : -1];
+#define PLUS_NO_SLOWDOWN_SPEED 8
 
 /* the randomizer's bits */
 #define RND_ENEMIES  0x01   /* who comes: the pirates' kinds mixed up */

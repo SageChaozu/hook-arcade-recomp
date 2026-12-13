@@ -296,6 +296,7 @@ bool mame_export(App *a, const char *name, char *why, size_t n)
 	if (!replay_read(path, &r)) { snprintf(why, n, "CANNOT READ %s", name); return false; }
 	if (r.plus.on) { free(r.ev); snprintf(why, n, "A PLUS GAME: MAME RUNS THE GAME AS IT WAS"); return false; }
 	if (r.plus.wide) { free(r.ev); snprintf(why, n, "A WIDESCREEN GAME: MAME BRINGS THE ENEMIES IN AS THE ARCADE DID"); return false; }
+	if (r.plus.no_slowdown) { free(r.ev); snprintf(why, n, "A NO-SLOWDOWN GAME: MAME SLOWS DOWN AS THE ARCADE DID"); return false; }
 	snprintf(dir, sizeof(dir), "%sreplays/mame", a->base_dir);
 	make_dir(dir);
 	snprintf(base, sizeof(base), "%s", name);

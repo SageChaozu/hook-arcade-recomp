@@ -28,11 +28,17 @@ static void abort_main_slice(M92 *m)
 	v33_abort_slice(&m->main);
 }
 
+/* one main CPU cycle, in attoseconds */
+static inline int64_t main_attos(const M92 *m)
+{
+	return m->main_speed > 1 ? (int64_t)MAIN_ATTOS_PER_CYCLE / m->main_speed : (int64_t)MAIN_ATTOS_PER_CYCLE;
+}
+
 static int64_t main_now(M92 *m)
 {
 	/* local time of the main CPU part-way through its slice */
 	int32_t done = m->main.slice_cycles - m->main.icount;
-	return m->main_time + (int64_t)done * MAIN_ATTOS_PER_CYCLE;
+	return m->main_time + (int64_t)done * main_attos(m);
 }
 
 static void add_event(M92 *m, int64_t when, int kind, int param)
@@ -234,6 +240,11 @@ void m92_set_sound_clock(M92 *m, uint32_t num, uint32_t den)
 {
 	m->sound_num = num;
 	m->sound_den = den;
+}
+
+void m92_set_main_speed(M92 *m, uint32_t speed)
+{
+	m->main_speed = speed > 1 ? speed : 0;
 }
 
 void m92_sync_soundlatch2(M92 *m, uint8_t data)
@@ -682,10 +693,11 @@ void m92_run_frame(M92 *m)
 		if (m->main_held) {
 			if (m->main_time < target) m->main_time = target;
 		} else if (m->main_time < target) {
-			int64_t cycles = (target - m->main_time) / MAIN_ATTOS_PER_CYCLE;
+			const int64_t apc = main_attos(m);
+			int64_t cycles = (target - m->main_time) / apc;
 			if (cycles > 0) {
 				int ran = v33_run(&m->main, (int)cycles);
-				m->main_time += (int64_t)ran * MAIN_ATTOS_PER_CYCLE;
+				m->main_time += (int64_t)ran * apc;
 				/* an aborted slice moves the target back to where it stopped */
 				if (m->main_time < target)
 					target = m->main_time > m->frame_time ? m->main_time : m->frame_time;

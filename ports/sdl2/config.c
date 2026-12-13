@@ -82,6 +82,8 @@ void settings_load(Settings *s, const char *path)
 		else if (!strcmp(k, "filter")) s->filter = iv < 0 || iv >= HIRES_COUNT ? 0 : iv;
 		else if (!strcmp(k, "widescreen")) s->widescreen = iv < 0 || iv >= WIDE_COUNT ? 0 : iv;
 		else if (!strcmp(k, "hud_edges")) s->hud_edges = iv ? 1 : 0;
+		else if (!strcmp(k, "hires_text")) s->hires_text = iv ? 1 : 0;
+		else if (!strcmp(k, "no_slowdown")) s->no_slowdown = iv ? 1 : 0;
 		else if (!strcmp(k, "filter_scale")) s->filter_scale = iv < 2 ? 0 : (iv > 4 ? 4 : iv);
 		else if (!strcmp(k, "menu_theme")) s->menu_theme = 1;   /* (the title theme waits for an unlock: the jig for now, whatever was saved) */
 		else if (!strcmp(k, "music_volume")) s->music_volume = iv < 0 ? 0 : (iv > 100 ? 100 : iv);
@@ -154,6 +156,8 @@ void settings_save(const Settings *s, const char *path)
 	fprintf(f, "# widescreen (native renderer): 0 off, the arcade's 4:3; 1 16:10; 2 16:9. Enemies then come from further out:\n"
 		"# a game's own rule, taken when it starts (kept in its replay, and the host's online)\nwidescreen = %d\n", s->widescreen);
 	fprintf(f, "# widescreen: 1 the players' panels at the picture's edges, 0 where the arcade has them\nhud_edges = %d\n", s->hud_edges);
+	fprintf(f, "# native renderer: 1 the HUD and the text at a higher resolution, smoothed (the rest as the filter has it)\nhires_text = %d\n", s->hires_text);
+	fprintf(f, "# 1: the game's processor fast enough that it never slows down (a game's own rule, as widescreen's)\nno_slowdown = %d\n", s->no_slowdown);
 	fprintf(f, "[audio]\nvolume = %d\nmusic_volume = %d\nmenu_theme = %d\naudio_latency_ms = %d\n", s->volume, s->music_volume, s->menu_theme, s->audio_latency_ms);
 	fprintf(f, "[game]\n# the DIP switches as the board's port 0x04 reads them (MAME's defaults: 0xffbf)\n");
 	fprintf(f, "dsw = 0x%04x\nfour_players = %d\nautofire = %d\nrewind_seconds = %d\nrecompiled = %d\n",

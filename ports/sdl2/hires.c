@@ -11,6 +11,10 @@
  * counter, Practice's panels, the colour choice, Plus's marks) is laid on
  * as blocks wherever it changed a pixel, so all of it keeps working.
  * With widescreen the picture is the renderer's whole width (its margins too).
+ *
+ * High-res HUD & text: playfield 0 (the game draws only its HUD and its text
+ * there) is scaled with the edge filter even when the rest is not, so the
+ * scenery and the characters can keep their 1992 pixels with crisp letters.
  */
 #include "app.h"
 #include "colors.h"
@@ -43,10 +47,11 @@ static void soften(const uint32_t *src, int w, int h, uint32_t *dst)
 const uint32_t *hires_picture(App *a, const uint32_t *shown, int scale, int *w, int *h)
 {
 	M92 *m = a->m;
-	if (a->cfg.filter == HIRES_OFF || !m || !m->nv || m->renderer == M92_RENDER_BOARD) return NULL;
+	if ((a->cfg.filter == HIRES_OFF && !a->cfg.hires_text) || !m || !m->nv || m->renderer == M92_RENDER_BOARD) return NULL;
 	if (scale < 2) scale = 2;
 	if (scale > 4) scale = 4;
-	if (!nv_upscale(m->nv, scale, NV_SCALE_EDGES, hi_index)) return NULL;
+	const int how = a->cfg.filter == HIRES_OFF ? NV_SCALE_NEAREST : NV_SCALE_EDGES;
+	if (!nv_upscale(m->nv, scale, how, a->cfg.hires_text ? NV_SCALE_EDGES : how, hi_index)) return NULL;
 	const int PW = m->nv->pw ? m->nv->pw : M92_SCREEN_W, margin = (PW - M92_SCREEN_W) / 2;   /* (widescreen: wider, the board's picture in the middle) */
 	const int W = PW * scale, H = M92_SCREEN_H * scale;
 	/* the palette as this frame shows it, with the players' own colours */

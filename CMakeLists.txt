@@ -178,6 +178,9 @@ if(HOOK_ROM)
 	# widescreen's rule (the arrivals moved out): online, every peer plays the host's
 	add_test(NAME netplay_stage_wide COMMAND net_test ${HOOK_ROM} stages 2 1 60 5)
 	set_tests_properties(netplay_stage_wide PROPERTIES ENVIRONMENT HOOK_WIDE=53)
+	# no slowdown's rule (the main CPU 8 times as fast): online, every peer plays the host's
+	add_test(NAME netplay_stage_fast COMMAND net_test ${HOOK_ROM} stages 2 1 60 5)
+	set_tests_properties(netplay_stage_fast PROPERTIES ENVIRONMENT HOOK_NO_SLOWDOWN=1)
 	add_test(NAME netplay_2p COMMAND net_test ${HOOK_ROM} 2 900 60 5)
 	add_test(NAME netplay_4p COMMAND net_test ${HOOK_ROM} 4 900 120 8)
 	add_test(NAME netplay_punch COMMAND net_test ${HOOK_ROM} punch 600 30 0)

@@ -888,6 +888,8 @@ static int renderer_arg = -1;   /* --renderer board|native|compare: this run onl
 static int render_split_arg;
 static int sound_arg = -1;   /* --sound board|native|compare: this run only */
 static int filter_arg = -1, filter_scale_arg;   /* --filter: this run only */
+static int hires_text_arg;   /* --hires-text: the HUD and the text at the higher resolution (this run only) */
+static int no_slowdown_arg;   /* --no-slowdown: the game's rule (this run only) */
 static int widescreen_arg = -1;   /* --widescreen MARGIN: dots drawn to each side, and the enemies that much further out (this run only) */
 
 static void create_machine(App *a)
@@ -1026,6 +1028,7 @@ void app_start_session(App *a, bool plus, bool training)
 	a->sess.plus = a->cfg.plus;
 	a->sess.plus.on = plus ? 1 : 0;
 	a->sess.plus.wide = (uint8_t)app_wide_margin(a->cfg.widescreen);   /* (a rule of the game: kept in its replay) */
+	a->sess.plus.no_slowdown = a->cfg.no_slowdown ? 1 : 0;   /* (so is this) */
 	if (plus) {
 		/* a new adventure: its seed kept in the settings, to be seen and played again */
 		plus_begin_game(&a->sess.plus);
@@ -1552,7 +1555,8 @@ static int run_headless(App *a, int frames, const char *dump)
 		if (getenv("HOOK_PRACTICE_DEMO")) { practice_combo_select(a, atoi(getenv("HOOK_PRACTICE_DEMO"))); practice_demo_start(a); }
 	} else {
 		if (widescreen_arg > 0) { a->sess.plus.wide = (uint8_t)widescreen_arg; plus_clamp(&a->sess.plus); }   /* (and the game's rule with it) */
-		if (a->sess.plus.on || a->sess.training || a->sess.plus.wide) { plus_install(a->m, a->roms.maincpu, &a->sess.plus); m92_reset(a->m); }
+		if (no_slowdown_arg) a->sess.plus.no_slowdown = 1;
+		if (a->sess.plus.on || a->sess.training || a->sess.plus.wide || a->sess.plus.no_slowdown) { plus_install(a->m, a->roms.maincpu, &a->sess.plus); m92_reset(a->m); }
 	}
 	hiscore_init(a);
 	if (export_mame) {
@@ -1635,7 +1639,7 @@ static int run_headless(App *a, int frames, const char *dump)
 					(int16_t)(r[o + 0x26] | r[o + 0x27] << 8), (int16_t)(r[o + 0x2a] | r[o + 0x2b] << 8), st, r[0x64] | r[0x65] << 8);
 			}
 		}
-		if (filter_arg > 0) { int hw, hh; hires_picture(a, a->m->frame_rgb, filter_scale_arg ? filter_scale_arg : 4, &hw, &hh); }   /* (as a player would have it: its cost shows in the speed) */
+		if (filter_arg > 0 || hires_text_arg) { int hw, hh; hires_picture(a, a->m->frame_rgb, filter_scale_arg ? filter_scale_arg : 4, &hw, &hh); }   /* (as a player would have it: its cost shows in the speed) */
 		if (i + 1 == sprites_frame) dump_sprites(a);
 		for (int k = 0; k < ndump; k++)
 			if (dump_list[k] == i + 1) {
@@ -1662,7 +1666,7 @@ static int run_headless(App *a, int frames, const char *dump)
 					snprintf(path, sizeof(path), "%s/hook_%d_wide.ppm", dump_dir, i + 1);
 					write_ppm(path, wide, v->pw, M92_SCREEN_H);
 				}
-				if (filter_arg > 0) {
+				if (filter_arg > 0 || hires_text_arg) {
 					int hw, hh;
 					const uint32_t *hi = hires_picture(a, NULL, filter_scale_arg ? filter_scale_arg : 4, &hw, &hh);
 					snprintf(path, sizeof(path), "%s/hook_%d_hi.ppm", dump_dir, i + 1);
@@ -1813,6 +1817,8 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--wav") && i + 1 < argc) wav_path = argv[++i];
 		else if (!strcmp(argv[i], "--sound-dir") && i + 1 < argc) sound_dir_arg = argv[++i];
 		else if (!strcmp(argv[i], "--widescreen") && i + 1 < argc) widescreen_arg = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--no-slowdown")) no_slowdown_arg = 1;
+		else if (!strcmp(argv[i], "--hires-text")) { a->cfg.hires_text = 1; hires_text_arg = 1; }
 		else if (!strcmp(argv[i], "--inputs") && i + 1 < argc) load_script(argv[++i]);
 		else if (!strcmp(argv[i], "--record")) headless_record = 1;
 		else if (!strcmp(argv[i], "--demo") && i + 1 < argc) demo_path = argv[++i];

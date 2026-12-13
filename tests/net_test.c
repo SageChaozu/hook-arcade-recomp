@@ -106,7 +106,7 @@ static void game_start(void *ctx, const NpSettings *s)
 	Peer *p = (Peer *)ctx;
 	memcpy(&p->rules, s->plus, sizeof(p->rules));
 	plus_clamp(&p->rules);
-	if (plus_on || p->rules.wide) plus_install(p->m, program_rom, &p->rules);
+	if (plus_on || p->rules.wide || p->rules.no_slowdown) plus_install(p->m, program_rom, &p->rules);
 	m92_reset(p->m);
 	p->m->in.dsw = (uint16_t)((s->dsw & ~0x0200) | (s->four_players ? 0 : 0x0200));
 }
@@ -607,6 +607,12 @@ int main(int argc, char **argv)
 		PlusRules r;
 		memcpy(&r, set.plus, sizeof(r));
 		r.wide = (uint8_t)atoi(getenv("HOOK_WIDE"));
+		memcpy(set.plus, &r, sizeof(r));
+	}
+	if (getenv("HOOK_NO_SLOWDOWN")) {   /* no slowdown (the main CPU faster), dealt by the host like the others */
+		PlusRules r;
+		memcpy(&r, set.plus, sizeof(r));
+		r.no_slowdown = 1;
 		memcpy(set.plus, &r, sizeof(r));
 	}
 	if (!np_host(&peers[0].np, getenv("NET_TEST_PORT") ? (uint16_t)atoi(getenv("NET_TEST_PORT")) : 47845, players > 2 ? 4 : 2, &set)) { fprintf(stderr, "host failed\n"); return 1; }

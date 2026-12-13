@@ -125,6 +125,7 @@ typedef struct M92 {
 	uint32_t layer_mask;            /* debug: bit 0-2 playfields, bit 3 sprites */
 	bool main_held;                 /* the jukebox: the main CPU stands still, the sound board plays */
 	uint32_t sound_num, sound_den;  /* the sound board's clock against the main board's (m92_set_sound_clock); 0: the same */
+	uint32_t main_speed;            /* the main CPU's clock, times the board's (m92_set_main_speed; 0 or 1: the board's) */
 	bool no_draw;                   /* the frame is run but not drawn (one run again after a correction online: nobody sees it,
 	                                 * and drawing is two thirds of a frame's work). The game cannot tell: drawing changes nothing it reads */
 	bool no_tunes;                  /* recordings: the game's commands to play a tune (1-0x1F) never reach the sound board: effects only */
@@ -155,6 +156,9 @@ void m92_set_program_extra(M92 *m, const uint8_t *block);
  * still runs at its own speed against the listener's clock, and the music has its tempo and pitch. The two boards
  * talk through their latches as ever; all that changes is how much each does between the other's words. */
 void m92_set_sound_clock(M92 *m, uint32_t num, uint32_t den);
+/* No slowdown: the main CPU `speed` times as fast as the board's (1: the board's). The game then finishes each frame's
+ * work in time where the board drops frames; everything else (the screen's timing, the sound) keeps the board's time. */
+void m92_set_main_speed(M92 *m, uint32_t speed);
 void m92_run_frame(M92 *m);
 /* the jukebox: after m92_reset, hold the main CPU and give the sound board
  * commands as the game would (a tune or a sound by its number) */

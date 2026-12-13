@@ -39,8 +39,10 @@ typedef struct Settings {
 	char music_pack[64];    /* the folder in packs/ the native driver plays in place of the game's music, effects and samples ("": none) */
 	int replace_volume;     /* the pack's loudness, percent (40: about the board's own level for music mastered to full scale) */
 	int filter;             /* HIRES_*: the picture at a higher resolution (native renderer only); 0, the arcade's pixels */
+	int hires_text;         /* 1: the HUD and the text (playfield 0) at the higher resolution, smoothed, whatever the filter */
 	int filter_scale;       /* 2-4: how many times the size; 0: as the window needs (up to 4) */
 	int widescreen;         /* WIDE_*: the picture wider than the arcade's (native renderer), and the enemies coming from further out */
+	int no_slowdown;        /* 1: the main CPU fast enough that the game never slows down (a rule of the game: PlusRules.no_slowdown) */
 	int hud_edges;          /* widescreen: the players' panels at the picture's edges (1, the default) or where the arcade has them */
 	int dsw;                /* the DIP switches (port 0x04) */
 	int four_players;       /* cabinet: 4 players (SW2:2 off) */
@@ -177,7 +179,8 @@ void app_wide_picture(App *a, const uint32_t *shown, uint32_t *rgb);
 enum { HIRES_OFF, HIRES_SHARP, HIRES_SOFT, HIRES_COUNT };
 extern const char *const hires_names[HIRES_COUNT];
 /* this frame at `scale` (2-4) times the size, with what was drawn over it at 1x (`shown`: the 320x240 picture as
- * presented, overlays and all; or NULL) laid on as blocks; NULL when the filter is off or there is nothing to scale */
+ * presented, overlays and all; or NULL) laid on as blocks; NULL when the filter and High-Res HUD & Text are off, or
+ * there is nothing to scale */
 const uint32_t *hires_picture(App *a, const uint32_t *shown, int scale, int *w, int *h);
 void menu_open(App *a);
 bool menu_event(App *a, const SDL_Event *e);   /* true if consumed */

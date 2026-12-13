@@ -129,6 +129,7 @@ void plus_clamp(PlusRules *r)
 		if (opt_get(r, o) >= choices[o]) opt_set(r, o, 0);
 	r->team = 0;   /* (the team move, the rally, is switched off for now: see plus_frame) */
 	if (r->wide > NG_WIDE_MOST) r->wide = NG_WIDE_MOST;
+	r->spare = 0;
 	r->random &= (uint8_t)~RND_UNUSED;   /* (settings saved when the scenery colours were an option) */
 	r->seed[4] &= 7;
 }
@@ -193,8 +194,12 @@ void plus_option_step(PlusRules *r, int option, int dir)
 
 void plus_summary(const PlusRules *r, char *out, size_t n)
 {
-	if (!r->on) { snprintf(out, n, r->wide ? "Arcade, widescreen (enemies come from further out)" : "Arcade: the game as it was"); return; }
-	size_t k = (size_t)snprintf(out, n, r->wide ? "Plus, widescreen" : "Plus");
+	if (!r->on) {
+		if (!r->wide && !r->no_slowdown) snprintf(out, n, "Arcade: the game as it was");
+		else snprintf(out, n, "Arcade%s%s", r->wide ? ", widescreen (enemies come from further out)" : "", r->no_slowdown ? ", no slowdown" : "");
+		return;
+	}
+	size_t k = (size_t)snprintf(out, n, "Plus%s%s", r->wide ? ", widescreen" : "", r->no_slowdown ? ", no slowdown" : "");
 	for (int o = 0; o < PLUS_OPTIONS && k < n; o++) {
 		if (!opt_get(r, o)) continue;
 		if (o == PLUS_MOVES) k += (size_t)snprintf(out + k, n - k, ", new moves");
@@ -506,6 +511,7 @@ static void rush_health(uint8_t *p, const uint8_t *rom)
 void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 {
 	memset(m->mod, 0, sizeof(m->mod));
+	m92_set_main_speed(m, r->no_slowdown ? PLUS_NO_SLOWDOWN_SPEED : 1);
 	{   /* widescreen: the actors that come in at the edges, on their first run */
 		const uint32_t entry = game_actor_code(rom);
 		ng_wide_hook(m, ((entry >> 16) << 4) + (entry & 0xffff), r->wide);
