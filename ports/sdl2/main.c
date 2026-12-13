@@ -317,7 +317,7 @@ void app_wide_apply(App *a, int margin)
 	NvVideo *v = a->m->nv;
 	v->margin = margin;
 	/* the HUD split to the edges only while a stage is played (playfield 0 is the title, the maps... otherwise) */
-	v->hud_spread = margin > 0 && a->cfg.hud_edges && game_running(a->m) && !memcmp(&a->m->ram[0x0a], "TSEG", 4);
+	v->hud_spread = margin > 0 && a->cfg.hud_edges && game_stage_up(a->m);
 }
 
 void app_wide_picture(App *a, const uint32_t *shown, uint32_t *rgb)

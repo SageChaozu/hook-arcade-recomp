@@ -118,6 +118,9 @@ int game_active_players(const M92 *m)
 	return in;
 }
 bool game_in_play(const M92 *m) { return game_active_players(m) != 0; }
+/* (the root task's name, its letters swapped in pairs: "TSEG" is "STGE"; between stages it is "STAGCL", then "STARTE" for the map) */
+bool game_stage_up(const M92 *m) { return game_running(m) && !memcmp(&m->ram[0x0a], "TSEG", 4); }
+bool game_in_stage(const M92 *m) { return game_stage_up(m) && game_in_play(m); }
 
 static void read_actor(const M92 *m, uint32_t obj, int player, GameActor *a)
 {
@@ -229,7 +232,7 @@ static void rect(uint32_t *fb, const GameBox *b, uint32_t rgb, int fill, int edg
 
 void game_draw_overlay(const M92 *m, uint32_t *fb, int show)
 {
-	if (!show || !game_in_play(m)) return;
+	if (!show || !game_in_stage(m)) return;   /* (not on the map between stages, nor the other screens: their actors are not the fight's) */
 	static GameActor act[GAME_MAX_ACTORS];
 	const int n = game_actors(m, act, GAME_MAX_ACTORS);
 	if (show & GSHOW_BOXES) {

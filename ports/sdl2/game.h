@@ -41,6 +41,9 @@ uint16_t game_hiscore_ram(const uint8_t *rom);  /* the high score tables' offset
 
 bool game_running(const M92 *m);                    /* the game proper is up (not the board's memory test at power-on) */
 bool game_in_play(const M92 *m);                    /* someone is playing (not the attract mode) */
+bool game_stage_up(const M92 *m);                   /* a stage is being played: the root task is the stage's ("STGE11"...), not the
+                                                     * stage clear, the map between stages, the title or the select screen */
+bool game_in_stage(const M92 *m);                   /* both: someone is playing a stage */
 int game_active_players(const M92 *m);              /* bit n: player n+1 is in */
 int game_actors(const M92 *m, GameActor *out, int max);
 /* an actor's boxes on the screen; false: it has none of that kind just now */
