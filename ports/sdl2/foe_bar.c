@@ -329,7 +329,8 @@ void foe_bar_draw(App *a, uint32_t *fb, uint8_t *hud)
 		const int place = hud_place(fb, p);
 		if (place < 0) continue;
 		/* under the player's panel: the portrait in a frame, the bar beside it */
-		const int x0 = place - 21, y0 = 40;   /* (the edge y 40-55, its shadow 56: under the panel's flames) */
+		/* (the edge y 40-55, its shadow 56: under the panel's flames; under Plus's super bar when it is shown) */
+		const int x0 = place - 21, y0 = a->sess.plus.on && a->sess.plus.moves ? PLUS_BAR_Y + 10 : 40;
 		for (int y = -1; y <= PH; y++)
 			for (int x = -1; x <= PW; x++) {
 				uint32_t c;
@@ -342,7 +343,7 @@ void foe_bar_draw(App *a, uint32_t *fb, uint8_t *hud)
 				put(fb, hud, x0 + 1 + x, y0 + 1 + y, c);
 			}
 		for (int x = 0; x <= PW + 1; x++) put(fb, hud, x0 + x, y0 + PH + 2, SHADOW);   /* (its shadow) */
-		const int bx = x0 + PW + 5, by = y0 + 4;   /* (the bar y 44-51: beside the portrait's middle) */
+		const int bx = x0 + PW + 5, by = y0 + 4;   /* (the bar beside the portrait's middle) */
 		const int hp = f->hp > 0 ? f->hp : 0, full = f->full > 0 ? f->full : 1;
 		const int fill = hp >= full ? BAR_LEN : (hp * BAR_LEN + full - 1) / full;
 		for (int y = 0; y < 8; y++)

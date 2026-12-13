@@ -223,7 +223,12 @@ void demo_frame(App *a, int frame)
 		}
 		else if (!strcmp(s->op, "label")) { printf("label %d %s\n", rec_frames, s->text); next = true; }
 		else if (!strcmp(s->op, "wait")) next = step_frame >= s->n;
-		else if (!strcmp(s->op, "keys")) { p[0] = key_bits(s->text, side, face, &third, 0); next = step_frame >= s->n; }
+		else if (!strcmp(s->op, "keys")) {
+			p[0] = key_bits(s->text, side, face, &third, 0);
+			if (strchr(s->text, 'C')) coins &= (uint16_t)~0x04;   /* (player 1's coin and start: a continue, say) */
+			if (strchr(s->text, '1')) coins &= (uint16_t)~0x01;
+			next = step_frame >= s->n;
+		}
 		else if (!strcmp(s->op, "both")) {
 			p[0] = key_bits(s->text, side, face, &third, 0);
 			p[1] = key_bits(s->text, side, me2 ? (me2->left ? -1 : 1) : face, &third, 1);
@@ -380,6 +385,7 @@ void demo_frame(App *a, int frame)
 			p[q] = k;
 		}
 	}
+	if (frame >= 1400 && color_set >= 0) p[0] = colors_controls(a, 0, p[0]);   /* (the choice of colours again: a continue) */
 	in->p1_p2 = (uint16_t)((uint8_t)~p[0] | ((uint8_t)~p[1] << 8));
 	{
 		/* players three and four, their starts and coins in their own bytes */

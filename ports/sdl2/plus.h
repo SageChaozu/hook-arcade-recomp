@@ -81,6 +81,7 @@ double plus_speed(const PlusRules *r);                       /* 1.0, or the turb
 int plus_rally(const M92 *m, int *players);
 /* the super bar of a player: 0 to PLUS_BAR_FULL, built by landing hits */
 #define PLUS_BAR_FULL 96
+#define PLUS_BAR_Y 40   /* its top row on the picture: under the player's panel (8 rows with its shadow; Enemy Health goes below it) */
 int plus_bar(const M92 *m, int player);
 void plus_bar_fill(M92 *m, int player);   /* (for the scripted player and tests: the bar as if it had been built) */
 int plus_super(const M92 *m);          /* frames of a EX special attack still to run (0: none); PLUS_SUPER_FRAMES as it begins */

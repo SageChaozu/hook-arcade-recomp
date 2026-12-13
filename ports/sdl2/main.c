@@ -304,14 +304,15 @@ static void toggle_boxes(App *a)
 }
 
 /* headless dumps: the board's picture with what is drawn over it (the display aids `show`, as HOOK_DEBUG_SHOW gives them,
- * and Plus's marks) */
+ * Plus's marks and the players' colours) */
 static void debug_shown(App *a, uint32_t *shown, int show)
 {
 	memset(hud_mask, 0, sizeof(hud_mask));
 	memcpy(shown, a->m->frame_rgb, sizeof(uint32_t) * M92_SCREEN_W * M92_SCREEN_H);
 	if (show) game_draw_overlay(a->m, shown, show);
 	if (show & GSHOW_HEALTH) foe_bar_draw(a, shown, hud_mask);
-	plus_marks(a, shown, 25, 25, 80, M92_SCREEN_W / 2, 52, true);
+	plus_marks(a, shown, 25, PLUS_BAR_Y, 80, M92_SCREEN_W / 2, 52, true);
+	colors_draw(a, shown);   /* (the choice of colours, and the faces in them) */
 }
 
 static void hard_reset(App *a)
@@ -517,7 +518,7 @@ static void present(App *a)
 			snprintf(t, sizeof(t), "TEAM RALLY X%d", n);
 			overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, (M92_SCREEN_W - 6 * (int)strlen(t)) / 2, 40, t, 0xffe040);
 		}
-		plus_marks(a, screen_buf, 25, 25, 80, M92_SCREEN_W / 2, 52, true);
+		plus_marks(a, screen_buf, 25, PLUS_BAR_Y, 80, M92_SCREEN_W / 2, 52, true);
 	}
 	if (a->m && practice_on() && a->mode == MODE_GAME) practice_art_draw(a, screen_buf);   /* (Practice's panels, in the game's own picture) */
 	if (a->m && a->mode != MODE_LAUNCHER) colors_draw(a, screen_buf);
@@ -1185,7 +1186,7 @@ static void draw_def(M92 *m, uint32_t *fb, unsigned defp, int x, int y, int z, b
 }
 
 /* Plus's own marks on the picture: each player's super bar (in the manner of the game's health bar, under
- * it in the player's frame: (ox + step * player, oy) is its left end), and the EX special attack: the
+ * the player's panel, below its score: (ox + step * player, oy) is its left end), and the EX special attack: the
  * picture white for a moment as it begins, shaken, its name (about (cx, cy)), and more of whatever the
  * character's special attack brings on: each beaver, penguin or cart of the game's is drawn again to the
  * other side of the player and further out, and Rufio's cart trails fire. (All of it is drawn over the
@@ -1258,7 +1259,7 @@ static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int
 	for (int p = 0; p < GAME_PLAYERS; p++) {
 		if (!(in & (1 << p))) continue;
 		/* Only where the game is showing that player's own health bar (not on the map between stages, nor
-		 * while the picture fades). The super bar goes under it, wherever it is. */
+		 * while the picture fades). The super bar goes under the panel, below that health bar, wherever it is. */
 		const int hud = hud_place(fb, p);
 		if (hud < 0) continue;
 		const int v = plus_bar(m, p), x0 = at_hud ? hud + 1 : ox + step * p;
@@ -1274,6 +1275,7 @@ static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int
 				else if (y == 0 || y == 6) c = 0x9cadff;
 				else c = x < fill ? (lit ? 0xffffff : gold[y - 1]) : none[y - 1];
 				fb[Y * M92_SCREEN_W + X] = c;
+				if (at_hud) hud_mask[Y * M92_SCREEN_W + X] = 1;   /* (with its player's half of the HUD, spread to the edges) */
 			}
 	}
 	if (super > PLUS_SUPER_FRAMES - 10)   /* as it begins: the picture goes white for a moment */
@@ -1728,6 +1730,9 @@ static int run_headless(App *a, int frames, const char *dump)
 				snprintf(path, sizeof(path), "%s/pal_%d.bin", dump_dir, i + 1);   /* the palette (0x2000 words, xBGR 555) */
 				rf = fopen(path, "wb");
 				if (rf) { fwrite(a->m->palette, 2, 0x2000, rf); fclose(rf); }
+				snprintf(path, sizeof(path), "%s/idx_%d.bin", dump_dir, i + 1);   /* each dot's palette entry (320x240 words) */
+				rf = fopen(path, "wb");
+				if (rf) { fwrite(a->m->frame_index, 2, M92_SCREEN_W * M92_SCREEN_H, rf); fclose(rf); }
 			}
 		/* the closer view's left edge: after player 1 (its object's place across the screen, less the 96 the sprites are drawn at), gently */
 		static float follow_x = -1;
@@ -1751,7 +1756,7 @@ static int run_headless(App *a, int frames, const char *dump)
 				else overlay_text(shown, M92_SCREEN_W, M92_SCREEN_H, (M92_SCREEN_W - 6 * (int)strlen(t)) / 2, 40, t, 0xffe040);
 			}
 			if (video_follow) plus_marks(a, shown, (int)follow_x + 6, FOLLOW_Y + 150, 70, (int)follow_x + FOLLOW_W / 2, FOLLOW_Y + 18, false);
-			else plus_marks(a, shown, 25, 25, 80, M92_SCREEN_W / 2, 52, true);
+			else plus_marks(a, shown, 25, PLUS_BAR_Y, 80, M92_SCREEN_W / 2, 52, true);
 			colors_draw(a, shown);
 			for (int q = 0; q < M92_SCREEN_W * M92_SCREEN_H; q++) shown[q] |= 0xff000000u;
 			if (video_follow) {

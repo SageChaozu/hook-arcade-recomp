@@ -447,7 +447,7 @@ three-hit routes:
 | **Forward + Special** | **Roll**: the move a hero re-enters play with. It launches enemies, and works from standing or as a combo hit lands | Same as above |
 | **Hold Special** with a full bar | **EX Special Attack** | Empties the super bar |
 
-**The super bar** sits under your health and fills as your hits land, twice as
+**The super bar** sits just under your panel and fills as your hits land, twice as
 fast when your health is low. The **EX Special Attack** throws everyone on screen
 outward for heavy damage. Your hits land three times as hard while it lasts, and
 anyone it finishes is knocked out as they land.
@@ -494,7 +494,9 @@ only what they turned on.
    `colors.cfg`.
 
 In game, choose your colours right after your character on the select screen,
-in any mode, and again when you continue or join a game already going.
+in any mode. When you continue or join a game already going, arrows appear beside
+your face in the HUD: Left and Right change the colours, and the face shows them.
+Your portraits, in the HUD and on the select screen, wear your colours too.
 Two players can't wear the same colours on the same character. Colours work in
 every mode, show up for your opponents online and are kept in replays, and they
 never affect gameplay.
