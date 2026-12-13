@@ -57,12 +57,12 @@ void overlay_text(uint32_t *fb, int w, int h, int x, int y, const char *s, uint3
 }
 
 /* ---- the menu ---------------------------------------------------------------------- */
-enum { PAGE_MAIN, PAGE_VIDEO, PAGE_AUDIO, PAGE_GAME, PAGE_CONTROLS, PAGE_BIND, PAGE_REPLAYS, PAGE_TRAIN, PAGE_PRACTICE };
+enum { PAGE_MAIN, PAGE_VIDEO, PAGE_AUDIO, PAGE_GAME, PAGE_CONTROLS, PAGE_BIND, PAGE_REPLAYS, PAGE_TRAIN, PAGE_PRACTICE, PAGE_STATES };
 static int page, sel, bind_player, bind_button;
 static bool from_launcher;   /* a settings page opened from the launcher: back closes the menu */
 
 enum { MI_RESUME, MI_SAVE, MI_LOAD, MI_SLOT, MI_REPLAYS, MI_VIDEO, MI_AUDIO, MI_GAME, MI_CONTROLS, MI_RESET,
-	MI_LAUNCHER, MI_LEAVE, MI_QUIT, MI_TRAIN, MI_PRESET, MI_PCOMBO, MI_PDEMO, MI_PRECORD, MI_PDELETE, MI_POPTS, MI_PSETUP };
+	MI_LAUNCHER, MI_LEAVE, MI_QUIT, MI_TRAIN, MI_PRESET, MI_PCOMBO, MI_PDEMO, MI_PRECORD, MI_PDELETE, MI_POPTS, MI_PSETUP, MI_STATES };
 
 static int main_items(App *a, int *ids)
 {
@@ -80,9 +80,10 @@ static int main_items(App *a, int *ids)
 		ids[n++] = MI_POPTS; ids[n++] = MI_VIDEO; ids[n++] = MI_AUDIO; ids[n++] = MI_CONTROLS; ids[n++] = MI_PSETUP; ids[n++] = MI_QUIT;
 		return n;
 	}
+	/* (Training & Display in a Training game only; the save states and the replays each a page of their own) */
 	ids[n++] = MI_RESUME;
 	if (a->sess.training) ids[n++] = MI_TRAIN;
-	ids[n++] = MI_SAVE; ids[n++] = MI_LOAD; ids[n++] = MI_SLOT; ids[n++] = MI_REPLAYS;
+	ids[n++] = MI_STATES; ids[n++] = MI_REPLAYS;
 	ids[n++] = MI_VIDEO; ids[n++] = MI_AUDIO; ids[n++] = MI_GAME; ids[n++] = MI_CONTROLS; ids[n++] = MI_RESET;
 	ids[n++] = MI_LAUNCHER; ids[n++] = MI_QUIT;
 	return n;
@@ -125,6 +126,7 @@ static int items_on_page(void)
 	case PAGE_BIND: return BTN_COUNT + 2;
 	case PAGE_TRAIN: return 5 + (menu_app->sess.training && menu_app->mode == MODE_GAME ? 5 : 0);
 	case PAGE_PRACTICE: return 6;
+	case PAGE_STATES: return 4;
 	}
 	return 1;
 }
@@ -164,8 +166,16 @@ static void bind_pad(App *a, uint32_t mask)
 static void go_main(App *a)
 {
 	if (from_launcher) { menu_close(a); return; }
+	/* back on the entry that opened the page */
+	static const struct { int page, item; } opened_by[] = { { PAGE_STATES, MI_STATES }, { PAGE_REPLAYS, MI_REPLAYS }, { PAGE_TRAIN, MI_TRAIN },
+		{ PAGE_VIDEO, MI_VIDEO }, { PAGE_AUDIO, MI_AUDIO }, { PAGE_GAME, MI_GAME }, { PAGE_CONTROLS, MI_CONTROLS }, { PAGE_PRACTICE, MI_POPTS } };
+	int want = -1;
+	for (size_t i = 0; i < sizeof(opened_by) / sizeof(opened_by[0]); i++) if (opened_by[i].page == page) want = opened_by[i].item;
 	page = PAGE_MAIN;
 	sel = 0;
+	int ids[16];
+	const int n = main_items(a, ids);
+	for (int i = 0; i < n; i++) if (ids[i] == want) sel = i;
 }
 
 static void cycle_choice(App *a, const Choice *c, int n, int mask, int dir)
@@ -186,9 +196,7 @@ static void menu_act(App *a, int dir)
 		if (sel >= n) break;
 		switch (ids[sel]) {
 		case MI_RESUME: if (!dir) menu_close(a); break;
-		case MI_SAVE: if (!dir && state_save_slot(a, a->state_slot)) { app_message(a, "SAVED STATE %d", a->state_slot); menu_close(a); } break;
-		case MI_LOAD: if (!dir) { if (state_load_slot(a, a->state_slot)) { replay_invalidate(); app_message(a, "LOADED STATE %d", a->state_slot); menu_close(a); } else app_message(a, "%s", state_load_error()); } break;
-		case MI_SLOT: a->state_slot = (a->state_slot + (dir ? dir : 1) + 10) % 10; break;
+		case MI_STATES: if (!dir) { page = PAGE_STATES; sel = 0; } break;
 		case MI_REPLAYS: if (!dir) { page = PAGE_REPLAYS; sel = 0; rep_count = replay_list(a, rep_names, 12); } break;
 		case MI_TRAIN: if (!dir) { page = PAGE_TRAIN; sel = 0; } break;
 		case MI_VIDEO: if (!dir) { page = PAGE_VIDEO; sel = 0; } break;
@@ -302,6 +310,14 @@ static void menu_act(App *a, int dir)
 			if (a->mode != MODE_LAUNCHER && !s->no_slowdown != !a->sess.plus.no_slowdown) app_message(a, "FROM THE NEXT GAME ON");
 			break;
 		case 9: if (!dir) { go_main(a); } break;
+		}
+		break;
+	case PAGE_STATES:
+		switch (sel) {
+		case 0: if (!dir && state_save_slot(a, a->state_slot)) { app_message(a, "SAVED STATE %d", a->state_slot); menu_close(a); } break;
+		case 1: if (!dir) { if (state_load_slot(a, a->state_slot)) { replay_invalidate(); app_message(a, "LOADED STATE %d", a->state_slot); menu_close(a); } else app_message(a, "%s", state_load_error()); } break;
+		case 2: a->state_slot = (a->state_slot + (dir ? dir : 1) + 10) % 10; break;
+		default: if (!dir) go_main(a); break;
 		}
 		break;
 	case PAGE_PRACTICE: {
@@ -472,7 +488,7 @@ bool menu_event(App *a, const SDL_Event *e)
 /* ---- drawing ---------------------------------------------------------------------------- */
 static const char *mi_text[] = { "Resume", "Save State", "Load State", "State Slot", "Replays", "Video",
 	"Audio & Music", "Arcade Switches", "Controls", "Reset the Game", "Main Menu", "Leave the Online Game", "Quit", "Training & Display",
-	"Reset Training", "Combo", "Demo the Combo", "Record a Combo", "Delete This Combo", "Practice Options", "Back to Setup" };
+	"Reset Training", "Combo", "Demo the Combo", "Record a Combo", "Delete This Combo", "Practice Options", "Back to Setup", "Save States" };
 static char vals[UI_MAX_ITEMS][64];
 static char rep_text[12][40];
 
@@ -567,6 +583,14 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 		*help = sel == 8 ? "No Slowdown: the game's processor made fast enough that it never slows down when the screen "
 			"is busy. A rule of the game, from the next game on: kept in its replay, and online the host's is played."
 			: "The arcade's DIP switches. Some changes apply after a reset.";
+		break;
+	case PAGE_STATES:
+		*title = "Save States";
+		ITEM("Save State", NULL);
+		ITEM("Load State", NULL);
+		ITEM("Slot", VAL("%d", a->state_slot));
+		ITEM("Back", NULL);
+		*help = "Ten slots. Left/Right on Slot: choose one.   F5 save   F7 load   F6 next slot";
 		break;
 	case PAGE_PRACTICE: {
 		const PracticeSetup *p = practice_current();
