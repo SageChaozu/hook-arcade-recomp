@@ -10,6 +10,8 @@
  * file owns the window, the frame pacing and the hotkeys.
  */
 #include "app.h"
+#include "../../runtime/native/ns_replace.h"
+#include "native/nv_video.h"
 #include "colors.h"
 #include "game.h"
 #include "plus_random.h"
@@ -19,6 +21,8 @@
 #include "cpu/v33.h"
 #include "cpu/v35.h"
 #include "hook_sound_decrypt.h"
+#include "foe_bar.h"
+#include "native/ng_wide.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,6 +37,7 @@
 #define make_dir(d) mkdir(d, 0755)
 #endif
 static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int cx, int cy, bool at_hud);   /* (below) */
+static void debug_shown(App *a, uint32_t *shown, int show);   /* (below) */
 
 static App app;
 static unsigned long loop_count;   /* display frames since the start (debug hooks) */
@@ -153,7 +158,11 @@ static void debug_keys(void)
 	}
 }
 static uint32_t screen_buf[M92_SCREEN_W * M92_SCREEN_H];
-static uint32_t scan_buf[M92_SCREEN_W * M92_SCREEN_H * 2];
+static uint8_t hud_mask[M92_SCREEN_W * M92_SCREEN_H];   /* the dots drawn over screen_buf that go with their player's half of the HUD (foe_bar) */
+static uint32_t scan_buf[NV_MAX_W * M92_SCREEN_H * 2];
+static uint32_t scan_hi[NV_MAX_W * 4 * M92_SCREEN_H * 4];
+static uint32_t wide_buf[NV_MAX_W * M92_SCREEN_H];   /* widescreen: the picture with its margins */
+static int logical_w = M92_SCREEN_W;   /* the renderer's logical size's width, as last set */
 
 static void path_join(char *out, size_t n, const char *dir, const char *file)
 {
@@ -172,6 +181,28 @@ static void write_ppm(const char *path, const uint32_t *px, int w, int h)
 	fclose(f);
 }
 
+/* the filter's scale: as set, or as the window needs (its picture's height over the arcade's, rounded up, 2-4) */
+static int hires_scale(App *a)
+{
+	if (a->cfg.filter_scale) return a->cfg.filter_scale;
+	float sx = 1, sy = 1;
+	if (a->ren) SDL_RenderGetScale(a->ren, &sx, &sy);
+	const int s = (int)(sy + 0.999f);
+	return s < 2 ? 2 : (s > 4 ? 4 : s);
+}
+
+/* the game's texture at this size (it changes with the scanlines and the filter) */
+static void game_texture(App *a, int w, int h, bool smooth)
+{
+	int tw = 0, th = 0;
+	if (a->tex) SDL_QueryTexture(a->tex, NULL, NULL, &tw, &th);
+	if (!a->tex || tw != w || th != h) {
+		if (a->tex) SDL_DestroyTexture(a->tex);
+		a->tex = SDL_CreateTexture(a->ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+	}
+	SDL_SetTextureScaleMode(a->tex, smooth ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
+}
+
 static void save_screenshot(App *a)
 {
 	char name[1100];
@@ -184,8 +215,11 @@ static void save_screenshot(App *a)
 		char dir[1100];
 		path_join(dir, sizeof(dir), a->base_dir, "screenshots");
 		make_dir(dir);
-		SDL_Surface *s = SDL_CreateRGBSurfaceWithFormatFrom(a->m->frame_rgb, M92_SCREEN_W, M92_SCREEN_H, 32,
-			M92_SCREEN_W * 4, SDL_PIXELFORMAT_ARGB8888);
+		/* (with a filter on: the picture as it is shown, at its higher resolution) */
+		int w = M92_SCREEN_W, h = M92_SCREEN_H;
+		const uint32_t *hi = hires_picture(a, NULL, hires_scale(a), &w, &h);
+		SDL_Surface *s = SDL_CreateRGBSurfaceWithFormatFrom(hi ? (void *)hi : (void *)a->m->frame_rgb, w, h, 32,
+			w * 4, SDL_PIXELFORMAT_ARGB8888);
 		if (s) {
 			SDL_SaveBMP(s, name);
 			SDL_FreeSurface(s);
@@ -222,7 +256,6 @@ void app_game_frame(App *a)
 		game_training_apply(a->m, &t);
 	}
 	m92_run_frame(a->m);
-	enemy_bar_tick(a);
 	if (practice_on()) practice_after(a);
 	if (!a->m->no_draw) colors_frame(a);   /* (the players' own colours: on the finished picture only) */
 	/* tests (HOOK_DEBUG_SCENES): say when a scene begins */
@@ -257,6 +290,31 @@ void app_game_frame(App *a)
 	}
 }
 
+int app_show(const App *a)
+{
+	/* in any game (Training, Practice, Arcade, Plus, online, replays): drawn on this screen only */
+	return a->mode != MODE_LAUNCHER ? a->cfg.show : 0;
+}
+
+/* F2: the hit boxes */
+static void toggle_boxes(App *a)
+{
+	a->cfg.show ^= GSHOW_BOXES;
+	app_message(a, a->cfg.show & GSHOW_BOXES ? "HIT BOXES ON" : "HIT BOXES OFF");
+}
+
+/* headless dumps: the board's picture with what is drawn over it (the display aids `show`, as HOOK_DEBUG_SHOW gives them,
+ * Plus's marks and the players' colours) */
+static void debug_shown(App *a, uint32_t *shown, int show)
+{
+	memset(hud_mask, 0, sizeof(hud_mask));
+	memcpy(shown, a->m->frame_rgb, sizeof(uint32_t) * M92_SCREEN_W * M92_SCREEN_H);
+	if (show) game_draw_overlay(a->m, shown, show);
+	if (show & GSHOW_HEALTH) foe_bar_draw(a, shown, hud_mask);
+	plus_marks(a, shown, 25, PLUS_BAR_Y, 80, M92_SCREEN_W / 2, 52, true);
+	colors_draw(a, shown);   /* (the choice of colours, and the faces in them) */
+}
+
 static void hard_reset(App *a)
 {
 	app_reset(a);
@@ -267,7 +325,7 @@ static void apply_window_mode(App *a)
 {
 	SDL_SetWindowFullscreen(a->win, a->cfg.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
 	if (!a->cfg.fullscreen)
-		SDL_SetWindowSize(a->win, M92_SCREEN_W * a->cfg.scale, M92_SCREEN_H * a->cfg.scale);
+		SDL_SetWindowSize(a->win, logical_w * a->cfg.scale, M92_SCREEN_H * a->cfg.scale);
 	SDL_RenderSetIntegerScale(a->ren, a->cfg.integer_scale ? SDL_TRUE : SDL_FALSE);
 }
 
@@ -277,7 +335,63 @@ static void recreate_texture(App *a)
 	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, a->cfg.smooth ? "linear" : "nearest");
 	int h = a->cfg.scanlines ? M92_SCREEN_H * 2 : M92_SCREEN_H;
 	a->tex = SDL_CreateTexture(a->ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, M92_SCREEN_W, h);
-	SDL_RenderSetLogicalSize(a->ren, M92_SCREEN_W, M92_SCREEN_H);
+	SDL_RenderSetLogicalSize(a->ren, logical_w, M92_SCREEN_H);
+}
+
+const char *const wide_names[WIDE_COUNT] = { "Off (4:3)", "16:10", "16:9" };
+
+void app_wide_apply(App *a, int margin)
+{
+	if (!a->m || !a->m->nv) return;
+	NvVideo *v = a->m->nv;
+	v->margin = margin;
+	/* the HUD split to the edges only while a stage is played (playfield 0 is the title, the maps... otherwise) */
+	v->hud_spread = margin > 0 && a->cfg.hud_edges && game_stage_up(a->m);
+	ng_wide_scenery(a->m, v);   /* (scenery the arcade never showed, mended in the margin) */
+}
+
+int app_wide_x(const App *a, int x, int y)
+{
+	const NvVideo *v = a->m->nv;
+	const int m = (v->pw - M92_SCREEN_W) / 2;
+	if (!v->hud_spread || !m) return x + m;
+	const bool bottom = y >= M92_SCREEN_H - NV_HUD_BOTTOM;
+	if (y >= NV_HUD_ROWS && !bottom && !hud_mask[y * M92_SCREEN_W + x]) return x + m;
+	const int s = bottom ? m & ~1 : m;   /* (as hud_spread_row moves the HUD's halves) */
+	return x + (x < M92_SCREEN_W / 2 ? m - s : m + s);
+}
+
+void app_wide_picture(App *a, const uint32_t *shown, uint32_t *rgb)
+{
+	static uint32_t lut[0x2000];
+	memcpy(lut, a->m->pen_rgb, sizeof(lut));
+	colors_lut(lut);
+	const NvVideo *v = a->m->nv;
+	const int pw = v->pw, m = (pw - M92_SCREEN_W) / 2;
+	for (int y = 0; y < M92_SCREEN_H; y++) {
+		const uint16_t *wi = &v->wide_index[y * pw];
+		uint32_t *d = &rgb[y * pw];
+		for (int x = 0; x < pw; x++) d[x] = lut[wi[x] & 0x1fff];
+		/* what the frontend drew over the board's picture (its own colours are in the table) */
+		const uint32_t *s = &shown[y * M92_SCREEN_W], *f = &a->m->frame_rgb[y * M92_SCREEN_W];
+		for (int x = 0; x < M92_SCREEN_W; x++) if (s[x] != f[x]) d[app_wide_x(a, x, y)] = s[x];
+	}
+}
+
+/* widescreen as it is shown now: the native renderer draws the margins, for a game being played (the launcher stays 4:3) */
+int app_view_w(const App *a)
+{
+	if (!a->m || a->mode == MODE_LAUNCHER || !a->m->nv || a->m->renderer != M92_RENDER_NATIVE) return M92_SCREEN_W;
+	return a->m->nv->pw > M92_SCREEN_W ? a->m->nv->pw : M92_SCREEN_W;
+}
+
+/* the renderer's logical size: the picture's (the menus are drawn 4:3 in its middle) */
+static void view_logical(App *a, int w)
+{
+	if (w == logical_w) return;
+	logical_w = w;
+	SDL_RenderSetLogicalSize(a->ren, w, M92_SCREEN_H);
+	if (!a->cfg.fullscreen) SDL_SetWindowSize(a->win, w * a->cfg.scale, M92_SCREEN_H * a->cfg.scale);
 }
 
 /* the textures of this frame to the renderer: the game, then the UI over it */
@@ -286,7 +400,22 @@ static void draw_layers(App *a, bool game, bool ui)
 	SDL_SetRenderDrawColor(a->ren, 0, 0, 0, 255);
 	SDL_RenderClear(a->ren);
 	if (game) SDL_RenderCopy(a->ren, a->tex, NULL, NULL);
-	if (ui) SDL_RenderCopy(a->ren, a->ui_tex, NULL, NULL);
+	if (ui) {
+		/* (widescreen: the menus 4:3, in the middle; in the renderer's logical size, or in the output's when it has none) */
+		int lw = 0, lh = 0;
+		SDL_RenderGetLogicalSize(a->ren, &lw, &lh);
+		if (!lw) SDL_GetRendererOutputSize(a->ren, &lw, &lh);
+		const int uw = lw * M92_SCREEN_W / logical_w;
+		const SDL_Rect r = { (lw - uw) / 2, 0, uw, lh };
+		if (logical_w > M92_SCREEN_W && a->menu_open && game) {
+			/* (the margins darkened as the menu darkens the picture behind it) */
+			const SDL_Rect side[2] = { { 0, 0, r.x, lh }, { r.x + uw, 0, lw - r.x - uw, lh } };
+			SDL_SetRenderDrawBlendMode(a->ren, SDL_BLENDMODE_BLEND);
+			SDL_SetRenderDrawColor(a->ren, 0, 0, 0, MENU_DIM_ALPHA);
+			SDL_RenderFillRects(a->ren, side, 2);
+		}
+		SDL_RenderCopy(a->ren, a->ui_tex, NULL, logical_w > M92_SCREEN_W ? &r : NULL);
+	}
 }
 
 /* HOOK_DEBUG_SHOT=frame: what the renderer drew, read back, as debug_shot.bmp */
@@ -303,7 +432,7 @@ static void debug_shot(App *a, bool game, bool ui)
 	draw_layers(a, game, ui);
 	SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, ow, oh, 32, SDL_PIXELFORMAT_ARGB8888);
 	int ok = s && SDL_RenderReadPixels(a->ren, NULL, SDL_PIXELFORMAT_ARGB8888, s->pixels, s->pitch) == 0;
-	SDL_RenderSetLogicalSize(a->ren, M92_SCREEN_W, M92_SCREEN_H);
+	SDL_RenderSetLogicalSize(a->ren, logical_w, M92_SCREEN_H);
 	if (ok) {
 		char path[1100];
 		snprintf(path, sizeof(path), "%sdebug_shot.bmp", a->base_dir);
@@ -352,13 +481,16 @@ static void present(App *a)
 	}
 	if (!game_ui) ui_drawn = false;   /* (the texture is the launcher's now, or nothing is over the game) */
 	if (ui && launcher) SDL_UpdateTexture(a->ui_tex, NULL, c->px, UI_W * 4);
+	app_wide_apply(a, app_wide_margin(a->cfg.widescreen));   /* (for the frames to come) */
 	if (launcher) {
 		/* the game is not running: only the title screen and its menus */
+		view_logical(a, M92_SCREEN_W);
 		draw_layers(a, false, true);
 		debug_shot(a, false, true);
 		SDL_RenderPresent(a->ren);
 		return;
 	}
+	memset(hud_mask, 0, sizeof(hud_mask));
 	if (a->m) memcpy(screen_buf, a->m->frame_rgb, sizeof(screen_buf));
 	else memset(screen_buf, 0, sizeof(screen_buf));
 	if (a->mode == MODE_NETGAME) {
@@ -377,8 +509,8 @@ static void present(App *a)
 	if (a->rewinding) overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, M92_SCREEN_W - 26, 2, "<<", 0x40ffff);
 	if (replay_playing() && ((SDL_GetTicks() / 500) & 1)) overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, 2, M92_SCREEN_H - 20, "REPLAY", 0xff6060);
 	if (a->paused && !a->menu_open) overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, 136, 112, "PAUSED", 0xffffff);
-	if (a->m && display_aids(a)) game_draw_overlay(a->m, screen_buf, display_aids(a));
-	if (a->m && (display_aids(a) & GSHOW_HEALTH)) enemy_bar_draw(a, screen_buf);
+	if (a->m && app_show(a)) game_draw_overlay(a->m, screen_buf, app_show(a));
+	if (a->m && (app_show(a) & GSHOW_HEALTH)) foe_bar_draw(a, screen_buf, hud_mask);
 	if (a->m && a->sess.plus.on) {
 		int n = 0, left = plus_rally(a->m, &n);
 		if (left && (left > 40 || (left & 4))) {   /* (it blinks as it runs out) */
@@ -386,18 +518,54 @@ static void present(App *a)
 			snprintf(t, sizeof(t), "TEAM RALLY X%d", n);
 			overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, (M92_SCREEN_W - 6 * (int)strlen(t)) / 2, 40, t, 0xffe040);
 		}
-		plus_marks(a, screen_buf, 25, 25, 80, M92_SCREEN_W / 2, 52, true);
+		plus_marks(a, screen_buf, 25, PLUS_BAR_Y, 80, M92_SCREEN_W / 2, 52, true);
 	}
 	if (a->m && practice_on() && a->mode == MODE_GAME) practice_art_draw(a, screen_buf);   /* (Practice's panels, in the game's own picture) */
 	if (a->m && a->mode != MODE_LAUNCHER) colors_draw(a, screen_buf);
 	const uint32_t *src = screen_buf;
-	int h = M92_SCREEN_H;
+	int h = M92_SCREEN_H, w = M92_SCREEN_W;
+	const int vw = app_view_w(a);
+	view_logical(a, vw);
+	const int hs = hires_scale(a);
+	const uint32_t *hi = a->m ? hires_picture(a, screen_buf, hs, &w, &h) : NULL;
+	if (hi) {
+		src = hi;
+		if (a->cfg.scanlines) {
+			/* each of the arcade's lines: its lower half darker */
+			const unsigned k = (unsigned)(256 - a->cfg.scanlines * 256 / 100);
+			for (int y = 0; y < h; y++) {
+				const uint32_t *row = &hi[y * w];
+				uint32_t *d = &scan_hi[y * w];
+				if (y % hs < (hs + 1) / 2) { memcpy(d, row, (size_t)w * 4); continue; }
+				for (int x = 0; x < w; x++) {
+					const uint32_t p = row[x];
+					d[x] = ((((p >> 16) & 0xff) * k >> 8) << 16) | ((((p >> 8) & 0xff) * k >> 8) << 8) | ((p & 0xff) * k >> 8);
+				}
+			}
+			src = scan_hi;
+		}
+		/* (shown at another size than drawn: blended, not every so many pixels doubled) */
+		float sx = 1, sy = 1;
+		SDL_RenderGetScale(a->ren, &sx, &sy);
+		game_texture(a, w, h, a->cfg.smooth || (int)(M92_SCREEN_H * sy + 0.5f) != h);
+		SDL_UpdateTexture(a->tex, NULL, src, w * 4);
+		draw_layers(a, true, ui);
+		debug_shot(a, true, ui);
+		SDL_RenderPresent(a->ren);
+		return;
+	}
+	if (vw > M92_SCREEN_W) {
+		/* widescreen: the native renderer's whole picture, with what was drawn over the board's */
+		app_wide_picture(a, screen_buf, wide_buf);
+		src = wide_buf;
+		w = vw;
+	}
 	if (a->cfg.scanlines) {
 		unsigned k = (unsigned)(256 - a->cfg.scanlines * 256 / 100);
 		for (int y = 0; y < M92_SCREEN_H; y++) {
-			const uint32_t *row = &screen_buf[y * M92_SCREEN_W];
-			uint32_t *d0 = &scan_buf[(2 * y) * M92_SCREEN_W], *d1 = d0 + M92_SCREEN_W;
-			for (int x = 0; x < M92_SCREEN_W; x++) {
+			const uint32_t *row = &src[y * w];
+			uint32_t *d0 = &scan_buf[(2 * y) * w], *d1 = d0 + w;
+			for (int x = 0; x < w; x++) {
 				uint32_t p = row[x];
 				d0[x] = p;
 				d1[x] = ((((p >> 16) & 0xff) * k >> 8) << 16) | ((((p >> 8) & 0xff) * k >> 8) << 8) | ((p & 0xff) * k >> 8);
@@ -406,11 +574,11 @@ static void present(App *a)
 		src = scan_buf;
 		h *= 2;
 	}
-	SDL_UpdateTexture(a->tex, NULL, src, M92_SCREEN_W * 4);
+	game_texture(a, w, h, a->cfg.smooth != 0);
+	SDL_UpdateTexture(a->tex, NULL, src, w * 4);
 	draw_layers(a, true, ui);
 	debug_shot(a, true, ui);
 	SDL_RenderPresent(a->ren);
-	(void)h;
 }
 
 static void hotkey(App *a, SDL_Keycode k, bool shift)
@@ -423,10 +591,11 @@ static void hotkey(App *a, SDL_Keycode k, bool shift)
 		switch (k) {
 		case SDLK_ESCAPE: menu_open(a); break;
 		case SDLK_F4: a->cfg.show_fps = !a->cfg.show_fps; break;
-		case SDLK_F2: a->cfg.show ^= GSHOW_BOXES; app_message(a, a->cfg.show & GSHOW_BOXES ? "HIT BOXES ON (ONLY ON YOUR SCREEN)" : "HIT BOXES OFF"); break;
+		case SDLK_F2: toggle_boxes(a); break;
 		case SDLK_F11: a->cfg.fullscreen = !a->cfg.fullscreen; apply_window_mode(a); break;
 		case SDLK_F12: save_screenshot(a); break;
-		case SDLK_F1: case SDLK_F3: case SDLK_F5: case SDLK_F7: case SDLK_F8:
+		case SDLK_F9: app_renderer_toggle(a); break;
+		case SDLK_F1: case SDLK_F3: case SDLK_F5: case SDLK_F7: case SDLK_F8: case SDLK_F10:
 			app_message(a, "NOT DURING AN ONLINE GAME"); break;
 		default: break;
 		}
@@ -435,10 +604,7 @@ static void hotkey(App *a, SDL_Keycode k, bool shift)
 	switch (k) {
 	case SDLK_ESCAPE: menu_open(a); break;
 	case SDLK_F1: a->paused = !a->paused; break;
-	case SDLK_F2:
-		a->cfg.show ^= GSHOW_BOXES;
-		app_message(a, a->cfg.show & GSHOW_BOXES ? "HIT BOXES ON" : "HIT BOXES OFF");
-		break;
+	case SDLK_F2: toggle_boxes(a); break;
 	case SDLK_F3: if (practice_on()) practice_reset(a); else hard_reset(a); break;
 	case SDLK_F4: a->cfg.show_fps = !a->cfg.show_fps; break;
 	case SDLK_F5: if (state_save_slot(a, a->state_slot)) app_message(a, "SAVED STATE %d", a->state_slot); break;
@@ -447,8 +613,119 @@ static void hotkey(App *a, SDL_Keycode k, bool shift)
 	case SDLK_F8: a->step_frame = true; a->paused = true; break;
 	case SDLK_F11: a->cfg.fullscreen = !a->cfg.fullscreen; apply_window_mode(a); break;
 	case SDLK_F12: save_screenshot(a); break;
+	case SDLK_F9: app_renderer_toggle(a); break;
+	case SDLK_F10: app_sound_toggle(a); break;
 	default: break;
 	}
+}
+
+/* the build as other players are told it, before the sound driver's mark (create_machine) */
+static uint32_t build_base;
+#define BUILD_NATIVE_SOUND 0x50554e44u
+
+/* the sound driver changes the main CPU's timing a little (an idle count differs), so players need the same one */
+static void net_build_update(App *a)
+{
+	const bool native = a->snd && a->snd->want_driver == M92_SOUND_NATIVE && m92_sound_native_supported(a->snd);
+	a->np->game.build = build_base ^ (native ? BUILD_NATIVE_SOUND : 0);
+}
+
+void app_sound_toggle(App *a)
+{
+	if (a->mode == MODE_NETGAME || a->np->phase != NP_OFF) { app_message(a, "NOT DURING AN ONLINE GAME"); return; }
+	a->cfg.sound_driver = !a->cfg.sound_driver;
+	if (a->snd && m92_sound_driver(a->snd) != M92_SOUND_COMPARE) {
+		m92_sound_set_driver(a->snd, a->cfg.sound_driver ? M92_SOUND_NATIVE : M92_SOUND_BOARD);
+		net_build_update(a);
+	}
+	if (a->cfg.sound_driver && a->snd && !m92_sound_native_supported(a->snd)) app_message(a, "SOUND: BOARD (NO NATIVE DRIVER FOR THIS VERSION)");
+	else app_message(a, a->cfg.sound_driver ? "SOUND: NATIVE" : "SOUND: BOARD");
+}
+
+static const char *sound_dir_arg;   /* --sound-dir DIR: the music pack in that folder (this run only) */
+
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <dirent.h>
+#include <sys/stat.h>
+#endif
+
+/* the folders in packs/, sorted by name */
+static int pack_list(App *a, char names[][64], int max)
+{
+	int n = 0;
+#ifdef _WIN32
+	char pat[1100];
+	snprintf(pat, sizeof(pat), "%spacks/*", a->base_dir);
+	struct _finddata_t fd;
+	intptr_t h = _findfirst(pat, &fd);
+	if (h != -1) {
+		do if ((fd.attrib & _A_SUBDIR) && fd.name[0] != '.' && n < max && strlen(fd.name) < 64) snprintf(names[n++], 64, "%s", fd.name);
+		while (_findnext(h, &fd) == 0);
+		_findclose(h);
+	}
+#else
+	char dir[1100];
+	snprintf(dir, sizeof(dir), "%spacks", a->base_dir);
+	DIR *d = opendir(dir);
+	if (d) {
+		struct dirent *e;
+		while ((e = readdir(d)) && n < max) {
+			char path[1200];
+			struct stat st;
+			snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
+			if (e->d_name[0] != '.' && strlen(e->d_name) < 64 && !stat(path, &st) && S_ISDIR(st.st_mode)) snprintf(names[n++], 64, "%s", e->d_name);
+		}
+		closedir(d);
+	}
+#endif
+	for (int i = 0; i < n; i++)
+		for (int j = i + 1; j < n; j++)
+			if (strcmp(names[i], names[j]) > 0) { char t[64]; memcpy(t, names[i], 64); memcpy(names[i], names[j], 64); memcpy(names[j], t, 64); }
+	return n;
+}
+
+/* the music pack chosen (none: the game's own sound) */
+static void replace_load(App *a)
+{
+	if (!a->snd) return;
+	ns_replace_free(a->snd->repl);
+	a->snd->repl = NULL;
+	a->snd->ns_mute_music = 0;
+	for (int k = 0; k < 4; k++) a->snd->ga20_repl[k] = NULL;
+	if ((!sound_dir_arg && !a->cfg.music_pack[0]) || !a->cfg.replace_volume || !m92_sound_native_supported(a->snd)) return;
+	char dir[1200];
+	if (sound_dir_arg) snprintf(dir, sizeof(dir), "%s/", sound_dir_arg);
+	else snprintf(dir, sizeof(dir), "%spacks/%s/", a->base_dir, a->cfg.music_pack);
+	a->snd->repl = ns_replace_load(dir, a->roms.soundcpu, a->roms.samples);
+	if (!a->snd->repl) return;
+	a->snd->repl->gain = (float)a->cfg.replace_volume / 100.0f;
+	if (!a->snd->repl->name[0]) snprintf(a->snd->repl->name, sizeof(a->snd->repl->name), "%s", sound_dir_arg ? sound_dir_arg : a->cfg.music_pack);
+}
+
+void app_music_pack_next(App *a, int dir)
+{
+	char names[64][64];
+	const int n = pack_list(a, names, 64);
+	if (!n) { a->cfg.music_pack[0] = 0; replace_load(a); app_message(a, "NO MUSIC PACKS IN PACKS/"); return; }
+	/* none, then each folder */
+	int at = 0;
+	for (int i = 0; i < n; i++)
+		if (!strcmp(names[i], a->cfg.music_pack)) at = i + 1;
+	at = (at + (dir < 0 ? n : 1)) % (n + 1);
+	snprintf(a->cfg.music_pack, sizeof(a->cfg.music_pack), "%s", at ? names[at - 1] : "");
+	replace_load(a);
+	if (!at) app_message(a, "MUSIC PACK: NONE");
+	else if (!a->snd || !a->snd->repl) app_message(a, "MUSIC PACK %s HAS NO FILES", names[at - 1]);
+	else app_message(a, "MUSIC PACK: %s (%d FILES)%s", a->snd->repl->name, a->snd->repl->count, a->cfg.sound_driver ? "" : " - NATIVE DRIVER ONLY");
+}
+
+void app_renderer_toggle(App *a)
+{
+	a->cfg.renderer = !a->cfg.renderer;
+	if (a->m) a->m->renderer = (uint8_t)(a->cfg.renderer ? M92_RENDER_NATIVE : M92_RENDER_BOARD);
+	app_message(a, a->cfg.renderer ? "RENDERER: NATIVE" : "RENDERER: BOARD");
 }
 
 /* ---- menus with a pad: the left stick acts as the D-pad, and a held direction repeats ---- */
@@ -574,14 +851,6 @@ static void handle_events(App *a)
 	a->rewinding = a->mode == MODE_GAME && !a->menu_open && ks[SDL_SCANCODE_BACKSPACE];
 }
 
-/* the display aids as they are shown (hit boxes, enemy health, inputs, state names), in every kind of game: Arcade,
- * Plus, Training, Practice, replays and online. They are only drawn on this player's screen (online, each player
- * chooses their own) and change nothing in the game. */
-int display_aids(const App *a)
-{
-	return a->mode == MODE_GAME || a->mode == MODE_NETGAME ? a->cfg.show : 0;
-}
-
 void app_message(App *a, const char *fmt, ...)
 {
 	va_list ap;
@@ -610,6 +879,7 @@ static void net_run(void *ctx, const uint8_t inputs[NP_MAX_PLAYERS], bool presen
 	app_game_frame(a);
 	a->m->no_draw = false;
 	a->frames_run++;
+	if (presented && (app_show(a) & GSHOW_HEALTH)) foe_bar_track(a);   /* (Enemy Health, for this player's screen; not the frames run again) */
 	if (!presented) {
 		/* a frame run again after a correction: its sound was heard already */
 		float tmp[4096];
@@ -658,6 +928,14 @@ static void net_start(void *ctx, const NpSettings *s)
 	a->m->in.dsw = (uint16_t)((s->dsw & ~0x0200) | (s->four_players ? 0 : 0x0200));
 }
 
+static int renderer_arg = -1;   /* --renderer board|native|compare: this run only */
+static int render_split_arg;
+static int sound_arg = -1;   /* --sound board|native|compare: this run only */
+static int filter_arg = -1, filter_scale_arg;   /* --filter: this run only */
+static int hires_text_arg;   /* --hires-text: the HUD and the text at the higher resolution (this run only) */
+static int no_slowdown_arg;   /* --no-slowdown: the game's rule (this run only) */
+static int widescreen_arg = -1;   /* --widescreen MARGIN: dots drawn to each side, and the enemies that much further out (this run only) */
+
 static void create_machine(App *a)
 {
 	a->m = (M92 *)calloc(1, sizeof(M92));
@@ -665,8 +943,15 @@ static void create_machine(App *a)
 	a->m->snd = a->snd;
 	m92_init(a->m, a->roms.maincpu, a->roms.gfx1, a->roms.gfx2);
 	a->m->snd = a->snd;
+	a->m->render_split = (uint8_t)render_split_arg;
+	a->m->renderer = (uint8_t)(renderer_arg >= 0 ? renderer_arg : (a->cfg.renderer ? M92_RENDER_NATIVE : M92_RENDER_BOARD));
+	if (widescreen_arg >= 0 && (a->m->nv || (a->m->nv = nv_create()))) a->m->nv->margin = widescreen_arg;
 	v33_use_recompiled = a->cfg.recompiled;
 	v35_use_recompiled = a->cfg.recompiled;
+	m92_sound_set_driver(a->snd, sound_arg >= 0 ? sound_arg : (a->cfg.sound_driver ? M92_SOUND_NATIVE : M92_SOUND_BOARD));
+	if (a->snd->cmp && getenv("HOOK_SOUND_DEBUG")) a->snd->cmp->verbose = 1;
+	replace_load(a);
+	if (a->snd->repl) fprintf(stderr, "music pack: %s, %d files\n", a->snd->repl->name, a->snd->repl->count);
 	coverage_install(a);
 	m92_reset(a->m);
 	NpGame g = { a, m92_state_size(), net_save, net_load, net_run, net_start, 0 };
@@ -674,7 +959,9 @@ static void create_machine(App *a)
 	 * the board is run changes, as it did within 0.2.0: two such builds played the same game and were reported out of sync) */
 	g.build = rom_crc32((const uint8_t *)HOOK_VERSION, strlen(HOOK_VERSION));
 	if (a->m->power_on_state) g.build ^= rom_crc32(a->m->power_on_state, m92_state_size());
+	build_base = g.build;
 	np_init(a->np, &g, a->roms.info.id, a->cfg.player_name);
+	net_build_update(a);
 	np_set_rom_names(a->np, a->roms.info.title, a->roms.info.words);
 }
 
@@ -779,11 +1066,19 @@ void app_start_local(App *a)
 	else app_message(a, a->sess.training ? "TRAINING   5: COIN   1: START   ESC: MENU" : "5: COIN   1: START   ESC: MENU");
 }
 
+void app_plus_rules(const App *a, PlusRules *out)
+{
+	*out = a->cfg.plus;
+	if (!a->cfg.randomizer_on) out->random &= (uint8_t)~RND_ANY;
+}
+
 void app_start_session(App *a, bool plus, bool training)
 {
 	practice_end(a);
-	a->sess.plus = a->cfg.plus;
+	app_plus_rules(a, &a->sess.plus);
 	a->sess.plus.on = plus ? 1 : 0;
+	a->sess.plus.wide = (uint8_t)app_wide_margin(a->cfg.widescreen);   /* (a rule of the game: kept in its replay) */
+	a->sess.plus.no_slowdown = a->cfg.no_slowdown ? 1 : 0;   /* (so is this) */
 	if (plus) {
 		/* a new adventure: its seed kept in the settings, to be seen and played again */
 		plus_begin_game(&a->sess.plus);
@@ -891,7 +1186,7 @@ static void draw_def(M92 *m, uint32_t *fb, unsigned defp, int x, int y, int z, b
 }
 
 /* Plus's own marks on the picture: each player's super bar (in the manner of the game's health bar, under
- * it in the player's frame: (ox + step * player, oy) is its left end), and the EX special attack: the
+ * the player's panel, below its score: (ox + step * player, oy) is its left end), and the EX special attack: the
  * picture white for a moment as it begins, shaken, its name (about (cx, cy)), and more of whatever the
  * character's special attack brings on: each beaver, penguin or cart of the game's is drawn again to the
  * other side of the player and further out, and Rufio's cart trails fire. (All of it is drawn over the
@@ -964,10 +1259,8 @@ static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int
 	for (int p = 0; p < GAME_PLAYERS; p++) {
 		if (!(in & (1 << p))) continue;
 		/* Only where the game is showing that player's own health bar (not on the map between stages, nor
-		 * while the picture fades): its light edge is looked for where the bar stands, in a game for four
-		 * (each player an 80-dot place) or for two (the second player's at the right). The super bar goes
-		 * under it, wherever it is. */
-		const int hud = enemy_bar_hud_left(fb, p);
+		 * while the picture fades). The super bar goes under the panel, below that health bar, wherever it is. */
+		const int hud = hud_place(fb, p);
 		if (hud < 0) continue;
 		const int v = plus_bar(m, p), x0 = at_hud ? hud + 1 : ox + step * p;
 		const int fill = v * BAR_LEN / PLUS_BAR_FULL;
@@ -982,6 +1275,7 @@ static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int
 				else if (y == 0 || y == 6) c = 0x9cadff;
 				else c = x < fill ? (lit ? 0xffffff : gold[y - 1]) : none[y - 1];
 				fb[Y * M92_SCREEN_W + X] = c;
+				if (at_hud) hud_mask[Y * M92_SCREEN_W + X] = 1;   /* (with its player's half of the HUD, spread to the edges) */
 			}
 	}
 	if (super > PLUS_SUPER_FRAMES - 10)   /* as it begins: the picture goes white for a moment */
@@ -1229,6 +1523,12 @@ static void log_sound(M92 *m, uint8_t command)
 	printf("sound %llu %02x\n", (unsigned long long)m->frame_number, command);
 }
 
+static void trace_sound(M92 *m, int kind, unsigned value, int64_t when)
+{
+	static const char *const what[] = { "", "reset held", "reset released", "answer" };
+	printf("sound %llu +%lld %s %02x\n", (unsigned long long)m->frame_number, (long long)when, what[kind & 3], value);
+}
+
 static int debug_layers = -1;
 /* --watch LO-HI[r] [--watch-from FRAME]: every write (r: and read) of work RAM there: the frame, where
  * the program was (exact only with --interp), the address, the byte before and after */
@@ -1294,7 +1594,11 @@ static int run_headless(App *a, int frames, const char *dump)
 		if (getenv("HOOK_PRACTICE_COMBO")) practice_combo_select(a, atoi(getenv("HOOK_PRACTICE_COMBO")));   /* (tests: the combo tried) */
 		if (getenv("HOOK_PRACTICE_RECTEST")) practice_record_toggle(a);   /* (tests: the demo below, recorded) */
 		if (getenv("HOOK_PRACTICE_DEMO")) { practice_combo_select(a, atoi(getenv("HOOK_PRACTICE_DEMO"))); practice_demo_start(a); }
-	} else if (a->sess.plus.on || a->sess.training) { plus_install(a->m, a->roms.maincpu, &a->sess.plus); m92_reset(a->m); }
+	} else {
+		if (widescreen_arg > 0) { a->sess.plus.wide = (uint8_t)widescreen_arg; plus_clamp(&a->sess.plus); }   /* (and the game's rule with it) */
+		if (no_slowdown_arg) a->sess.plus.no_slowdown = 1;
+		if (a->sess.plus.on || a->sess.training || a->sess.plus.wide || a->sess.plus.no_slowdown) { plus_install(a->m, a->roms.maincpu, &a->sess.plus); m92_reset(a->m); }
+	}
 	hiscore_init(a);
 	if (export_mame) {
 		char why[96];
@@ -1335,9 +1639,51 @@ static int run_headless(App *a, int frames, const char *dump)
 		watch_frame = i + 1;
 		for (int k = 0; k < npokes; k++)
 			if (pokes[k].frame < 0 || pokes[k].frame == i + 1) a->m->ram[pokes[k].addr & 0xffff] = pokes[k].val;
+		if (widescreen_arg >= 0) app_wide_apply(a, widescreen_arg);
 		app_game_frame(a);
 		hiscore_update(a, false);
+		if (getenv("HOOK_TILE_LOG") && a->m->nv && a->m->nv->drawn_bands) {   /* debug: where on screen each changed tile is */
+			static uint8_t prevv[0x10000];
+			static int have;
+			const NvFrame *f = &a->m->nv->frame;
+			const NvRegs *r = &f->band[0].r;
+			const uint8_t *v = f->vram[f->band[0].vram];
+			if (have)
+				for (int layer = 0; layer < 3; layer++) {
+					const uint16_t ctl = r->pf_master_control[layer];
+					if (ctl & 0x10) continue;
+					const int wide = (ctl & 4) != 0, width = wide ? 1024 : 512, cols = wide ? 128 : 64;
+					const int dx = wide ? 2 * layer - 256 : 2 * layer;
+					const int xs = ((dx - (int)r->pf_control[layer][2]) % width + width) % width;
+					const unsigned base = r->pf_vram_base[layer] * 2u;
+					for (int t = 0; t < cols * 64; t++) {
+						const unsigned o = (base + 4u * (unsigned)t) & 0xffff;
+						if (!memcmp(&v[o], &prevv[o], 4)) continue;
+						const int tx = (t % cols) * 8;
+						int sx = ((tx + xs - M92_VIS_X0) % width + width) % width;   /* screen x of the tile's left edge */
+						if (sx >= width - 256) sx -= width;
+						printf("T %d %d %d %d %d\n", i + 1, layer, sx, (t / cols) * 8, (int)r->pf_control[layer][2]);
+					}
+				}
+			memcpy(prevv, v, sizeof(prevv));
+			have = 1;
+		}
+		if (getenv("HOOK_ACTOR_LOG")) {   /* debug: every object that runs the actors' code: slot, kind, x, depth, height, state */
+			const uint8_t *r = a->m->ram;
+			const uint32_t code = game_actor_code(a->m->rom);
+			for (unsigned o = 0x300; o < 0x9000; o += 0x100) {
+				if ((uint32_t)(r[o] | r[o + 1] << 8 | r[o + 2] << 16 | r[o + 3] << 24) != code) continue;
+				char st[7];
+				for (int k = 0; k < 6; k++) st[k] = (char)(r[o + 0xa + (k ^ 1)] >= 32 && r[o + 0xa + (k ^ 1)] < 127 ? r[o + 0xa + (k ^ 1)] : '.');
+				st[6] = 0;
+				printf("A %d %04x %d %d %d %d %s %d\n", i + 1, o, r[o + 0x5a] | r[o + 0x5b] << 8, (int16_t)(r[o + 0x22] | r[o + 0x23] << 8) - 96,
+					(int16_t)(r[o + 0x26] | r[o + 0x27] << 8), (int16_t)(r[o + 0x2a] | r[o + 0x2b] << 8), st, r[0x64] | r[0x65] << 8);
+			}
+		}
+		if (filter_arg > 0 || hires_text_arg) { int hw, hh; hires_picture(a, a->m->frame_rgb, filter_scale_arg ? filter_scale_arg : 4, &hw, &hh); }   /* (as a player would have it: its cost shows in the speed) */
 		if (i + 1 == sprites_frame) dump_sprites(a);
+		const int debug_show = getenv("HOOK_DEBUG_SHOW") ? atoi(getenv("HOOK_DEBUG_SHOW")) : 0;
+		if (debug_show & GSHOW_HEALTH) { a->frames_run = (uint64_t)i + 1; foe_bar_track(a); }   /* (debug: Enemy Health) */
 		for (int k = 0; k < ndump; k++)
 			if (dump_list[k] == i + 1) {
 				char path[1100];
@@ -1345,18 +1691,31 @@ static int run_headless(App *a, int frames, const char *dump)
 				if (practice_on()) {   /* (Practice: with its panels, as the game shows them) */
 					static uint32_t shown[M92_SCREEN_W * M92_SCREEN_H];
 					memcpy(shown, a->m->frame_rgb, sizeof(shown));
-					if (display_aids(a)) game_draw_overlay(a->m, shown, display_aids(a));
-					if (display_aids(a) & GSHOW_HEALTH) enemy_bar_draw(a, shown);
+					if (app_show(a)) game_draw_overlay(a->m, shown, app_show(a));
 					practice_art_draw(a, shown);
 					write_ppm(path, shown, M92_SCREEN_W, M92_SCREEN_H);
 				} else if (getenv("HOOK_DEBUG_SHOW")) {   /* debug: with the training overlay (its flags, as a number) */
 					static uint32_t shown[M92_SCREEN_W * M92_SCREEN_H];
-					memcpy(shown, a->m->frame_rgb, sizeof(shown));
-					game_draw_overlay(a->m, shown, atoi(getenv("HOOK_DEBUG_SHOW")));
-					if (atoi(getenv("HOOK_DEBUG_SHOW")) & GSHOW_HEALTH) enemy_bar_draw(a, shown);
+					debug_shown(a, shown, debug_show);
 					write_ppm(path, shown, M92_SCREEN_W, M92_SCREEN_H);
 				} else
 				write_ppm(path, a->m->frame_rgb, M92_SCREEN_W, M92_SCREEN_H);
+				if (a->m->nv && a->m->nv->margin && a->m->renderer != M92_RENDER_BOARD) {
+					/* widescreen: the whole picture, the board's (as shown) in the middle */
+					static uint32_t wide[NV_MAX_W * M92_SCREEN_H];
+					const NvVideo *v = a->m->nv;
+					static uint32_t shown[M92_SCREEN_W * M92_SCREEN_H];   /* (with what is drawn over it, as a player sees it) */
+					debug_shown(a, shown, debug_show);
+					app_wide_picture(a, shown, wide);
+					snprintf(path, sizeof(path), "%s/hook_%d_wide.ppm", dump_dir, i + 1);
+					write_ppm(path, wide, v->pw, M92_SCREEN_H);
+				}
+				if (filter_arg > 0 || hires_text_arg) {
+					int hw, hh;
+					const uint32_t *hi = hires_picture(a, NULL, filter_scale_arg ? filter_scale_arg : 4, &hw, &hh);
+					snprintf(path, sizeof(path), "%s/hook_%d_hi.ppm", dump_dir, i + 1);
+					if (hi) write_ppm(path, hi, hw, hh);
+				}
 				if (getenv("HOOK_PF_DUMP")) {   /* debug: the three playfields, whole */
 					static uint32_t pf[1024 * 512];
 					for (int l = 0; l < 3; l++) {
@@ -1371,6 +1730,9 @@ static int run_headless(App *a, int frames, const char *dump)
 				snprintf(path, sizeof(path), "%s/pal_%d.bin", dump_dir, i + 1);   /* the palette (0x2000 words, xBGR 555) */
 				rf = fopen(path, "wb");
 				if (rf) { fwrite(a->m->palette, 2, 0x2000, rf); fclose(rf); }
+				snprintf(path, sizeof(path), "%s/idx_%d.bin", dump_dir, i + 1);   /* each dot's palette entry (320x240 words) */
+				rf = fopen(path, "wb");
+				if (rf) { fwrite(a->m->frame_index, 2, M92_SCREEN_W * M92_SCREEN_H, rf); fclose(rf); }
 			}
 		/* the closer view's left edge: after player 1 (its object's place across the screen, less the 96 the sprites are drawn at), gently */
 		static float follow_x = -1;
@@ -1394,7 +1756,7 @@ static int run_headless(App *a, int frames, const char *dump)
 				else overlay_text(shown, M92_SCREEN_W, M92_SCREEN_H, (M92_SCREEN_W - 6 * (int)strlen(t)) / 2, 40, t, 0xffe040);
 			}
 			if (video_follow) plus_marks(a, shown, (int)follow_x + 6, FOLLOW_Y + 150, 70, (int)follow_x + FOLLOW_W / 2, FOLLOW_Y + 18, false);
-			else plus_marks(a, shown, 25, 25, 80, M92_SCREEN_W / 2, 52, true);
+			else plus_marks(a, shown, 25, PLUS_BAR_Y, 80, M92_SCREEN_W / 2, 52, true);
 			colors_draw(a, shown);
 			for (int q = 0; q < M92_SCREEN_W * M92_SCREEN_H; q++) shown[q] |= 0xff000000u;
 			if (video_follow) {
@@ -1422,6 +1784,7 @@ static int run_headless(App *a, int frames, const char *dump)
 	if (vwav) { fseek(vwav, 0, SEEK_SET); wav_header(vwav, vwav_samples); fclose(vwav); }
 	if (wav) { fseek(wav, 0, SEEK_SET); wav_header(wav, wav_samples); fclose(wav); }
 	double secs = (double)(SDL_GetPerformanceCounter() - t0) / (double)SDL_GetPerformanceFrequency();
+	if (getenv("HOOK_FOE_SHEET")) foe_bar_sheet(getenv("HOOK_FOE_SHEET"));   /* (debug: the portraits' figures) */
 	printf("%d frames in %.2f s (%.0f fps); main: %llu cycles, %llu interpreted; sound: %llu cycles, %llu interpreted\n",
 		frames, secs, frames / secs,
 		(unsigned long long)a->m->main.total_cycles, (unsigned long long)a->m->main.interp_steps,
@@ -1443,6 +1806,24 @@ static int run_headless(App *a, int frames, const char *dump)
 		if (replay_save(a, name, sizeof(name))) printf("replay saved: replays/%s\n", name);
 	}
 	coverage_write(a);
+	if (a->m->renderer == M92_RENDER_COMPARE && a->m->nv) {
+		const NvVideo *v = a->m->nv;
+		printf("renderer compare: %llu frames, %llu differ", (unsigned long long)v->frames_compared, (unsigned long long)v->frames_differing);
+		if (v->frames_differing) printf(" (first: frame %llu; at most %u pixels)", (unsigned long long)v->first_differing, v->worst_pixels);
+		printf("; up to %u bands a frame\n", v->most_bands);
+		if (v->frames_differing || !v->frames_compared) return 3;
+	}
+	if (a->snd->cmp) {
+		char line[512];
+		m92_sound_compare_report(a->snd, line, sizeof(line));
+		printf("%s\n", line);
+		/* The two cannot agree to the last cycle: the board's program takes its interrupts an instruction or two
+		 * late, and a command or a long tick within a few microseconds of a tick can fall to either side of it on
+		 * each (in the attract, a frame in a thousand). A routine done wrong shows in most frames. */
+		const M92SoundCompare *c = a->snd->cmp;
+		if (!c->frames_checked || c->frames_differing * 100 > c->frames_checked ||
+			c->ym_differing * 100 > c->ym_writes / 10 || c->ga_differing * 100 > c->ga_writes) return 3;
+	}
 	return 0;
 }
 
@@ -1482,6 +1863,10 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--dump-dir") && i + 1 < argc) dump_dir = argv[++i];
 		else if (!strcmp(argv[i], "--dump-mem") && i + 1 < argc) dump_mem = argv[++i];
 		else if (!strcmp(argv[i], "--wav") && i + 1 < argc) wav_path = argv[++i];
+		else if (!strcmp(argv[i], "--sound-dir") && i + 1 < argc) sound_dir_arg = argv[++i];
+		else if (!strcmp(argv[i], "--widescreen") && i + 1 < argc) widescreen_arg = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--no-slowdown")) no_slowdown_arg = 1;
+		else if (!strcmp(argv[i], "--hires-text")) { a->cfg.hires_text = 1; hires_text_arg = 1; }
 		else if (!strcmp(argv[i], "--inputs") && i + 1 < argc) load_script(argv[++i]);
 		else if (!strcmp(argv[i], "--record")) headless_record = 1;
 		else if (!strcmp(argv[i], "--demo") && i + 1 < argc) demo_path = argv[++i];
@@ -1501,6 +1886,23 @@ int main(int argc, char **argv)
 			title_path = argv[++i];
 		}
 		else if (!strcmp(argv[i], "--sprites") && i + 2 < argc) { sprites_frame = atoi(argv[++i]); sprites_dir = argv[++i]; }
+		else if (!strcmp(argv[i], "--renderer") && i + 1 < argc) {
+			const char *r = argv[++i];
+			renderer_arg = !strcmp(r, "board") ? M92_RENDER_BOARD : !strcmp(r, "native") ? M92_RENDER_NATIVE : !strcmp(r, "compare") ? M92_RENDER_COMPARE : -1;
+			if (renderer_arg < 0) { fprintf(stderr, "--renderer: board, native or compare\n"); return 2; }
+		}
+		else if (!strcmp(argv[i], "--filter") && i + 1 < argc) {   /* off|sharp|soft [SCALE]: this run only; --dump-frames writes hook_N_hi.ppm too */
+			const char *f = argv[++i];
+			a->cfg.filter = !strcmp(f, "sharp") ? HIRES_SHARP : !strcmp(f, "soft") ? HIRES_SOFT : HIRES_OFF;
+			filter_arg = a->cfg.filter;
+			if (i + 1 < argc && argv[i + 1][0] >= '2' && argv[i + 1][0] <= '4' && !argv[i + 1][1]) filter_scale_arg = argv[++i][0] - '0';
+		}
+		else if (!strcmp(argv[i], "--sound") && i + 1 < argc) {
+			const char *r = argv[++i];
+			sound_arg = !strcmp(r, "board") ? M92_SOUND_BOARD : !strcmp(r, "native") ? M92_SOUND_NATIVE : !strcmp(r, "compare") ? M92_SOUND_COMPARE : -1;
+			if (sound_arg < 0) { fprintf(stderr, "--sound: board, native or compare\n"); return 2; }
+		}
+		else if (!strcmp(argv[i], "--render-split") && i + 1 < argc) render_split_arg = atoi(argv[++i]);   /* tests: many bands a frame */
 		else if (!strcmp(argv[i], "--layers") && i + 1 < argc) debug_layers = (int)strtol(argv[++i], NULL, 16);   /* bits 0-2 playfields, 3 sprites */
 		else if (!strcmp(argv[i], "--chip-dump") && i + 1 < argc) {   /* FILE [SECONDS] [TUNE]: the chips' writes, as text */
 			chip_dump = argv[++i];
@@ -1542,7 +1944,7 @@ int main(int argc, char **argv)
 		}
 		else if (!strcmp(argv[i], "--train")) { a->sess.training = true; a->cfg.train_health = a->cfg.train_lives = a->cfg.train_time = 1; }
 		else if (!strcmp(argv[i], "--real-health")) a->cfg.train_health = 0;   /* (after --train: health is lost as in a game) */
-		else if (!strcmp(argv[i], "--log-sound")) m92_sound_log = log_sound;   /* each command to the sound board */
+		else if (!strcmp(argv[i], "--log-sound")) { m92_sound_log = log_sound; m92_sound_trace = trace_sound; }   /* each command to the sound board, its resets and answers */
 		else if (!strcmp(argv[i], "--dsw") && i + 1 < argc) a->cfg.dsw = (int)strtol(argv[++i], NULL, 16) & 0xffff;   /* this run only */
 		else if (!strcmp(argv[i], "--play-replay") && i + 1 < argc) headless_play = argv[++i];
 		else if (!strcmp(argv[i], "--export-mame") && i + 1 < argc) export_mame = argv[++i];
@@ -1704,6 +2106,7 @@ int main(int argc, char **argv)
 				}
 				a->frames_run++;
 				fps_frames++;
+				if (app_show(a) & GSHOW_HEALTH) foe_bar_track(a);   /* (Enemy Health: who hit whom) */
 			}
 			push_audio = runs && !a->fast_forward && !a->rewinding;
 		}

@@ -4,6 +4,7 @@
  * game's DIP switches and key bindings.
  */
 #include "app.h"
+#include "../../runtime/native/ns_replace.h"
 #include "ui.h"
 #include <stdio.h>
 #include <string.h>
@@ -67,7 +68,7 @@ static int main_items(App *a, int *ids)
 {
 	int n = 0;
 	if (a->mode == MODE_NETGAME) {
-		/* online: the game keeps running behind the menu; no states, rewind or resets */
+		/* online: the game keeps running behind the menu; no states, rewind or resets (Display: drawn for this player only) */
 		ids[n++] = MI_RESUME; ids[n++] = MI_TRAIN; ids[n++] = MI_VIDEO; ids[n++] = MI_AUDIO; ids[n++] = MI_CONTROLS;
 		ids[n++] = MI_LEAVE; ids[n++] = MI_QUIT;
 		return n;
@@ -79,10 +80,9 @@ static int main_items(App *a, int *ids)
 		ids[n++] = MI_POPTS; ids[n++] = MI_VIDEO; ids[n++] = MI_AUDIO; ids[n++] = MI_CONTROLS; ids[n++] = MI_PSETUP; ids[n++] = MI_QUIT;
 		return n;
 	}
-	/* (Training & Display in Training; Display, the same without the holds, in Arcade and Plus and online;
-	 * Practice has its own options) */
-	ids[n++] = MI_RESUME;
-	ids[n++] = MI_TRAIN;
+	/* (Training & Display: the aids and Training's rules in a Training game, else Display: the aids;
+	 * the save states and the replays each a page of their own) */
+	ids[n++] = MI_RESUME; ids[n++] = MI_TRAIN;
 	ids[n++] = MI_STATES; ids[n++] = MI_REPLAYS;
 	ids[n++] = MI_VIDEO; ids[n++] = MI_AUDIO; ids[n++] = MI_GAME; ids[n++] = MI_CONTROLS; ids[n++] = MI_RESET;
 	ids[n++] = MI_LAUNCHER; ids[n++] = MI_QUIT;
@@ -106,14 +106,22 @@ static int choice_index(const Choice *c, int n, int mask, int dsw)
 	return 0;
 }
 
+static int page_items(App *a, UiItem *it, const char **title, const char **help);
+
+/* the settings pages' entries, as their lists have them */
+static int listed_items(void)
+{
+	UiItem it[UI_MAX_ITEMS];
+	const char *title, *help;
+	return page_items(menu_app, it, &title, &help);
+}
+
 static int items_on_page(void)
 {
 	switch (page) {
 	case PAGE_MAIN: { int ids[16]; return main_items(menu_app, ids); }
 	case PAGE_REPLAYS: return 3 + rep_count;
-	case PAGE_VIDEO: return 7;
-	case PAGE_AUDIO: return 4;
-	case PAGE_GAME: return 9;
+	case PAGE_VIDEO: case PAGE_AUDIO: case PAGE_GAME: return listed_items();
 	case PAGE_CONTROLS: return 5;
 	case PAGE_BIND: return BTN_COUNT + 2;
 	case PAGE_TRAIN: return menu_app->sess.training && menu_app->mode == MODE_GAME ? 10 : 5;
@@ -158,15 +166,16 @@ static void bind_pad(App *a, uint32_t mask)
 static void go_main(App *a)
 {
 	if (from_launcher) { menu_close(a); return; }
-	/* (on the item that opened the page left) */
-	const int from = page == PAGE_STATES ? MI_STATES : page == PAGE_REPLAYS ? MI_REPLAYS : page == PAGE_TRAIN ? MI_TRAIN :
-		page == PAGE_PRACTICE ? MI_POPTS : page == PAGE_VIDEO ? MI_VIDEO : page == PAGE_AUDIO ? MI_AUDIO : page == PAGE_GAME ? MI_GAME :
-		page == PAGE_CONTROLS ? MI_CONTROLS : -1;
+	/* back on the entry that opened the page */
+	static const struct { int page, item; } opened_by[] = { { PAGE_STATES, MI_STATES }, { PAGE_REPLAYS, MI_REPLAYS }, { PAGE_TRAIN, MI_TRAIN },
+		{ PAGE_VIDEO, MI_VIDEO }, { PAGE_AUDIO, MI_AUDIO }, { PAGE_GAME, MI_GAME }, { PAGE_CONTROLS, MI_CONTROLS }, { PAGE_PRACTICE, MI_POPTS } };
+	int want = -1;
+	for (size_t i = 0; i < sizeof(opened_by) / sizeof(opened_by[0]); i++) if (opened_by[i].page == page) want = opened_by[i].item;
 	page = PAGE_MAIN;
 	sel = 0;
 	int ids[16];
 	const int n = main_items(a, ids);
-	for (int i = 0; i < n; i++) if (ids[i] == from) sel = i;
+	for (int i = 0; i < n; i++) if (ids[i] == want) sel = i;
 }
 
 static void cycle_choice(App *a, const Choice *c, int n, int mask, int dir)
@@ -187,8 +196,8 @@ static void menu_act(App *a, int dir)
 		if (sel >= n) break;
 		switch (ids[sel]) {
 		case MI_RESUME: if (!dir) menu_close(a); break;
-		case MI_REPLAYS: if (!dir) { page = PAGE_REPLAYS; sel = 0; rep_count = replay_list(a, rep_names, 12); } break;
 		case MI_STATES: if (!dir) { page = PAGE_STATES; sel = 0; } break;
+		case MI_REPLAYS: if (!dir) { page = PAGE_REPLAYS; sel = 0; rep_count = replay_list(a, rep_names, 12); } break;
 		case MI_TRAIN: if (!dir) { page = PAGE_TRAIN; sel = 0; } break;
 		case MI_VIDEO: if (!dir) { page = PAGE_VIDEO; sel = 0; } break;
 		case MI_AUDIO: if (!dir) { page = PAGE_AUDIO; sel = 0; } break;
@@ -236,7 +245,7 @@ static void menu_act(App *a, int dir)
 			int left = 0;
 			const int n = mame_export_all(a, &left);
 			if (!n && !left) app_message(a, "NO REPLAYS TO EXPORT: SAVE ONE FIRST");
-			else if (left) app_message(a, "EXPORTED %d TO REPLAYS/MAME (%d PLUS GAME%s LEFT OUT)", n, left, left == 1 ? "" : "S");
+			else if (left) app_message(a, "EXPORTED %d TO REPLAYS/MAME (%d PLUS, WIDESCREEN OR NO-SLOWDOWN GAME%s LEFT OUT)", n, left, left == 1 ? "" : "S");
 			else app_message(a, "EXPORTED %d TO REPLAYS/MAME", n);
 		} else if (!dir) { go_main(a); }
 		break;
@@ -257,8 +266,23 @@ static void menu_act(App *a, int dir)
 			}
 			break;
 		}
-		case 5: s->show_fps = !s->show_fps; break;
-		case 6: if (!dir) { go_main(a); } break;
+		case 5: app_renderer_toggle(a); break;
+		case 6: s->filter = (s->filter + (dir < 0 ? HIRES_COUNT - 1 : 1)) % HIRES_COUNT; break;
+		case 7: {   /* Auto, 2x, 3x, 4x */
+			static const int order[4] = { 0, 2, 3, 4 };
+			int k = 0;
+			while (k < 3 && order[k] != s->filter_scale) k++;
+			s->filter_scale = order[(k + (dir < 0 ? 3 : 1)) % 4];
+			break;
+		}
+		case 8: s->widescreen = (s->widescreen + (dir < 0 ? WIDE_COUNT - 1 : 1)) % WIDE_COUNT;
+			if (a->mode != MODE_LAUNCHER && !s->widescreen != !a->sess.plus.wide)
+				app_message(a, s->widescreen ? "ENEMIES COME FROM FURTHER OUT FROM THE NEXT GAME ON" : "ENEMIES COME FROM THE ARCADE'S PLACES FROM THE NEXT GAME ON");
+			break;
+		case 9: s->hud_edges = !s->hud_edges; break;
+		case 10: s->hires_text = !s->hires_text; break;
+		case 11: s->show_fps = !s->show_fps; break;
+		case 12: if (!dir) { go_main(a); } break;
 		}
 		break;
 	case PAGE_AUDIO:
@@ -267,7 +291,9 @@ static void menu_act(App *a, int dir)
 		case 1: s->music_volume += (dir ? dir : 1) * 10; if (s->music_volume > 100) s->music_volume = 0; if (s->music_volume < 0) s->music_volume = 100; break;
 		/* (the menu theme: not offered for now, see config.c) */
 		case 2: s->audio_latency_ms += (dir ? dir : 1) * 20; if (s->audio_latency_ms > 200) s->audio_latency_ms = 40; if (s->audio_latency_ms < 40) s->audio_latency_ms = 200; break;
-		case 3: if (!dir) { go_main(a); } break;
+		case 3: app_sound_toggle(a); break;
+		case 4: app_music_pack_next(a, dir); break;
+		case 5: if (!dir) { go_main(a); } break;
 		}
 		break;
 	case PAGE_GAME:
@@ -280,7 +306,10 @@ static void menu_act(App *a, int dir)
 		case 5: s->dsw ^= 0x0400; break;   /* coin slots */
 		case 6: s->dsw |= 0x0800; cycle_choice(a, coin_c, 6, 0xf000, dir ? dir : 1); break;
 		case 7: s->autofire = !s->autofire; break;
-		case 8: if (!dir) { go_main(a); } break;
+		case 8: s->no_slowdown = !s->no_slowdown;
+			if (a->mode != MODE_LAUNCHER && !s->no_slowdown != !a->sess.plus.no_slowdown) app_message(a, "FROM THE NEXT GAME ON");
+			break;
+		case 9: if (!dir) { go_main(a); } break;
 		}
 		break;
 	case PAGE_STATES:
@@ -304,7 +333,8 @@ static void menu_act(App *a, int dir)
 	}
 	case PAGE_TRAIN: {
 		const bool train = a->sess.training && a->mode == MODE_GAME;
-		if (sel < 4) s->show ^= 1 << sel;   /* GSHOW_BOXES, _HEALTH, _INPUTS, _STATE in this order */
+		if (!train && sel >= 4) { if (!dir) go_main(a); }   /* (Display: the four aids, back) */
+		else if (sel < 4) s->show ^= 1 << sel;   /* GSHOW_BOXES, _HEALTH, _INPUTS, _STATE in this order */
 		else if (train && sel == 4) s->train_health = !s->train_health;
 		else if (train && sel == 5) s->train_lives = !s->train_lives;
 		else if (train && sel == 6) s->train_time = !s->train_time;
@@ -468,7 +498,10 @@ static const char *on_off(int v) { return v ? "On" : "Off"; }
 static const char *page_help_audio(const Settings *s)
 {
 	(void)s;
-	return "Lower latency answers faster; raise it if the sound crackles.";
+	return "Lower latency answers faster; raise it if the sound crackles.   Sound Driver: F10 switches between the "
+		"sound board (its CPU and chips imitated) and the native driver (the board's program as native code).   "
+		"Music Pack: with the native driver, a folder in packs/ plays in place of the game's music, effects and samples "
+		"(what it has no file for stays the original).";
 }
 
 static int page_items(App *a, UiItem *it, const char **title, const char **help)
@@ -484,9 +517,10 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 		int ids[16];
 		int n = main_items(a, ids);
 		for (int i = 0; i < n; i++) {
-			if (ids[i] == MI_PCOMBO) ITEM(mi_text[ids[i]], VAL("%s%s", practice_combo_name(a, practice_current()->combo), practice_combo_done(a, practice_current()->combo) ? "  (Done)" : ""));
-			else if (ids[i] == MI_PRECORD && practice_recording()) ITEM("Stop Recording", NULL);
+			if (ids[i] == MI_SLOT) ITEM(mi_text[ids[i]], VAL("%d", a->state_slot));
 			else if (ids[i] == MI_TRAIN && a->sess.training && a->mode == MODE_GAME) ITEM("Training & Display", NULL);
+			else if (ids[i] == MI_PCOMBO) ITEM(mi_text[ids[i]], VAL("%s%s", practice_combo_name(a, practice_current()->combo), practice_combo_done(a, practice_current()->combo) ? "  (Done)" : ""));
+			else if (ids[i] == MI_PRECORD && practice_recording()) ITEM("Stop Recording", NULL);
 			else ITEM(mi_text[ids[i]], NULL);
 		}
 		*help = a->mode == MODE_NETGAME ? "The game keeps running for the others while this menu is open."
@@ -512,14 +546,27 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 		ITEM("Integer Scaling", on_off(s->integer_scale));
 		ITEM("Smooth Filter", on_off(s->smooth));
 		ITEM("Scanlines", s->scanlines ? VAL("%d%%", s->scanlines) : "Off");
+		ITEM("Renderer", s->renderer ? "Native" : "Board");
+		ITEM("Filter", s->filter && !s->renderer ? "Native Only" : hires_names[s->filter]);
+		ITEM("Filter Scale", s->filter_scale ? VAL("%dx", s->filter_scale) : "Auto");
+		ITEM("Widescreen", s->widescreen && !s->renderer ? "Native Only" : wide_names[s->widescreen]);
+		ITEM("HUD at the Edges", on_off(s->hud_edges));
+		ITEM("High-Res HUD & Text", s->hires_text && !s->renderer ? "Native Only" : on_off(s->hires_text));
 		ITEM("Show FPS", on_off(s->show_fps));
 		ITEM("Back", NULL);
+		*help = sel == 10 ? "High-Res HUD & Text: the players' panels and the game's writing drawn at the window's resolution, their "
+			"edges made smooth, while the rest keeps the filter's look (with the filter off, the arcade's own pixels)." : sel == 9 ? "Widescreen: the players' panels at the picture's edges (On), or where the arcade has them." : sel == 8 ? "Widescreen: more of each scene to the sides, drawn by the native renderer. Enemies then come in from "
+			"further out (from the next game on: it is kept in the game's replay, and online the host's is played)."
+			: "Renderer: F9 switches between the board's and the native one.   Filter: the native renderer's picture "
+			"at a higher resolution, its pixel art's edges made smooth. Off is the arcade's own pixels.";
 		break;
 	case PAGE_AUDIO:
 		*title = "Audio & Music";
 		ITEM("Volume", VAL("%d%%", s->volume));
 		ITEM("Menu Music", s->music_volume ? VAL("%d%%", s->music_volume) : "Off");
 		ITEM("Latency", VAL("%d ms", s->audio_latency_ms));
+		ITEM("Sound Driver", s->sound_driver ? "Native" : "Board");
+		ITEM("Music Pack", !s->music_pack[0] ? "None" : a->snd && a->snd->repl ? a->snd->repl->name : "(no files)");
 		ITEM("Back", NULL);
 		*help = page_help_audio(s);
 		break;
@@ -533,8 +580,11 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 		ITEM("Coin Slots", (s->dsw & 0x400) ? "Common" : "Separate");
 		ITEM("Coinage", coin_c[choice_index(coin_c, 6, 0xf000, s->dsw)].label);
 		ITEM("Autofire", on_off(s->autofire));
+		ITEM("No Slowdown", on_off(s->no_slowdown));
 		ITEM("Back", NULL);
-		*help = "The arcade's DIP switches. Some changes apply after a reset.";
+		*help = sel == 8 ? "No Slowdown: the game's processor made fast enough that it never slows down when the screen "
+			"is busy. A rule of the game, from the next game on: kept in its replay, and online the host's is played."
+			: "The arcade's DIP switches. Some changes apply after a reset.";
 		break;
 	case PAGE_STATES:
 		*title = "Save States";
@@ -590,6 +640,7 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 			: sel == 1 ? "The enemy you hit last: its face and a life bar under your part of the HUD. Only on your screen: online, the others don't see it."
 			: sel == 2 ? "Each player's stick and buttons as the game read them. Only on your screen."
 			: "The game's own name for what each one is doing (P1_MOV, T1_SIT...). Only on your screen.";
+		if (!train && sel >= 4) *help = "These change nothing in the game.";
 		break;
 	}
 	case PAGE_CONTROLS:
@@ -669,7 +720,7 @@ void menu_draw(App *a, UiCanvas *c, double t)
 	const char *title = "", *help = NULL;
 	int n = page_items(a, it, &title, &help);
 	if (sel >= n) sel = n - 1;
-	ui_dim(c, from_launcher || a->mode == MODE_LAUNCHER ? 40 : 165);
+	ui_dim(c, from_launcher || a->mode == MODE_LAUNCHER ? 40 : MENU_DIM_ALPHA);
 	ui_page_title(c, title, t);
 	/* as big as the page allows between the title and the help */
 	int top = 190, bottom = help ? 770 : 840;

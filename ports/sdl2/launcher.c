@@ -115,13 +115,14 @@ static int page_items(App *a, UiItem *it)
 	case L_PLUS: {
 		static char v_random[48];
 		for (int o = 0; o < PLUS_OPTIONS; o++) it[k++] = (UiItem){ plus_option_name(o), plus_option_value(&a->cfg.plus, o), true };
-		plus_random_summary(&a->cfg.plus, v_random, sizeof(v_random));
+		{ PlusRules pr; app_plus_rules(a, &pr); plus_random_summary(&pr, v_random, sizeof(v_random)); }
 		it[k++] = (UiItem){ "Randomizer...", v_random, true };
 		it[k++] = (UiItem){ "Back", NULL, true };
 		break;
 	}
 	case L_RANDOM: {
 		static char v_seed[24];
+		it[k++] = (UiItem){ "Randomizer", a->cfg.randomizer_on ? "On" : "Off", true };
 		for (int o = PLUS_RND_FIRST; o < PLUS_ALL_OPTIONS; o++) {
 			const char *v = plus_option_value(&a->cfg.plus, o);
 			if (o == PLUS_RND_SEED && editing && edit_target == 5) { snprintf(v_seed, sizeof(v_seed), "%s%s", edit_buf, (SDL_GetTicks() / 400) & 1 ? "_" : " "); v = v_seed; }
@@ -287,7 +288,8 @@ static void finish_edit(App *a, bool accept)
 				a->cfg.plus.random &= (uint8_t)~RND_NEW_SEED;   /* (or the next game would take another) */
 				flash("Seed kept: New Seed Each Game is now Off");
 			}
-			if (!(a->cfg.plus.random & RND_ANY)) plus_option_step(&a->cfg.plus, PLUS_RND_ON, 1);   /* (on, as it was before it was switched off) */
+			if (!(a->cfg.plus.random & RND_ANY)) a->cfg.plus.random |= RND_ENEMIES | RND_BOSS | RND_ITEMS;
+			a->cfg.randomizer_on = 1;   /* (a seed typed is an adventure to play) */
 		} else if (edit_buf[0]) flash("A seed is seven letters and digits, like K7Q2-XM9");
 	} else if (edit_target == 2) {
 		if (edit_buf[0]) { if (np_add_friend_code(a->np, edit_buf)) flash("Sending to your friend: keep their join screen open"); else flash(a->np->status); }
@@ -309,7 +311,8 @@ static void host_game(App *a)
 	s.delay = (uint8_t)(a->cfg.net_delay ? a->cfg.net_delay : 2);
 	/* a new adventure for this game, if the rules ask for one: everyone is sent its seed with the rules */
 	{
-		PlusRules pr = a->cfg.plus;
+		PlusRules pr;
+		app_plus_rules(a, &pr);
 		pr.on = a->cfg.play_plus ? 1 : 0;
 		plus_begin_game(&pr);
 		memcpy(a->cfg.plus.seed, pr.seed, sizeof(pr.seed));
@@ -377,11 +380,18 @@ static void activate(App *a, int dir)
 		else if (!dir) { lpage = plus_from; lsel = 2; }
 		break;
 	case L_RANDOM: {
-		const int o = PLUS_RND_FIRST + lsel;
+		if (lsel == 0) {
+			/* the switch: off keeps the options and the seed for when it is on again */
+			a->cfg.randomizer_on = !a->cfg.randomizer_on;
+			if (a->cfg.randomizer_on && !(a->cfg.plus.random & RND_ANY)) a->cfg.plus.random |= RND_ENEMIES | RND_BOSS | RND_ITEMS;   /* (on with nothing to mix: the usual) */
+			break;
+		}
+		const int o = PLUS_RND_FIRST + lsel - 1;
 		if (o == PLUS_RND_SEED && !dir) {
 			start_edit(5, "");
 		} else if (o < PLUS_ALL_OPTIONS) {
 			plus_option_step(&a->cfg.plus, o, dir);
+			if (o == PLUS_RND_SEED) a->cfg.randomizer_on = 1;   /* (a seed chosen: an adventure to play) */
 			if (o == PLUS_RND_SEED && (a->cfg.plus.random & RND_NEW_SEED)) {
 				a->cfg.plus.random &= (uint8_t)~RND_NEW_SEED;   /* (a seed chosen is a seed to keep) */
 				flash("New Seed Each Game is now Off: this seed is kept");
@@ -642,8 +652,11 @@ void launcher_update(App *a)
 	if (lpage == L_HOST || lpage == L_JOIN || ((lpage == L_PLUS || lpage == L_RANDOM) && plus_from == L_HOST)) {
 		if (n->host && n->phase == NP_HOST_LOBBY) {
 			/* the rules the joiners are shown, and will play by */
-			PlusRules pr = a->cfg.plus;
+			PlusRules pr;
+			app_plus_rules(a, &pr);
 			pr.on = a->cfg.play_plus ? 1 : 0;
+			pr.wide = (uint8_t)app_wide_margin(a->cfg.widescreen);
+			pr.no_slowdown = a->cfg.no_slowdown ? 1 : 0;
 			memcpy(n->set.plus, &pr, sizeof(n->set.plus));
 		}
 		np_tick(n, 0);
@@ -883,7 +896,7 @@ static void draw_page(App *a, UiCanvas *c, double t)
 				"and more. Plus keeps its own high scores.", UI_CREAM);
 		}
 		y = heading(c, INFO_X, y + 14, "Plus is set to");
-		plus_summary(&a->cfg.plus, s, sizeof(s));
+		{ PlusRules pr; app_plus_rules(a, &pr); plus_summary(&pr, s, sizeof(s)); }
 		body(c, INFO_X, y, INFO_W - 20, s, UI_RGBA(190, 255, 190, 255));
 		prompts = train ? P_SET : P_MAIN;
 		break;
@@ -914,7 +927,8 @@ static void draw_page(App *a, UiCanvas *c, double t)
 		ui_menu(c, UI_W / 2 - 380, 176, 760, 58, 6, it, count, lsel, t);
 		ui_band(c, 140, 770, UI_W - 280, 90, UI_RGBA(0, 0, 12, 150));
 		{
-			const char *h = lsel + PLUS_RND_FIRST < PLUS_ALL_OPTIONS ? plus_option_help(lsel + PLUS_RND_FIRST) :
+			const char *h = lsel == 0 ? "Off: games are played without the randomizer. The choices below and the seed are kept for when you turn it on again." :
+				lsel - 1 + PLUS_RND_FIRST < PLUS_ALL_OPTIONS ? plus_option_help(lsel - 1 + PLUS_RND_FIRST) :
 				plus_from == L_HOST ? "Everyone in the game plays this adventure." : "Back.";
 			ui_wrap(c, FONT_TEXT, 28, 170, 790, UI_W - 340, h, UI_CREAM);
 		}

@@ -2,6 +2,7 @@
 
     python tools/lockstep.py --mame C:\\path\\to\\mame.exe [--rom hook.zip]
         [--seconds 240] [--seed 1] [--players 1] [--every 1200] [--attract]
+        [--port-arg=--renderer --port-arg=board ...]
 
 Writes an input script (tools/make_inputs.py), plays it in MAME through
 tools/mame/inputs.lua and in the port headless, and compares the pictures at
@@ -35,6 +36,8 @@ def main():
     ap.add_argument("--every", type=int, default=1200)
     ap.add_argument("--attract", action="store_true", help="no inputs: the attract mode")
     ap.add_argument("--work", default=None)
+    ap.add_argument("--port-arg", action="append", default=[],
+                    help="passed on to the port (repeat it: --port-arg=--sound --port-arg=board)")
     a = ap.parse_args()
     rom = os.path.abspath(a.rom or default_rom_path())
     set_name = guess_set(rom)   # hook, hooku or hookj (MAME finds a clone's other files in hook.zip beside it)
@@ -65,7 +68,7 @@ def main():
                    env=env, cwd=work, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     # the port
     print(f"port: {frames} frames ...")
-    subprocess.run([a.port, "--rom", rom, "--headless", "--frames", str(frames + 2), "--inputs", script,
+    subprocess.run([a.port, "--rom", rom, "--headless", "--frames", str(frames + 2), "--inputs", script] + a.port_arg + [
                     "--dump-frames", ",".join(str(f + 1) for f in snaps), "--dump-dir", work], check=True)
     bad = 0
     for f in snaps:

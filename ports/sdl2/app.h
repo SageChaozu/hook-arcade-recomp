@@ -13,7 +13,7 @@
 #include "game.h"
 #include "practice.h"
 
-#define HOOK_VERSION "0.4.2"   /* keep in step with project() in CMakeLists.txt */
+#define HOOK_VERSION "0.5.0"   /* keep in step with project() in CMakeLists.txt */
 
 /* what the window is showing */
 enum { MODE_LAUNCHER, MODE_GAME, MODE_NETGAME };
@@ -34,6 +34,16 @@ typedef struct Settings {
 	int music_volume;       /* 0-100: the menus' music */
 	int menu_theme;         /* 0: the title theme played by the game's sound chips (instruments from the ROM set), 1: the original jig */
 	int show_fps;
+	int renderer;           /* M92_RENDER_BOARD (the video chips imitated) or M92_RENDER_NATIVE (frames drawn whole) */
+	int sound_driver;       /* 1: the sound driver in native code (runtime/native/ns_sound.c, the default); 0: the board's sound CPU */
+	char music_pack[64];    /* the folder in packs/ the native driver plays in place of the game's music, effects and samples ("": none) */
+	int replace_volume;     /* the pack's loudness, percent (40: about the board's own level for music mastered to full scale) */
+	int filter;             /* HIRES_*: the picture at a higher resolution (native renderer only); 0, the arcade's pixels */
+	int hires_text;         /* 1: the HUD and the text (playfield 0) at the higher resolution, smoothed, whatever the filter */
+	int filter_scale;       /* 2-4: how many times the size; 0: as the window needs (up to 4) */
+	int widescreen;         /* WIDE_*: the picture wider than the arcade's (native renderer), and the enemies coming from further out */
+	int no_slowdown;        /* 1: the main CPU fast enough that the game never slows down (a rule of the game: PlusRules.no_slowdown) */
+	int hud_edges;          /* widescreen: the players' panels at the picture's edges (1, the default) or where the arcade has them */
 	int dsw;                /* the DIP switches (port 0x04) */
 	int four_players;       /* cabinet: 4 players (SW2:2 off) */
 	int autofire;           /* the attack button repeats while held */
@@ -49,6 +59,7 @@ typedef struct Settings {
 	char last_code[32];     /* the last game code joined */
 	PlusRules plus;         /* the Plus rules as last set */
 	int play_plus;          /* the rules last played with: 0 arcade, 1 Plus */
+	int randomizer_on;      /* the randomizer's switch: off plays without it, its options and seed kept for when it is on again */
 	int show;               /* GSHOW_*: boxes, enemy health, inputs, states over the picture */
 	int train_health, train_lives, train_time, train_calm, train_dummies;   /* training: what is held; untouchable; enemies that cannot be beaten */
 	PracticeSetup practice; /* Practice: what was last practised */
@@ -150,6 +161,36 @@ void rewind_clear(App *a);
 /* overlay.c */
 void overlay_text(uint32_t *fb, int w, int h, int x, int y, const char *s, uint32_t color);
 void app_message(App *a, const char *fmt, ...);
+/* the display aids (GSHOW_*: hit boxes, enemy health, inputs, state names) as they are shown now: in any game (Training,
+ * Practice, Arcade, Plus, online, replays). Drawn on this screen only: the game is not changed */
+/* the Plus rules the settings give a game: the randomizer's switch applied (off: none of its mixing) */
+void app_plus_rules(const App *a, PlusRules *out);
+int app_show(const App *a);
+void app_renderer_toggle(App *a);   /* board <-> native (F9, the Video menu) */
+void app_sound_toggle(App *a);      /* the sound board <-> the native sound driver (F10, the Audio menu) */
+void app_music_pack_next(App *a, int dir);   /* the next music pack in packs/ (or none) */
+
+/* widescreen: the dots added to each side of the arcade's 320 (0: none); 384 (16:10) and 426 (16:9) wide in all */
+enum { WIDE_OFF, WIDE_16_10, WIDE_16_9, WIDE_COUNT };
+#define MENU_DIM_ALPHA 165   /* how dark the game's picture is behind the in-game menu (its margins too) */
+static inline int app_wide_margin(int widescreen) { return widescreen == WIDE_16_10 ? 32 : widescreen == WIDE_16_9 ? 53 : 0; }
+extern const char *const wide_names[WIDE_COUNT];
+int app_view_w(const App *a);   /* the game's picture's width as it is shown now: 320, or wider */
+void app_wide_apply(App *a, int margin);   /* the renderer's margin (and HUD) for the frames to come */
+/* widescreen: the picture `rgb` (pw x 240) from the renderer's wide frame, the board's picture as shown (`shown`, 320
+ * wide: what was drawn over it kept) in the middle */
+void app_wide_picture(App *a, const uint32_t *shown, uint32_t *rgb);
+/* where a dot the frontend drew over the board's picture at (x, y) goes in the wider picture: x + margin, or, in the HUD's
+ * rows while it is spread to the edges, with its half of the HUD (the super bar under its player's health bar) */
+int app_wide_x(const App *a, int x, int y);
+
+/* the picture at a higher resolution (hires.c), from the native renderer's planes */
+enum { HIRES_OFF, HIRES_SHARP, HIRES_SOFT, HIRES_COUNT };
+extern const char *const hires_names[HIRES_COUNT];
+/* this frame at `scale` (2-4) times the size, with what was drawn over it at 1x (`shown`: the 320x240 picture as
+ * presented, overlays and all; or NULL) laid on as blocks; NULL when the filter and High-Res HUD & Text are off, or
+ * there is nothing to scale */
+const uint32_t *hires_picture(App *a, const uint32_t *shown, int scale, int *w, int *h);
 void menu_open(App *a);
 bool menu_event(App *a, const SDL_Event *e);   /* true if consumed */
 bool menu_binding(void);   /* waiting for a new key or pad button */
@@ -164,10 +205,6 @@ void hiscore_read(App *a, bool plus, uint8_t out[240]);   /* 15 entries of 16 by
 uint32_t hiscore_entry_score(const uint8_t *e);
 
 /* replay.c */
-int display_aids(const App *a);
-void enemy_bar_tick(App *a);
-void enemy_bar_draw(App *a, uint32_t *fb);              /* enemy_bar.c: Enemy Health, Final Fight style */
-int enemy_bar_hud_left(const uint32_t *fb, int p);       /* where player p's health bar is drawn, or -1 */   /* the display aids shown now (GSHOW_*): Training and Practice only */
 void replay_begin(App *a);
 void replay_invalidate(void);
 bool replay_recording(void);

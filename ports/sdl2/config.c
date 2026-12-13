@@ -10,6 +10,10 @@ void settings_defaults(Settings *s)
 {
 	memset(s, 0, sizeof(*s));
 	s->scale = 3;
+	s->renderer = 1;   /* (M92_RENDER_NATIVE) */
+	s->sound_driver = 1;
+	s->replace_volume = 40;
+	s->hud_edges = 1;
 	s->integer_scale = 1;
 	s->vsync = 1;
 	s->volume = 80;
@@ -24,6 +28,7 @@ void settings_defaults(Settings *s)
 	s->net_port = NP_DEFAULT_PORT;
 	s->net_delay = 0;   /* (chosen by the ping when the match starts) */
 	plus_defaults(&s->plus);
+	s->randomizer_on = 1;
 	s->train_health = s->train_lives = s->train_time = 1;
 	practice_defaults(&s->practice);
 	SDL_Scancode p1[BTN_COUNT] = { SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT,
@@ -71,6 +76,16 @@ void settings_load(Settings *s, const char *path)
 		else if (!strcmp(k, "vsync")) s->vsync = iv;
 		else if (!strcmp(k, "volume")) s->volume = iv < 0 ? 0 : (iv > 100 ? 100 : iv);
 		else if (!strcmp(k, "show_fps")) s->show_fps = iv;
+		else if (!strcmp(k, "renderer")) s->renderer = iv ? 1 : 0;
+		else if (!strcmp(k, "sound_driver")) s->sound_driver = iv ? 1 : 0;
+		else if (!strcmp(k, "music_pack")) snprintf(s->music_pack, sizeof(s->music_pack), "%.63s", v);
+		else if (!strcmp(k, "replace_volume")) s->replace_volume = iv < 0 ? 0 : (iv > 200 ? 200 : iv);
+		else if (!strcmp(k, "filter")) s->filter = iv < 0 || iv >= HIRES_COUNT ? 0 : iv;
+		else if (!strcmp(k, "widescreen")) s->widescreen = iv < 0 || iv >= WIDE_COUNT ? 0 : iv;
+		else if (!strcmp(k, "hud_edges")) s->hud_edges = iv ? 1 : 0;
+		else if (!strcmp(k, "hires_text")) s->hires_text = iv ? 1 : 0;
+		else if (!strcmp(k, "no_slowdown")) s->no_slowdown = iv ? 1 : 0;
+		else if (!strcmp(k, "filter_scale")) s->filter_scale = iv < 2 ? 0 : (iv > 4 ? 4 : iv);
 		else if (!strcmp(k, "menu_theme")) s->menu_theme = 1;   /* (the title theme waits for an unlock: the jig for now, whatever was saved) */
 		else if (!strcmp(k, "music_volume")) s->music_volume = iv < 0 ? 0 : (iv > 100 ? 100 : iv);
 		else if (!strcmp(k, "dsw")) s->dsw = iv & 0xffff;
@@ -102,7 +117,7 @@ void settings_load(Settings *s, const char *path)
 			}
 		}
 		else if (!strcmp(k, "randomizer")) s->plus.random = (uint8_t)iv;
-		else if (!strcmp(k, "randomizer_off")) s->plus.random_off = (uint8_t)iv;
+		else if (!strcmp(k, "randomizer_on")) s->randomizer_on = iv ? 1 : 0;
 		else if (!strcmp(k, "seed")) { uint64_t sd; if (plus_seed_parse(v, &sd)) plus_set_seed(&s->plus, sd); }
 		else if (!strcmp(k, "plus")) {
 			int p[9] = { 0 };   /* (the ninth, in files from before the randomizer: the new levels, gone) */
@@ -135,6 +150,16 @@ void settings_save(const Settings *s, const char *path)
 	fprintf(f, "# Hook recompiled - settings (written on exit)\n[video]\n");
 	fprintf(f, "scale = %d\nfullscreen = %d\ninteger_scale = %d\nsmooth = %d\nscanlines = %d\nvsync = %d\nshow_fps = %d\n",
 		s->scale, s->fullscreen, s->integer_scale, s->smooth, s->scanlines, s->vsync, s->show_fps);
+	fprintf(f, "# 0: the board's sound CPU running its program (the reference); 1: the sound driver in native code (F10 switches)\nsound_driver = %d\n", s->sound_driver);
+	fprintf(f, "# the native driver: a folder in packs/ played in place of the game's music, effects and samples (none: empty); its volume, percent\nmusic_pack = %s\nreplace_volume = %d\n", s->music_pack, s->replace_volume);
+	fprintf(f, "# 0: the board's renderer (the video chips imitated, the reference); 1: the native renderer (F9 switches)\nrenderer = %d\n", s->renderer);
+	fprintf(f, "# the native renderer at a higher resolution: 0 off (the arcade's pixels), 1 sharp edges, 2 soft edges; filter_scale 2-4, or 0: as the window needs\n"
+		"filter = %d\nfilter_scale = %d\n", s->filter, s->filter_scale);
+	fprintf(f, "# widescreen (native renderer): 0 off, the arcade's 4:3; 1 16:10; 2 16:9. Enemies then come from further out:\n"
+		"# a game's own rule, taken when it starts (kept in its replay, and the host's online)\nwidescreen = %d\n", s->widescreen);
+	fprintf(f, "# widescreen: 1 the players' panels at the picture's edges, 0 where the arcade has them\nhud_edges = %d\n", s->hud_edges);
+	fprintf(f, "# native renderer: 1 the HUD and the text at a higher resolution, smoothed (the rest as the filter has it)\nhires_text = %d\n", s->hires_text);
+	fprintf(f, "# 1: the game's processor fast enough that it never slows down (a game's own rule, as widescreen's)\nno_slowdown = %d\n", s->no_slowdown);
 	fprintf(f, "[audio]\nvolume = %d\nmusic_volume = %d\nmenu_theme = %d\naudio_latency_ms = %d\n", s->volume, s->music_volume, s->menu_theme, s->audio_latency_ms);
 	fprintf(f, "[game]\n# the DIP switches as the board's port 0x04 reads them (MAME's defaults: 0xffbf)\n");
 	fprintf(f, "dsw = 0x%04x\nfour_players = %d\nautofire = %d\nrewind_seconds = %d\nrecompiled = %d\n",
@@ -143,9 +168,8 @@ void settings_save(const Settings *s, const char *path)
 		char seed[10];
 		plus_seed_text(plus_seed(&s->plus), seed);
 		fprintf(f, "# Plus's randomizer: bits 1 enemies, 2 boss helpers, 4 strength, 8 pick-ups, 32/64 kinds in a\n"
-			"# group (0: 1 to 3 at random), 128 a new seed each game; and the seed (the last one played)\nrandomizer = %d\nseed = %s\n"
-			"# the randomizer switched off: the parts it had on, put back when it is switched on\nrandomizer_off = %d\n",
-			s->plus.random, seed, s->plus.random_off);
+			"# group (0: 1 to 3 at random), 128 a new seed each game; and the seed (the last one played); its switch (0: off, the rest kept)\nrandomizer = %d\nseed = %s\nrandomizer_on = %d\n",
+			s->plus.random, seed, s->randomizer_on);
 	}
 	fprintf(f, "# Plus: speed, enemy health, enemy damage, enemy haste, player power, new moves, team moves, boss rush\n");
 	fprintf(f, "plus = %d,%d,%d,%d,%d,%d,%d,%d\nplay_plus = %d\nshow = %d\ntrain_health = %d\ntrain_lives = %d\ntrain_time = %d\ntrain_calm = %d\ntrain_dummies = %d\n",

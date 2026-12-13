@@ -4,6 +4,17 @@ HOOK RECOMPILED
 Irem's 1992 arcade game Hook, translated to run natively on Windows, with
 online play for up to 4, a remixed Plus mode, training tools and a colour editor.
 
+NEW IN 0.5.0: the picture and the sound are made natively instead of by
+imitating the arcade's chips (the chips' way stays: F9 picture, F10 sound):
+  - VIDEO > FILTER and HIGH-RES HUD & TEXT: smooth or sharp edges at higher resolution.
+  - VIDEO > WIDESCREEN: 16:10 or 16:9, the HUD spread to the edges.
+  - AUDIO > MUSIC PACK: your own music and sounds from packs\ beside hook.exe.
+  - ARCADE SWITCHES > NO SLOWDOWN: no slowdown with many enemies on screen.
+  - Pause menu > DISPLAY: hit boxes, enemy health, inputs, state names, on your
+    screen only (online too).
+Online, everyone needs this same release and the same AUDIO > SOUND DRIVER
+(joining is refused otherwise); the host's Widescreen and No Slowdown apply to all.
+
 NO GAME FILES ARE INCLUDED. You need your own MAME ROM set: hook.zip (World),
 hooku.zip (US) or hookj.zip (Japan; these two need hook.zip in the same folder).
 

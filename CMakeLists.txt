@@ -7,7 +7,7 @@
 # SDL2 on Windows: the official development package SDL2-devel-2.x.x-VC.zip
 # unpacked as build/downloads/sdl2 (or set SDL2_DIR). Elsewhere: the system's SDL2.
 cmake_minimum_required(VERSION 3.20)
-project(hook_recomp VERSION 0.4.2 LANGUAGES C CXX)
+project(hook_recomp VERSION 0.5.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -39,6 +39,10 @@ add_library(hook_runtime STATIC
 	runtime/cpu/v35.c
 	runtime/m92/m92.c
 	runtime/m92/m92_video.c
+	runtime/native/nv_video.c
+	runtime/native/ns_sound.c
+	runtime/native/ns_replace.c
+	runtime/native/ng_wide.c
 	runtime/m92/m92_sound.c
 	runtime/m92/m92_ym.cpp
 	runtime/rom/romset.c
@@ -97,7 +101,6 @@ add_executable(hook WIN32
 	ports/sdl2/hiscore.c
 	ports/sdl2/replay.c
 	ports/sdl2/mame_export.c
-	ports/sdl2/enemy_bar.c
 	ports/sdl2/launcher.c
 	ports/sdl2/game.c
 	ports/sdl2/plus.c
@@ -105,7 +108,9 @@ add_executable(hook WIN32
 	ports/sdl2/plus_random.c
 	ports/sdl2/practice.c
 	ports/sdl2/practice_art.c
+	ports/sdl2/foe_bar.c
 	ports/sdl2/colors.c
+	ports/sdl2/hires.c
 	ports/sdl2/demo.c
 	ports/sdl2/theme.c
 	ports/sdl2/art.c
@@ -159,7 +164,24 @@ if(HOOK_ROM)
 	enable_testing()
 	add_test(NAME cpu_diff COMMAND cpu_diff ${HOOK_ROM} 2)
 	add_test(NAME boot_headless COMMAND hook_console --rom ${HOOK_ROM} --headless --frames 600)
+	# the native renderer against the board's, every frame (attract mode); and with frames cut into many bands
+	add_test(NAME renderer_parity COMMAND hook_console --rom ${HOOK_ROM} --headless --frames 6000 --renderer compare)
+	add_test(NAME renderer_parity_bands COMMAND hook_console --rom ${HOOK_ROM} --headless --frames 3000 --renderer compare --render-split 13)
+	add_test(NAME hires_filters COMMAND hook_console --rom ${HOOK_ROM} --headless --frames 600 --renderer compare --filter soft 3)
+	# the native sound driver beside the sound board, its RAM and chip writes checked after each frame
+	add_test(NAME sound_parity COMMAND hook_console --rom ${HOOK_ROM} --headless --frames 12000 --sound compare)
 	add_test(NAME rollback_selftest COMMAND net_test ${HOOK_ROM} selftest 3000)
+	# the same with the native sound driver (its state, saved and loaded back, must play the same)
+	add_test(NAME rollback_selftest_native COMMAND net_test ${HOOK_ROM} selftest 3000)
+	add_test(NAME netplay_4p_native COMMAND net_test ${HOOK_ROM} 4 900 120 8)
+	add_test(NAME netplay_stage_native COMMAND net_test ${HOOK_ROM} stages 2 1 60 5)
+	set_tests_properties(rollback_selftest_native netplay_4p_native netplay_stage_native PROPERTIES ENVIRONMENT HOOK_SOUND_DRIVER=native)
+	# widescreen's rule (the arrivals moved out): online, every peer plays the host's
+	add_test(NAME netplay_stage_wide COMMAND net_test ${HOOK_ROM} stages 2 1 60 5)
+	set_tests_properties(netplay_stage_wide PROPERTIES ENVIRONMENT HOOK_WIDE=53)
+	# no slowdown's rule (the main CPU 8 times as fast): online, every peer plays the host's
+	add_test(NAME netplay_stage_fast COMMAND net_test ${HOOK_ROM} stages 2 1 60 5)
+	set_tests_properties(netplay_stage_fast PROPERTIES ENVIRONMENT HOOK_NO_SLOWDOWN=1)
 	add_test(NAME netplay_2p COMMAND net_test ${HOOK_ROM} 2 900 60 5)
 	add_test(NAME netplay_4p COMMAND net_test ${HOOK_ROM} 4 900 120 8)
 	add_test(NAME netplay_punch COMMAND net_test ${HOOK_ROM} punch 600 30 0)

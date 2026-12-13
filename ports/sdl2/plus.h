@@ -24,8 +24,15 @@ typedef struct PlusRules {
 	uint8_t boss_rush;      /* 1: the boss rush instead of the game's stages */
 	uint8_t random;         /* the randomizer: RND_* bits (none: off; see plus_random.h) */
 	uint8_t seed[5];        /* its seed, 35 bits, low byte first: the same seed makes the same adventure */
-	uint8_t random_off;     /* the randomizer switched off from its page: its RND_ANY parts as they were, put back when it is on */
+	uint8_t wide : 6;       /* widescreen: the arrivals from beyond the edges come this many dots further out (0: where the game
+	                         * puts them; up to NG_WIDE_MOST). Kept even when `on` is 0: it is not one of Plus's rules */
+	uint8_t no_slowdown : 1;   /* 1: the main CPU fast enough that the game never drops a frame (PLUS_NO_SLOWDOWN_SPEED
+	                         * times the board's). Kept even when `on` is 0, as `wide` (the same byte: old replays have it 0) */
+	uint8_t spare : 1;
 } PlusRules;
+/* (16 bytes in replays and in the online settings) */
+typedef char plus_rules_size_check[sizeof(PlusRules) == 16 ? 1 : -1];
+#define PLUS_NO_SLOWDOWN_SPEED 8
 
 /* the randomizer's bits */
 #define RND_ENEMIES  0x01   /* who comes: the pirates' kinds mixed up */
@@ -40,9 +47,9 @@ typedef struct PlusRules {
 
 /* the options, as the menus show them: the Plus page's, then the randomizer page's */
 enum { PLUS_TURBO, PLUS_ENEMY_HEALTH, PLUS_ENEMY_DAMAGE, PLUS_ENEMY_HASTE, PLUS_PLAYER_POWER, PLUS_MOVES, PLUS_BOSS_RUSH, PLUS_OPTIONS,
-	PLUS_RND_ON = PLUS_OPTIONS, PLUS_RND_ENEMIES, PLUS_RND_TYPES, PLUS_RND_BOSS, PLUS_RND_STRENGTH, PLUS_RND_ITEMS, PLUS_RND_NEW, PLUS_RND_SEED,
+	PLUS_RND_ENEMIES = PLUS_OPTIONS, PLUS_RND_TYPES, PLUS_RND_BOSS, PLUS_RND_STRENGTH, PLUS_RND_ITEMS, PLUS_RND_NEW, PLUS_RND_SEED,
 	PLUS_ALL_OPTIONS };   /* (the team move is switched off for now: its place in the rules is kept, at 0) */
-#define PLUS_RND_FIRST PLUS_RND_ON
+#define PLUS_RND_FIRST PLUS_RND_ENEMIES
 
 /* set by Practice while it is on: more written into the private program as it is made */
 extern void (*plus_install_hook)(uint8_t *program, const uint8_t *rom);
@@ -74,6 +81,7 @@ double plus_speed(const PlusRules *r);                       /* 1.0, or the turb
 int plus_rally(const M92 *m, int *players);
 /* the super bar of a player: 0 to PLUS_BAR_FULL, built by landing hits */
 #define PLUS_BAR_FULL 96
+#define PLUS_BAR_Y 40   /* its top row on the picture: under the player's panel (8 rows with its shadow; Enemy Health goes below it) */
 int plus_bar(const M92 *m, int player);
 void plus_bar_fill(M92 *m, int player);   /* (for the scripted player and tests: the bar as if it had been built) */
 int plus_super(const M92 *m);          /* frames of a EX special attack still to run (0: none); PLUS_SUPER_FRAMES as it begins */

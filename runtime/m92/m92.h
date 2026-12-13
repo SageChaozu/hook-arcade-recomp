@@ -68,6 +68,14 @@ typedef struct M92Event {
 	int param;
 } M92Event;
 
+/* how a frame's picture is made (M92.renderer) */
+enum {
+	M92_RENDER_BOARD,       /* the video chips imitated line range by line range (m92_video.c): the reference */
+	M92_RENDER_NATIVE,      /* the frame drawn whole from the chips' captured state (runtime/native/nv_video.c) */
+	M92_RENDER_COMPARE,     /* both: the board's picture shown, the native one checked against it (M92.nv's counts) */
+};
+struct NvVideo;
+
 typedef struct M92 {
 	/* --- state saved in save states starts here --- */
 	NecCpu main;
@@ -117,9 +125,15 @@ typedef struct M92 {
 	uint32_t layer_mask;            /* debug: bit 0-2 playfields, bit 3 sprites */
 	bool main_held;                 /* the jukebox: the main CPU stands still, the sound board plays */
 	uint32_t sound_num, sound_den;  /* the sound board's clock against the main board's (m92_set_sound_clock); 0: the same */
+	uint32_t main_speed;            /* the main CPU's clock, times the board's (m92_set_main_speed; 0 or 1: the board's) */
 	bool no_draw;                   /* the frame is run but not drawn (one run again after a correction online: nobody sees it,
 	                                 * and drawing is two thirds of a frame's work). The game cannot tell: drawing changes nothing it reads */
 	bool no_tunes;                  /* recordings: the game's commands to play a tune (1-0x1F) never reach the sound board: effects only */
+	uint8_t renderer;               /* M92_RENDER_*. Drawing changes nothing the game reads, so replays and online play do not
+	                                 * depend on it */
+	uint8_t render_split;           /* tests: the picture is also drawn up to every this many lines (as at a raster interrupt),
+	                                 * so frames have many bands; 0: only where the board draws */
+	struct NvVideo *nv;             /* the native renderer's frame and planes (made when first needed) */
 	uint8_t *power_on_state;        /* the whole saved state just after the first reset: every later reset starts from it, so a
 	                                 * board that has been running (menus, the title screen's art and music, another game) begins
 	                                 * exactly as a fresh one. Online matches and replays depend on it */
@@ -142,6 +156,9 @@ void m92_set_program_extra(M92 *m, const uint8_t *block);
  * still runs at its own speed against the listener's clock, and the music has its tempo and pitch. The two boards
  * talk through their latches as ever; all that changes is how much each does between the other's words. */
 void m92_set_sound_clock(M92 *m, uint32_t num, uint32_t den);
+/* No slowdown: the main CPU `speed` times as fast as the board's (1: the board's). The game then finishes each frame's
+ * work in time where the board drops frames; everything else (the screen's timing, the sound) keeps the board's time. */
+void m92_set_main_speed(M92 *m, uint32_t speed);
 void m92_run_frame(M92 *m);
 /* the jukebox: after m92_reset, hold the main CPU and give the sound board
  * commands as the game would (a tune or a sound by its number) */
@@ -178,6 +195,8 @@ void m92_watch(M92 *m, uint32_t lo, uint32_t hi, bool reads, M92WatchFn fn);
 void m92_pic_set_irq(M92 *m, int irq, int state);
 void m92_sync_soundlatch2(M92 *m, uint8_t data);   /* written by the sound CPU */
 extern void (*m92_sound_log)(M92 *m, uint8_t command);   /* debugging: each command to the sound board */
+/* debugging: the sound board's reset (kind 1 held, 2 released) and its answers (3, value), with their time in the frame */
+extern void (*m92_sound_trace)(M92 *m, int kind, unsigned value, int64_t when);
 int64_t m92_frame_attos(void);
 
 #ifdef __cplusplus

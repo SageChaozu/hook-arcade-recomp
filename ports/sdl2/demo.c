@@ -235,7 +235,12 @@ void demo_frame(App *a, int frame)
 		}
 		else if (!strcmp(s->op, "label")) { printf("label %d %s\n", rec_frames, s->text); next = true; }
 		else if (!strcmp(s->op, "wait")) next = step_frame >= s->n;
-		else if (!strcmp(s->op, "keys")) { p[0] = key_bits(s->text, side, face, &third, 0); next = step_frame >= s->n; }
+		else if (!strcmp(s->op, "keys")) {
+			p[0] = key_bits(s->text, side, face, &third, 0);
+			if (strchr(s->text, 'C')) coins &= (uint16_t)~0x04;   /* (player 1's coin and start: a continue, say) */
+			if (strchr(s->text, '1')) coins &= (uint16_t)~0x01;
+			next = step_frame >= s->n;
+		}
 		else if (!strcmp(s->op, "both")) {
 			p[0] = key_bits(s->text, side, face, &third, 0);
 			p[1] = key_bits(s->text, side, me2 ? (me2->left ? -1 : 1) : face, &third, 1);

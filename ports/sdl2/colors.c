@@ -455,40 +455,65 @@ static inline unsigned follow(unsigned set, unsigned was, unsigned now)   /* one
 	return set + (255 - set) * (now - was) / (255 - was);            /* (a flash: as much nearer to white) */
 }
 
+/* The game draws each player from the sixteen palette entries of a slot of its own (the player's object +0x11: 32 + the
+ * character, so not the seat): the slot each seat that wears its own colours is drawn from, this frame. */
+static uint32_t frame_table[4][16];   /* this frame's colours of each seat that wears its own (colors_lut) */
+static int frame_slot[4];             /* ...and its slot, or -1 */
+
+void colors_lut(uint32_t *lut)
+{
+	for (int seat = 0; seat < 4; seat++)
+		if (frame_slot[seat] >= 0)
+			for (int pen = 0; pen < 16; pen++) lut[16 * frame_slot[seat] + pen] = frame_table[seat][pen];
+}
+
 void colors_frame(struct App *a)
 {
 	M92 *m = a->m;
+	for (int seat = 0; seat < 4; seat++) frame_slot[seat] = -1;
 	if (replay_playing())
 		for (; log_pos < nlog && log_[log_pos].frame <= (uint32_t)m->frame_number; log_pos++)
 			put_on(log_[log_pos].seat, log_[log_pos].ch, log_[log_pos].on ? log_[log_pos].c : NULL);
 	if (!ready || !game_running(m)) return;
 	static uint32_t table[4][16];
-	bool any = false, with[4] = { false, false, false, false };
+	int slot_of_seat[4] = { -1, -1, -1, -1 }, users[64] = { 0 };
 	for (int seat = 0; seat < 4; seat++) {
-		if (!worn[seat].on) continue;
 		const uint32_t obj = 0x8500u + 0x100u * (unsigned)seat;
-		/* the player's object: an actor (the game's routine in segment 0040, or Plus's in its place), of that character,
-		 * drawn from the seat's own sixteen entries */
+		/* the player's object: an actor (the game's routine in segment 0040, or Plus's in its place; whoever wears colours or
+		 * not: a slot two players share is left alone) */
 		if (m->ram[obj + 2] != 0x40 || m->ram[obj + 3] != 0x00) continue;
-		if (m->ram[obj + 0x5a] != worn[seat].ch || m->ram[obj + 0x11] != 32 + seat) continue;
+		const int slot = m->ram[obj + 0x11];
+		if (slot < 32 || slot >= 64) continue;
+		users[slot]++;
+		if (worn[seat].on && m->ram[obj + 0x5a] == worn[seat].ch) slot_of_seat[seat] = slot;
+	}
+	bool any = false;
+	int seat_of_slot[64];
+	for (int i = 0; i < 64; i++) seat_of_slot[i] = -1;
+	for (int seat = 0; seat < 4; seat++) {
+		const int slot = slot_of_seat[seat];
+		if (slot < 0 || users[slot] != 1) continue;
 		const uint8_t *rom = a->roms.maincpu;
 		for (int pen = 0; pen < 16; pen++) {
 			const uint32_t was = colors_rgb((uint16_t)(rom[palette_at[worn[seat].ch] + 2 * pen] | (rom[palette_at[worn[seat].ch] + 2 * pen + 1] << 8)));
-			const uint32_t set = colors_rgb(worn[seat].c[pen]), now = m->pen_rgb[0x200 + 16 * seat + pen] & 0xffffff;
+			const uint32_t set = colors_rgb(worn[seat].c[pen]), now = m->pen_rgb[16 * slot + pen] & 0xffffff;
 			table[seat][pen] = (follow((set >> 16) & 255, (was >> 16) & 255, (now >> 16) & 255) << 16) |
 				(follow((set >> 8) & 255, (was >> 8) & 255, (now >> 8) & 255) << 8) | follow(set & 255, was & 255, now & 255);
 		}
-		with[seat] = any = true;
+		seat_of_slot[slot] = seat;
+		any = true;
 	}
 	if (!any) return;
+	memcpy(frame_table, table, sizeof(frame_table));
+	for (int i = 0; i < 64; i++) if (seat_of_slot[i] >= 0) frame_slot[seat_of_slot[i]] = i;
 	for (int i = 0; i < M92_SCREEN_W * M92_SCREEN_H; i++) {
 		const unsigned e = m->frame_index[i] & 0x1fff;
-		if (e - 0x200u < 0x40u && with[(e - 0x200u) >> 4]) m->frame_rgb[i] = table[(e - 0x200u) >> 4][e & 15];
+		if (e - 0x200u < 0x200u && seat_of_slot[e >> 4] >= 0) m->frame_rgb[i] = table[seat_of_slot[e >> 4]][e & 15];
 	}
 }
 
-/* ---- the choice drawn: over the player's card on the select screen (or under its place at the top, joining a
- * game going on): the character standing in the colours, their name, and that there are more to either side ---- */
+/* ---- the choice drawn: over the player's card on the select screen, the character standing in the colours, their
+ * name, and that there are more to either side (joining or continuing a game going on: arrows by the face in the HUD) ---- */
 typedef struct { uint32_t *fb; const uint16_t *col; int x, y, x0, y0, x1, y1; } FbDots;
 static void fb_dot(void *ctx, int x, int h, int pen)
 {
@@ -499,15 +524,127 @@ static void fb_dot(void *ctx, int x, int h, int pen)
 
 void overlay_text(uint32_t *fb, int w, int h, int x, int y, const char *s, uint32_t color);
 
+/* ---- the faces: the player's portrait in the HUD (16x16, slot 27 + its character's place below) and the big one on its
+ * card on the select screen are pictures of their own, painted in colours of their own (Ace's grey coat is olive there).
+ * So each character has a table: which of the character's sixteen each of the portrait's colours is (the shirt's, the
+ * hat's, the hair's...), worked out by looking at both; 0 keeps the colour (the backgrounds, the outlines, the flames of
+ * the HUD's frame, Pockets's treasure). A colour is moved as the set chosen moves that one of the sixteen: as much
+ * further round in hue, as much more or less saturated and bright. Only inside the portrait. */
+static const uint8_t face_slot_ch[5] = { 0, 1, 2, 4, 3 };   /* slots 27-31: Peter, Rufio, Ace, Thudbutt, Pockets */
+static int face_slot(int ch) { for (int i = 0; i < 5; i++) if (face_slot_ch[i] == ch) return 27 + i; return -1; }
+static const uint8_t card_slots[COLOR_CHARS][2] = { { 1, 9 }, { 10, 11 }, { 13, 12 }, { 14, 15 }, { 17, 16 } };
+static const uint8_t face_map[COLOR_CHARS][3][16] = {   /* [character][the HUD's, the card's two][the portrait's colour]: one of the sixteen */
+	{ /* Peter: the shirt's greens, the hair, the skin; on the card the dagger's gold */
+		{ 0, 0, 0, 11, 9, 8, 5, 5, 5, 0, 0, 0, 4, 3, 2, 0 },
+		{ 0, 7, 8, 9, 10, 2, 3, 4, 5, 5, 5, 0, 0, 0, 0, 0 },
+		{ 0, 7, 8, 9, 10, 2, 3, 4, 5, 0, 0, 0, 0, 13, 14, 14 } },
+	{ /* Rufio: the hair's reds, the jacket's greys, the skin; on the card his gold too */
+		{ 0, 0, 0, 8, 8, 9, 5, 5, 6, 0, 0, 0, 11, 12, 13, 0 },
+		{ 0, 13, 12, 12, 11, 10, 10, 9, 8, 7, 6, 5, 0, 7, 7, 0 },
+		{ 0, 13, 12, 12, 11, 4, 4, 3, 0, 7, 6, 5, 0, 7, 7, 0 } },
+	{ /* Ace: the coat, the hair, the skin; on the card the hat's greys, the scarf's yellow, the hook */
+		{ 0, 0, 0, 13, 12, 11, 6, 5, 4, 0, 0, 0, 8, 8, 7, 0 },
+		{ 0, 7, 8, 8, 9, 4, 5, 6, 9, 1, 2, 3, 0, 9, 10, 0 },
+		{ 0, 7, 8, 8, 9, 4, 4, 4, 10, 1, 2, 3, 0, 11, 12, 0 } },
+	{ /* Pockets: the hat (greys in the HUD, straw and gold stripes on the card), the skin */
+		{ 0, 0, 0, 9, 10, 11, 0, 0, 0, 0, 0, 0, 5, 13, 14, 0 },
+		{ 0, 14, 13, 5, 12, 11, 10, 9, 9, 8, 7, 6, 0, 10, 11, 0 },
+		{ 0, 14, 13, 5, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 } },
+	{ /* Thudbutt: the coat's browns and the scarf in the HUD; on the card the shirt, the scarf and the hat */
+		{ 0, 0, 0, 6, 5, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+		{ 0, 0, 0, 0, 0, 2, 2, 2, 2, 7, 7, 8, 0, 1, 2, 0 },
+		{ 0, 0, 0, 0, 0, 9, 10, 10, 10, 7, 7, 8, 0, 1, 2, 0 } },
+};
+
+static uint16_t face_colour(const uint8_t *rom, int ch, const uint16_t set[16], uint16_t v, int pen)
+{
+	const uint16_t d0 = (uint16_t)(rom[palette_at[ch] + 2 * pen] | (rom[palette_at[ch] + 2 * pen + 1] << 8)) & 0x7fff;
+	if ((set[pen] & 0x7fff) == d0) return v;   /* (that colour not changed by the set) */
+	float h, s, b, hb, sb, bb, hc, sc, bc;
+	to_hsv(v, &h, &s, &b);
+	to_hsv(d0, &hb, &sb, &bb);
+	to_hsv(set[pen], &hc, &sc, &bc);
+	const float h2 = sb < 0.18f || s < 0.08f ? hc : h + (hc - hb);   /* (from a grey: the set's hue itself) */
+	const float s2 = sb < 0.05f || s < 0.08f ? sc : s * sc / sb;   /* (a grey: the set's saturation) */
+	const float b2 = bb > 0 ? b * bc / bb : bc;
+	return from_hsv(h2, s2, b2);
+}
+
+/* the dots of a portrait in the rectangle (which: 0 the HUD's, 1 the card's) */
+static void face_paint(const struct App *a, uint32_t *fb, int ch, const uint16_t set[16], int x0, int y0, int w, int h, int which)
+{
+	const M92 *m = a->m;
+	for (int y = y0; y < y0 + h; y++)
+		for (int x = x0; x < x0 + w; x++) {
+			if (x < 0 || x >= M92_SCREEN_W || y < 0 || y >= M92_SCREEN_H) continue;
+			const unsigned e = m->frame_index[y * M92_SCREEN_W + x] & 0x1fff, slot = e >> 4;
+			const int map = which == 0 ? (slot == (unsigned)face_slot(ch) ? 0 : -1) : slot == card_slots[ch][0] ? 1 : slot == card_slots[ch][1] ? 2 : -1;
+			if (map < 0 || !face_map[ch][map][e & 15]) continue;
+			const uint16_t raw = m->palette[e] & 0x7fff, to = face_colour(a->roms.maincpu, ch, set, raw, face_map[ch][map][e & 15]);
+			if (to == raw) continue;
+			/* (as the game has it just now: faded or flashed as much) */
+			const uint32_t was = colors_rgb(raw), set_rgb = colors_rgb(to), now = m->pen_rgb[e] & 0xffffff;
+			fb[y * M92_SCREEN_W + x] = (follow((set_rgb >> 16) & 255, (was >> 16) & 255, (now >> 16) & 255) << 16) |
+				(follow((set_rgb >> 8) & 255, (was >> 8) & 255, (now >> 8) & 255) << 8) | follow(set_rgb & 255, was & 255, now & 255);
+		}
+}
+
+static void faces(struct App *a, uint32_t *fb, bool four, bool first_screen)
+{
+	const M92 *m = a->m;
+	if (!game_running(m)) return;
+	for (int seat = 0; seat < 4; seat++) {
+		if (!four && seat > 1) break;
+		/* the colours its face shows: those being chosen, or those worn */
+		int ch;
+		const uint16_t *set = NULL;
+		if (pk[seat].state == PK_OPEN || pk[seat].state == PK_TAKE) {
+			const ColorSet *cs = colors_at(pk[seat].ch, pk[seat].index);
+			ch = pk[seat].ch;
+			if (cs && pk[seat].index) set = cs->c;
+		} else if (worn[seat].on) { ch = worn[seat].ch; set = worn[seat].c; }
+		if (!set || ch < 0 || ch >= COLOR_CHARS) continue;
+		/* in the HUD (the face of that character only) */
+		const int hx = four ? 8 + 80 * seat : seat == 0 ? 8 : 248;
+		const int hs = choosing_character(m, seat) ? 24 : 16;   /* (choosing, the HUD shows a bigger face: 24x24) */
+		face_paint(a, fb, ch, set, hx, 9, hs, hs, 0);
+		/* on the card, on the select screen (the character on it is the one under the seat's cursor) */
+		const uint8_t *t = seat_task(m, seat);
+		if (first_screen && t[0x2e] == ch && pk[seat].state != PK_OPEN)
+			face_paint(a, fb, ch, set, four ? 4 + 80 * seat : seat == 0 ? 4 : 244, 50, 72, 104, 1);
+	}
+}
+
+/* arrows on either side of the face in the HUD (its 24x24 while choosing, on the background at its sides): the choice of
+ * colours while joining or continuing a game going on */
+static void hud_arrows(uint32_t *fb, int x0, int y0, bool lit)
+{
+	for (int side = 0; side < 2; side++)
+		for (int r = 0; r < 7; r++) {
+			const int len = r < 4 ? r + 1 : 7 - r;   /* (a small triangle, 4 wide, pointing out) */
+			for (int k = 0; k < len; k++) {
+				const int x = side ? x0 + 19 + k : x0 + 4 - k, y = y0 + 8 + r;
+				if (x < 0 || x >= M92_SCREEN_W) continue;
+				fb[y * M92_SCREEN_W + x] = k == len - 1 ? 0x201008 : lit ? 0xffffff : 0xf8c850;
+			}
+		}
+}
+
 void colors_draw(struct App *a, uint32_t *fb)
 {
 	if (!ready) return;
 	const M92 *m = a->m;
 	const bool four = !(m->in.dsw & 0x0200), first_screen = !memcmp(&m->ram[0x0a], "SPLE  ", 6);
+	faces(a, fb, four, first_screen);
 	for (int seat = 0; seat < 4; seat++) {
 		if (pk[seat].state == PK_NOT) continue;
 		const ColorSet *s = colors_at(pk[seat].ch, pk[seat].index);
 		if (!s) continue;
+		if (!first_screen) {
+			/* joining or continuing a game going on: only arrows by the face in the HUD, which shows the colours */
+			if (pk[seat].state == PK_OPEN) hud_arrows(fb, four ? 8 + 80 * seat : seat == 0 ? 8 : 248, 9, ((m->frame_number >> 3) & 3) == 0);
+			continue;
+		}
 		const int w = 72, h = 104, x0 = four ? 4 + 80 * seat : seat == 0 ? 4 : 244, y0 = first_screen ? 50 : 44;
 		for (int y = y0; y < y0 + h; y++)
 			for (int x = x0; x < x0 + w; x++) {

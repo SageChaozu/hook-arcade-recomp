@@ -3,10 +3,23 @@
 **Irem's 1992 arcade beat 'em up *Hook*, running natively on Windows.**
 
 This isn't an emulator running the game. The arcade program was translated into C
-(a *static recompilation*) and runs as a normal Windows program, on a model of the
-arcade board that matches MAME frame for frame. On top of the arcade game you get
-online play for up to four players, an optional remixed **Plus** mode, training
-tools, a colour editor, save states, rewind and replays.
+(a *static recompilation*) and runs as a normal Windows program, the way N64
+recompilations do. Since 0.5.0 the arcade board underneath it is native too:
+
+- **The picture** is drawn whole each frame by a new renderer, from what the game
+  put in the video chips. So it can go **widescreen**, scale up with **edge
+  filters**, and draw the HUD and text at **high resolution**.
+- **The sound** is the game's sound program rewritten in C, playing the arcade's
+  own sound chips. So **music packs** can replace any tune, effect or sample.
+- **The game itself** can be helped along: **No Slowdown** when the screen is busy,
+  and enemies that come in from further out in widescreen.
+
+With the native picture and sound (the defaults), the arcade game is still
+pixel-identical to MAME, frame for frame. The model of the arcade's chips that
+earlier versions ran on is kept as a switch (`F9` picture, `F10` sound), for
+comparison and for checking. On top of the arcade game you get online play for up
+to four players, an optional remixed **Plus** mode, training tools, a colour
+editor, save states, rewind and replays.
 
 <p align="center">
   <a href="https://www.youtube.com/watch?v=pPM_0_xGyS8" title="Watch the trailer on YouTube">
@@ -27,6 +40,7 @@ tools, a colour editor, save states, rewind and replays.
 ## Contents
 
 - [Quick start](#quick-start)
+- [The native picture and sound](#the-native-picture-and-sound)
 - [The ROM set you need](#the-rom-set-you-need)
 - [Controls](#controls)
 - [The menus at a glance](#the-menus-at-a-glance)
@@ -37,6 +51,7 @@ tools, a colour editor, save states, rewind and replays.
   - [Guide 4: Training and the on-screen displays](#guide-4-training-and-the-on-screen-displays)
   - [Guide 5: Making your own colours](#guide-5-making-your-own-colours)
   - [Guide 6: Practice, a training room for combos](#guide-6-practice-a-training-room-for-combos)
+  - [Guide 7: Widescreen, filters and music packs](#guide-7-widescreen-filters-and-music-packs)
 - [Troubleshooting and FAQ](#troubleshooting-and-faq)
 - [Files the game keeps](#files-the-game-keeps)
 - [Building from source](#building-from-source)
@@ -65,6 +80,26 @@ tools, a colour editor, save states, rewind and replays.
 > [!TIP]
 > Requirements: Windows 10 or 11, 64-bit. Any reasonably recent PC is enough. A
 > controller is recommended but not required.
+
+---
+
+## The native picture and sound
+
+| Feature | Where | What it does |
+|---|---|---|
+| **Native renderer** | Settings → Video → **Renderer** (`F9`) | Draws each frame whole from the video chips' state. **Native** is the default; **Board** imitates the chips, as versions before 0.5.0 did. Identical pictures at the arcade's size |
+| **Filter** | Settings → Video → **Filter**, **Filter Scale** | The picture at 2×, 3× or 4× with smoothed pixel-art edges: **Sharp Edges** or **Soft Edges**. No new colours are made up. **Off** (the default) is the arcade's own pixels |
+| **High-Res HUD & Text** | Settings → Video | The players' panels and the game's writing get smooth edges at high resolution, even with the filter off |
+| **Widescreen** | Settings → Video → **Widescreen** | **16:10** or **16:9**: more of each scene to the sides. Enemies come in from further out so they don't appear in view. Menus stay 4:3 |
+| **HUD at the Edges** | Settings → Video | In widescreen, the players' panels move out to the picture's edges (on by default) |
+| **Native sound driver** | Settings → Audio & Music → **Sound Driver** (`F10`) | The game's sound program rewritten in C, playing the same sound chips. **Native** is the default; **Board** runs the arcade's sound processor |
+| **Music packs** | Settings → Audio & Music → **Music Pack** | Your own music, effects or voice samples in place of the game's; anything a pack leaves out plays as the original (see [Guide 7](#guide-7-widescreen-filters-and-music-packs)) |
+| **No Slowdown** | Settings → Arcade Switches → **No Slowdown** | The game's processor runs fast enough that it never slows down when the screen is busy |
+| **Display** | In-game menu → **Display** | Hit boxes, enemy health (the enemy's face and a life bar), inputs and state names, in any game. Only on your screen, even online |
+
+Widescreen and No Slowdown change how the game plays, so they're rules of the
+game: a game keeps the setting it started with, replays remember it, and online
+the host's applies to everyone. The others only change what you see and hear.
 
 ---
 
@@ -226,6 +261,8 @@ Everything can be rebound in **Settings → Controls**.
 | `F3` | Reset the game (in Practice: Reset Training) |
 | `F2` | Show / hide hit boxes (only on your screen) |
 | `F4` | Show the frame rate |
+| `F9` | Switch the picture between the native renderer and the board's |
+| `F10` | Switch the sound between the native driver and the board's |
 | `F11` or `Alt+Enter` | Fullscreen |
 | `F12` | Screenshot (saved in `screenshots\`) |
 | `9` | Service coin |
@@ -246,7 +283,7 @@ games.
 | **High Scores** | The top three of each character, kept separately for Arcade and Plus |
 | **Replays** | Watch saved replays. Every game is recorded; save one from the in-game menu. **Export for MAME** turns your arcade replays into files MAME can play (see the FAQ) |
 | **Colors** | Make colour sets for each character (see [Guide 5](#guide-5-making-your-own-colours)) |
-| **Settings** | **Video** (window scale, fullscreen, integer scaling, smooth filter, scanlines), **Audio & Music**, **Arcade Switches** (lives, difficulty, coinage and free play, 2- or 4-player cabinet, autofire), **Controls**, **Change ROM Set** |
+| **Settings** | **Video** (window scale, fullscreen, integer scaling, smooth filter, scanlines, renderer, filter, widescreen, HUD at the edges, high-res HUD & text), **Audio & Music** (volume, menu music, latency, sound driver, music pack), **Arcade Switches** (lives, difficulty, coinage and free play, 2- or 4-player cabinet, autofire, no slowdown), **Controls**, **Change ROM Set** |
 
 Menus work with the keyboard, a controller or the mouse.
 
@@ -316,6 +353,12 @@ join. Everyone needs the same ROM set, so check that your check words match.
   Online page, **Host Port** lets you pick a port your router may already allow:
   3074 (Xbox Live), 27015 (Steam), 7777, 25565 and others.
 
+**Picture and sound settings online**
+- Everyone needs this same release, and the same **Sound Driver** setting. If
+  either differs, joining is refused with "has another version of Hook".
+- The host's **Widescreen** and **No Slowdown** apply to everyone. Filters, the
+  renderer, music packs and the Display options are each player's own.
+
 **Lag**
 - **Input Delay** set to **Auto** (the default) chooses the delay from everyone's
   ping when the game starts.
@@ -354,7 +397,7 @@ any of these in **Plus Options → Randomizer**:
 
 | Option | What it does |
 |---|---|
-| **Randomizer** | Switches it all on or off. Off keeps your choices below and the seed for next time |
+| **Randomizer** | **On** or **Off**. Off plays without the randomizer, and keeps the choices below and the seed for when you turn it back on |
 | **Mix Up the Enemies** | Each group of pirates is made of other kinds |
 | **Kinds in a Group** | How many different kinds make up one group: 1 to 3 at random, 1, up to 2 or up to 3 |
 | **Mix Up Boss Helpers** | The pirates who join a boss fight are other kinds |
@@ -365,7 +408,8 @@ any of these in **Plus Options → Randomizer**:
 
 **Sharing an adventure.** A randomized game shows its seed as it starts, and in
 the pause menu. To play it again, or play a friend's, open **Seed**, press
-Enter and type it. Typing a seed turns **New Seed Each Game** off so it's kept.
+Enter and type it. Typing a seed turns the randomizer on, and turns **New Seed
+Each Game** off so the seed is kept.
 **Left/Right** on Seed picks a new one at random. Online, the host's seed is
 used by everyone, and replays play back with the seed they were played with.
 
@@ -401,7 +445,7 @@ three-hit routes:
 | **Forward + Special** | **Roll**: the move a hero re-enters play with. It launches enemies, and works from standing or as a combo hit lands | Same as above |
 | **Hold Special** with a full bar | **EX Special Attack** | Empties the super bar |
 
-**The super bar** sits under your health and fills as your hits land, twice as
+**The super bar** sits just under your panel and fills as your hits land, twice as
 fast when your health is low. The **EX Special Attack** throws everyone on screen
 outward for heavy damage. Your hits land three times as hard while it lasts, and
 anyone it finishes is knocked out as they land.
@@ -421,17 +465,15 @@ Use Training's **Rules** setting to practise Arcade or Plus moves. Save states
 (`F5`/`F7`, or the in-game menu's **Save States** page), rewind and frame advance
 (`F8`) all work.
 
-**Training & Display** (in-game menu, in Training) also has visual aids that never
-change the game. In Arcade, Plus and online games the in-game menu's **Display**
-page has the same four; Practice has hit boxes and state names in its own
-**Practice Options**. They're drawn only on your own screen:
-online, the others don't see them. They appear while a stage is being played, not
-on the map between stages:
+**Display** (in-game menu, in any game: Arcade, Plus, Training and online) adds
+visual aids that never change the game. In Training they're on the same page as
+the Training options. They show only on your own screen: online, each player sees
+only what they turned on.
 
 | Display | Shows |
 |---|---|
 | **Hit boxes** (`F2`) | Blue: where players can be hit. Green: where enemies can be hit. Red: active attacks. Flat boxes are floor footprints |
-| **Enemy health** | The enemy you hit last: its face and a life bar under your part of the HUD, for five seconds after the hit. Each player has their own |
+| **Enemy health** | The enemy you hit last: its face and a life bar under your part of the HUD, for five seconds after the hit |
 | **Inputs** | Each player's stick and buttons as the game read them |
 | **State names** | The game's internal name for what each character is doing, such as `P1_MOV` |
 
@@ -451,7 +493,10 @@ on the map between stages:
    `colors.cfg`.
 
 In game, choose your colours right after your character on the select screen,
-and again when you continue (if you don't, you keep the colours you had).
+in any mode. When you continue or join a game already going, arrows appear beside
+your face in the HUD: Left and Right change the colours, and the face shows them.
+If you don't open them, you keep the colours you had (for the same character).
+Your portraits, in the HUD and on the select screen, wear your colours too.
 Two players can't wear the same colours on the same character. Colours work in
 every mode, show up for your opponents online and are kept in replays, and they
 never affect gameplay.
@@ -499,6 +544,48 @@ Arcade and Plus:
   *My Combo 2*… for that fighter. It saves after a short pause with no moves.
   Your combos can be demoed like the others, and **Delete This Combo** removes
   one.
+
+### Guide 7: Widescreen, filters and music packs
+
+**Widescreen.** Settings → Video → **Widescreen**: **16:10** or **16:9**. Each
+stage shows more of its scene to the left and right. The arcade's 4:3 picture
+stays exactly as it was in the middle. Enemies that would have appeared in the new
+side areas start further out, so they still walk in from off screen.
+**HUD at the Edges** moves the players' panels out to the corners. The change
+applies from the next game you start. Your fullscreen or window shape decides how
+it fits: use fullscreen on a wide monitor. A few scenes show a sliver of an enemy
+waiting at the very edge at 16:9; 16:10 avoids it.
+
+**Filters.** Settings → Video → **Filter**: **Sharp Edges** or **Soft Edges**
+redraws the pixel art at 2×, 3× or 4× (**Filter Scale**, or **Auto** for your
+window) with smoothed diagonals, using only the game's own colours. Each layer
+is scaled separately, so sprites don't blur into the background.
+**High-Res HUD & Text** does the same to the panels and writing alone, so they
+read crisply while the rest keeps the arcade's pixels.
+
+**Music packs.** Make a folder inside `packs\` beside `hook.exe`, one folder
+per pack, then choose it in Settings → Audio & Music → **Music Pack**. Put `.wav`
+files in it, named by the number of what they replace (in hexadecimal):
+
+| File | Replaces |
+|---|---|
+| `tune_XX.wav` | Tune XX (the game's music) |
+| `sfx_XX.wav` | Sound effect XX |
+| `sample_XX.wav` | Voice or drum sample XX |
+
+Or write a `pack.ini` in the folder to map files with other names and settings:
+
+```ini
+name = My Remaster
+volume = 90
+tune 02 = stage1.wav, loop 551250 4321800, volume 80
+```
+
+`loop A B` repeats a tune from sample frame A to B (at 44.1 kHz, 44100 frames are
+one second). A `.wav` file's own loop points are used too, if it has them.
+`volume` is in percent. Anything the pack doesn't have plays as the original,
+sound for sound. `replace_volume` in `hook.ini` sets the level of all the pack's
+sounds. Music packs need the **Native** sound driver.
 
 ---
 
@@ -582,16 +669,29 @@ written to `replays\mame\` twice, with a `README.txt` that says how to use them:
 
 Use the ROM set the game was played on (`hook`, `hooku` or `hookj`). Both play the
 same game frame for frame, because the port runs the board exactly as MAME does.
-Plus games can't be exported (MAME runs the game as it was), and MAME shows the
+Plus games and games with Widescreen or No Slowdown can't be exported (MAME runs
+the game as it was), and MAME shows the
 game's own colours instead of any you chose. MAME's replays don't play here.
 </details>
 
 <details>
 <summary><b>Is this the same as playing in MAME?</b></summary>
 
-The arcade mode is: the picture has been checked to be pixel-identical to MAME at
-every frame tested. What you gain is native performance, rollback netplay and the
+The arcade mode is. With the native renderer and the native sound driver (the
+defaults), and with the filters and High-Res HUD & Text, the game plays and looks
+exactly as in MAME. It's been checked frame for frame against MAME over long runs
+of all three versions, and the sound matches too. **Widescreen** and **No
+Slowdown** change the game on purpose, so games played with them can't be
+exported to MAME. What you gain is native performance, rollback netplay and the
 extras above.
+</details>
+
+<details>
+<summary><b>The picture or sound seems wrong</b></summary>
+
+Press `F9` (picture) or `F10` (sound) to switch to the board's way, which imitates
+the arcade's chips, as versions before 0.5.0 did. If that fixes it, please report it,
+with where in the game it happened.
 </details>
 
 ---
@@ -609,6 +709,7 @@ Everything is stored beside `hook.exe`, so the folder is portable.
 | `states\` | Save states |
 | `replays\` | Saved replays (`replays\mame\`: those exported for MAME) |
 | `screenshots\` | `F12` screenshots |
+| `packs\` | Your music packs (see [Guide 7](#guide-7-widescreen-filters-and-music-packs)) |
 | `art_cache.bin`, `title_music_cache.bin` | The title screen's pictures and music, built from your ROM set. Delete them to rebuild. **Don't share them**: they contain game data |
 | `hook_crash.txt` | Written only if the program crashes |
 
@@ -618,23 +719,131 @@ To start fresh, delete `hook.ini`.
 
 ## Building from source
 
-You need Windows 10 or 11, **Python 3.10+**, **CMake 3.20+**, **Visual Studio 2022**
-or newer with C/C++, and the **SDL2** development package (`SDL2-devel-2.32.x-VC.zip`
-from [SDL's releases](https://github.com/libsdl-org/SDL/releases), unpacked as
-`build/downloads/sdl2`).
+Building takes three steps: translate the game's program from your ROM set into C,
+add SDL2, then compile with CMake and Visual Studio. A first build takes a few
+minutes.
+
+### Prerequisites
+
+| What | Version | Notes |
+|---|---|---|
+| **Windows** | 10 or 11, 64-bit | |
+| **Visual Studio** | 2022 or 2026, any edition, or just the free **Build Tools for Visual Studio** | Install the **Desktop development with C++** workload. It brings the MSVC compiler, a Windows 10/11 SDK and a copy of CMake |
+| **CMake** | 3.20 or newer | Already in Visual Studio's C++ workload (see the tip below), or install it from [cmake.org](https://cmake.org/download/) |
+| **Python** | 3.10 or newer | Only the standard library is used, so nothing needs `pip install`. The Windows Python launcher `py` works in place of `python` |
+| **SDL2 development package** | 2.32.x, the **VC** one | `SDL2-devel-2.32.x-VC.zip` from [SDL's releases](https://github.com/libsdl-org/SDL/releases). Not the plain `SDL2-2.32.x-win32-x64.zip`, which has no headers or import libraries |
+| **Git** | any | To clone the repository |
+| **Your ROM set** | `hook.zip`, and optionally `hooku.zip` / `hookj.zip` | The same sets the game uses: see [The ROM set you need](#the-rom-set-you-need) |
+
+> [!TIP]
+> **"cmake is not recognized"?** Visual Studio's copy of CMake is only on the PATH
+> inside a **Developer PowerShell** or **Developer Command Prompt** (both in the
+> Start menu). Run the commands below from one of those, or call CMake by its full
+> path, for example
+> `"C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"`
+> (the folder depends on your edition and version).
+
+### 1. Get the source
 
 ```powershell
-python tools/recompile.py --rom C:\path\to\hook.zip   # translates the game into src/ (from YOUR ROM set)
+git clone https://github.com/SageChaozu/hook-arcade-recomp.git
+cd hook-arcade-recomp
+```
+
+### 2. Translate the game from your ROM set
+
+```powershell
+python tools/recompile.py --rom C:\path\to\hook.zip   # World: writes src/main and src/sound
 python tools/recompile.py --rom C:\path\to\hooku.zip  # optional: the US version (src/mainu)
 python tools/recompile.py --rom C:\path\to\hookj.zip  # optional: the Japanese version (src/mainj, src/soundj)
-cmake -S . -B build/msvc
-cmake --build build/msvc --config Release             # -> build/bin/hook.exe
-pwsh tools/make_release.ps1                           # optional: dist/Hook-<version>-win64.zip
 ```
+
+- Each run takes a few seconds and ends with a summary such as
+  `[main] 44708 instructions, 1578 units ... wrote 9 files`. A handful of
+  instructions "left to the interpreter" is normal: the game runs those through
+  the built-in CPU interpreter.
+- **`hook.zip` is required**: the build stops if `src/main` or `src/sound` is
+  empty. The US and Japanese versions are optional. Without them those versions
+  still play, but through the interpreter, which is slower (still far faster than
+  the arcade).
+- A split `hooku.zip` or `hookj.zip` needs `hook.zip` in the same folder, just as
+  the game does.
+- The version is worked out from the file. `--set hook|hooku|hookj` forces it,
+  and `--check` analyses the program without writing anything.
+- Run it again whenever you update the source: the build uses whatever is in
+  `src/`.
+
+### 3. Add SDL2
+
+Unzip `SDL2-devel-2.32.x-VC.zip` and **rename** the folder inside it
+(`SDL2-2.32.x`) to `sdl2`, so that it sits at `build\downloads\sdl2` in the
+repository:
+
+```
+build\downloads\sdl2\cmake\       <- CMake looks for this folder
+build\downloads\sdl2\include\
+build\downloads\sdl2\lib\x64\
+```
+
+SDL2 elsewhere? Pass `-DSDL2_DIR=C:\path\to\SDL2-2.32.x\cmake` to the configure
+command below instead.
+
+### 4. Configure and build
+
+```powershell
+cmake -S . -B build/msvc                       # add -G "Visual Studio 18 2026" or "Visual Studio 17 2022" to choose
+cmake --build build/msvc --config Release      # -> build/bin/hook.exe
+```
+
+- With no `-G`, CMake picks the newest Visual Studio it finds. To change the
+  generator later, delete the build folder (`build/msvc`) and configure again.
+- Whatever the build folder, the programs always land in **`build\bin\`**, with
+  `SDL2.dll` and the `assets` folder copied beside them, so `build\bin\hook.exe`
+  runs as it is. The C runtime is linked in statically, so players don't need the
+  Visual C++ Redistributable.
+- The build also makes `hook_console.exe` (the same game with a console, used by
+  the tests), `net_test.exe` and `cpu_diff.exe`.
+- You may see a few compiler warnings from the translated code in `src/`. They
+  are expected. Only errors stop the build.
+
+### 5. Run the tests (optional)
+
+The tests need the ROM set, so give CMake its path when configuring:
+
+```powershell
+cmake -S . -B build/msvc -DHOOK_ROM=C:/path/to/hook.zip
+cmake --build build/msvc --config Release
+cd build/msvc
+ctest -C Release -LE long -j 4                 # the quick tests: a few minutes
+ctest -C Release -j 9                          # everything, with the long play-through loops
+```
+
+The quick tests check the CPU translation against the interpreter, boot the game
+headless, and check the native renderer and the native sound driver against the
+board's: every pixel, and every write to the sound chips. They also play online
+games between local copies, with and without Widescreen and No Slowdown. The long loop tests play each version found beside
+`hook.zip` (`hooku.zip`, `hookj.zip`) for about 14 minutes; `-DHOOK_ROM_US=...`
+and `-DHOOK_ROM_JP=...` point at them elsewhere.
+
+### 6. Package a release (optional)
+
+```powershell
+pwsh tools/make_release.ps1                    # -> dist/Hook-<version>-win64.zip
+```
+
+This zips `hook.exe`, `SDL2.dll`, `assets` and the licence files.
+
+> [!WARNING]
+> `hook.exe` contains the game's program, translated from the ROM set it was built
+> with. The repository holds no game code, but a built `hook.exe` does. Whether you
+> may share one is for you to decide.
 
 The translated code in `src/` is made from your ROM set and is never committed.
 How the recompiler, the board model, Plus and netplay work, and how everything
-is verified against MAME, is in **[docs/TECHNICAL.md](docs/TECHNICAL.md)**.
+is verified against MAME, is in **[docs/TECHNICAL.md](docs/TECHNICAL.md)**. The
+native layers are in `runtime/native/`: `nv_video.c` (the renderer), `ns_sound.c`
+(the sound driver), `ns_replace.c` (music packs) and `ng_wide.c` (widescreen),
+each with notes on how it works.
 
 ---
 
@@ -644,9 +853,11 @@ is verified against MAME, is in **[docs/TECHNICAL.md](docs/TECHNICAL.md)**.
   names belong to their respective owners. This is a free, non-commercial fan
   project, **not affiliated with or endorsed by** Irem or the film's rights holders.
 - This repository contains **only original code and tools**. It holds **no ROMs,
-  no game graphics, music or sound, and no code taken from the game**. The game's
+  no game graphics, music or sound, and none of the game's code or data**. The game's
   program is translated, and its graphics and sound are read, from **your own ROM
-  set** on your own machine.
+  set** on your own machine. The native sound driver is new C code written to do
+  what the arcade's sound program does. It reads all of its music and sound data
+  from your ROM set.
 - The project's own code is released under the [MIT License](LICENSE): you're free
   to play, share, modify and build on it.
 - Please don't open issues asking for ROMs or links to them, and don't share

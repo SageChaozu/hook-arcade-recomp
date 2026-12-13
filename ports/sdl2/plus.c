@@ -45,6 +45,7 @@
  * (save states, rewinding, and the rollbacks of an online game).
  */
 #include "plus.h"
+#include "native/ng_wide.h"
 #include "game.h"
 #include "plus_art.h"
 #include "plus_random.h"
@@ -58,7 +59,7 @@ static uint8_t program[0x100000];   /* the private copy */
 void (*plus_install_hook)(uint8_t *program, const uint8_t *rom);
 
 /* ---- the options --------------------------------------------------------------------------------- */
-static const int choices[PLUS_ALL_OPTIONS] = { 4, 4, 3, 3, 4, 2, 2, /* the randomizer's: */ 2, 2, 4, 2, 2, 2, 2, 1 };
+static const int choices[PLUS_ALL_OPTIONS] = { 4, 4, 3, 3, 4, 2, 2, /* the randomizer's: */ 2, 4, 2, 2, 2, 2, 1 };
 static const int health_pct[4] = { 100, 150, 200, 300 };
 static const int damage_pct[3] = { 100, 150, 200 };
 static const int power_pct[4] = { 100, 125, 150, 75 };
@@ -85,13 +86,9 @@ static int opt_get(const PlusRules *r, int option)
 	case PLUS_PLAYER_POWER: return r->player_power;
 	case PLUS_MOVES: return r->moves;
 	case PLUS_BOSS_RUSH: return r->boss_rush;
-	case PLUS_RND_ON: return (r->random & RND_ANY) != 0;
 	case PLUS_RND_TYPES: return (r->random & RND_TYPES) >> RND_TYPES_SHIFT;
 	case PLUS_RND_SEED: return 0;
-	default:
-		/* (switched off with its parts kept aside: those, as they will come back) */
-		if (!(r->random & RND_ANY) && r->random_off && (rnd_bit(option) & RND_ANY)) return (r->random_off & rnd_bit(option)) != 0;
-		return (r->random & rnd_bit(option)) != 0;
+	default: return (r->random & rnd_bit(option)) != 0;
 	}
 }
 
@@ -105,28 +102,9 @@ static void opt_set(PlusRules *r, int option, int v)
 	case PLUS_PLAYER_POWER: r->player_power = (uint8_t)v; break;
 	case PLUS_MOVES: r->moves = (uint8_t)v; break;
 	case PLUS_BOSS_RUSH: r->boss_rush = (uint8_t)v; break;
-	case PLUS_RND_ON:
-		/* off: what it mixes up is kept aside, with the seed and the rest; on: put back (or the usual, if nothing was) */
-		if (v && !(r->random & RND_ANY)) {
-			r->random |= (uint8_t)(r->random_off & RND_ANY ? r->random_off & RND_ANY : RND_ENEMIES | RND_BOSS | RND_ITEMS);
-			r->random_off = 0;
-		} else if (!v && (r->random & RND_ANY)) {
-			r->random_off = (uint8_t)(r->random & RND_ANY);
-			r->random &= (uint8_t)~RND_ANY;
-		}
-		break;
 	case PLUS_RND_TYPES: r->random = (uint8_t)((r->random & ~RND_TYPES) | ((v << RND_TYPES_SHIFT) & RND_TYPES)); break;
 	case PLUS_RND_SEED: break;
-	default:
-		/* (switched off with its parts kept aside: those are what change, and it stays off; with nothing kept aside, a
-		 * part switched on switches it on) */
-		if (!(r->random & RND_ANY) && r->random_off && (rnd_bit(option) & RND_ANY)) {
-			const uint8_t kept = (uint8_t)(v ? r->random_off | rnd_bit(option) : r->random_off & ~rnd_bit(option));
-			if (kept) { r->random_off = kept; break; }
-		}
-		r->random = (uint8_t)(v ? r->random | rnd_bit(option) : r->random & ~rnd_bit(option));
-		if (r->random & RND_ANY) r->random_off = 0;
-		break;
+	default: r->random = (uint8_t)(v ? r->random | rnd_bit(option) : r->random & ~rnd_bit(option)); break;
 	}
 }
 
@@ -150,8 +128,8 @@ void plus_clamp(PlusRules *r)
 	for (int o = 0; o < PLUS_RND_FIRST; o++)
 		if (opt_get(r, o) >= choices[o]) opt_set(r, o, 0);
 	r->team = 0;   /* (the team move, the rally, is switched off for now: see plus_frame) */
-	r->random_off &= RND_ANY;
-	if (r->random & RND_ANY) r->random_off = 0;
+	if (r->wide > NG_WIDE_MOST) r->wide = NG_WIDE_MOST;
+	r->spare = 0;
 	r->random &= (uint8_t)~RND_UNUSED;   /* (settings saved when the scenery colours were an option) */
 	r->seed[4] &= 7;
 }
@@ -159,7 +137,7 @@ void plus_clamp(PlusRules *r)
 const char *plus_option_name(int option)
 {
 	static const char *names[PLUS_ALL_OPTIONS] = { "Game Speed", "Enemy Health", "Enemy Damage", "Enemy Haste", "Player Power", "New Moves", "Stages",
-		"Randomizer", "Mix Up the Enemies", "Kinds in a Group", "Mix Up Boss Helpers", "Mix Up Enemy Strength", "Mix Up Pick-Ups",
+		"Mix Up the Enemies", "Kinds in a Group", "Mix Up Boss Helpers", "Mix Up Enemy Strength", "Mix Up Pick-Ups",
 		"New Seed Each Game", "Seed" };
 	return names[option];
 }
@@ -196,7 +174,6 @@ const char *plus_option_help(int option)
 		"How much each of your hits takes from them.",
 		"Hold forward at the combo's end: three more hits and a launcher. Special: the Special Attack; forward + Special: the roll; hold Special with a full bar: the EX Special Attack.",
 		"The game's own stages, or the bosses one after another.",
-		"Off: the game's own pirates and pick-ups. Your choices below and the seed are kept, and come back when you switch it on.",
 		"Each group of pirates that comes is made of other kinds: where, when and how many are the game's own.",
 		"How many different kinds of pirate make up one group.",
 		"The pirates who join in a boss fight are other kinds.",
@@ -217,8 +194,12 @@ void plus_option_step(PlusRules *r, int option, int dir)
 
 void plus_summary(const PlusRules *r, char *out, size_t n)
 {
-	if (!r->on) { snprintf(out, n, "Arcade: the game as it was"); return; }
-	size_t k = (size_t)snprintf(out, n, "Plus");
+	if (!r->on) {
+		if (!r->wide && !r->no_slowdown) snprintf(out, n, "Arcade: the game as it was");
+		else snprintf(out, n, "Arcade%s%s", r->wide ? ", widescreen (enemies come from further out)" : "", r->no_slowdown ? ", no slowdown" : "");
+		return;
+	}
+	size_t k = (size_t)snprintf(out, n, "Plus%s%s", r->wide ? ", widescreen" : "", r->no_slowdown ? ", no slowdown" : "");
 	for (int o = 0; o < PLUS_OPTIONS && k < n; o++) {
 		if (!opt_get(r, o)) continue;
 		if (o == PLUS_MOVES) k += (size_t)snprintf(out + k, n - k, ", new moves");
@@ -530,7 +511,20 @@ static void rush_health(uint8_t *p, const uint8_t *rom)
 void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 {
 	memset(m->mod, 0, sizeof(m->mod));
-	if (!r->on) { plus_art_reset(); m92_set_program(m, rom); m92_set_sound_clock(m, 1, 1); return; }
+	m92_set_main_speed(m, r->no_slowdown ? PLUS_NO_SLOWDOWN_SPEED : 1);
+	{   /* widescreen: the actors that come in at the edges, on their first run */
+		const uint32_t entry = game_actor_code(rom);
+		ng_wide_hook(m, ((entry >> 16) << 4) + (entry & 0xffff), r->wide);
+	}
+	if (!r->on) {
+		plus_art_reset();
+		m92_set_sound_clock(m, 1, 1);
+		if (!r->wide) { m92_set_program(m, rom); return; }
+		memcpy(program, rom, sizeof(program));
+		{ const int moved = ng_wide_arrivals(program, r->wide); if (moved < 0) fprintf(stderr, "widescreen: the arrivals were not found in this program\n"); else if (getenv("HOOK_PLUS_DEBUG")) fprintf(stderr, "widescreen: %d arrivals moved %d dots out\n", moved, r->wide); }
+		m92_set_program(m, program);
+		return;
+	}
 	{
 		/* Turbo is more of the game's frames to a second. The sound board is not to go faster with it (its music
 		 * would be quicker and higher): its clock is slowed against the main board's by as much as the game is
@@ -574,6 +568,7 @@ void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 					rd16(program, COMBO_TABLES + 4u * (unsigned)ch + 2), rd16(program, COMBO_TABLES + 4u * (unsigned)ch));
 	}
 	if (r->random & RND_ANY) plus_random_install(program, rom, r);
+	if (r->wide && ng_wide_arrivals(program, r->wide) < 0) fprintf(stderr, "widescreen: the arrivals were not found in this program\n");
 	if (plus_install_hook) plus_install_hook(program, rom);   /* (practice: the scene's arrivals) */
 	m92_set_program(m, program);
 	if (r->moves) m92_set_program_extra(m, program + ((uint32_t)PLUS_ART_SEG << 4));   /* (the new scripts: see plus_art.h) */

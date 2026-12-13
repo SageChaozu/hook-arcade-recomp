@@ -392,3 +392,30 @@ void v35_timebase(NecCpu *cpu, uint64_t clocks)
 		cpu->pending_irq |= V35_INTTB;
 	}
 }
+
+/* the CPU as a program leaves it idling: at seg:ip with interrupts on, its stack at ss:sp and the data
+ * segments the same as the stack's (for a driver done in native code that hands back to the CPU) */
+void v35_set_idle(NecCpu *cpu, uint16_t seg, uint16_t ip, uint16_t ss, uint16_t sp)
+{
+	S(PS) = seg;
+	S(SS) = ss;
+	S(DS0) = ss;
+	S(DS1) = ss;
+	W(SP) = sp;
+	cpu->ip = cpu->prev_ip = ip;
+	cpu->IF = 1;
+	cpu->halted = 0;
+	cpu->no_interrupt = 0;
+	cpu->rep_params = 0;
+	cpu->seg_prefix = 0;
+	cpu->pending_irq &= ~(V35_INTP0 | V35_INTP1 | V35_INTP2);
+	EXT(cpu)->ISPR = 0;
+	cpu->prefetch_count = 0;
+	cpu->prefetch_reset = 1;
+}
+
+int v35_is_idle(NecCpu *cpu, uint16_t seg, uint16_t ip)
+{
+	return S(PS) == seg && cpu->ip == ip && cpu->IF && !EXT(cpu)->ISPR &&
+		!(cpu->pending_irq & (V35_INTP0 | V35_INTP1 | V35_INTP2));
+}

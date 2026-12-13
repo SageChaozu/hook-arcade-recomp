@@ -20,6 +20,7 @@ enum { EV_DMA_DONE = 1, EV_SOUNDLATCH = 2, EV_SOUNDLATCH2 = 3, EV_PIC_UPDATE = 4
 
 int64_t m92_frame_attos(void) { return FRAME_ATTOS; }
 void (*m92_sound_log)(M92 *m, uint8_t command);
+void (*m92_sound_trace)(M92 *m, int kind, unsigned value, int64_t when);
 
 static void abort_main_slice(M92 *m)
 {
@@ -27,11 +28,17 @@ static void abort_main_slice(M92 *m)
 	v33_abort_slice(&m->main);
 }
 
+/* one main CPU cycle, in attoseconds */
+static inline int64_t main_attos(const M92 *m)
+{
+	return m->main_speed > 1 ? (int64_t)MAIN_ATTOS_PER_CYCLE / m->main_speed : (int64_t)MAIN_ATTOS_PER_CYCLE;
+}
+
 static int64_t main_now(M92 *m)
 {
 	/* local time of the main CPU part-way through its slice */
 	int32_t done = m->main.slice_cycles - m->main.icount;
-	return m->main_time + (int64_t)done * MAIN_ATTOS_PER_CYCLE;
+	return m->main_time + (int64_t)done * main_attos(m);
 }
 
 static void add_event(M92 *m, int64_t when, int kind, int param)
@@ -235,6 +242,11 @@ void m92_set_sound_clock(M92 *m, uint32_t num, uint32_t den)
 	m->sound_den = den;
 }
 
+void m92_set_main_speed(M92 *m, uint32_t speed)
+{
+	m->main_speed = speed > 1 ? speed : 0;
+}
+
 void m92_sync_soundlatch2(M92 *m, uint8_t data)
 {
 	add_event(m, from_sound(m, m92_sound_now(m->snd)), EV_SOUNDLATCH2, data);
@@ -324,10 +336,11 @@ void m92_watch(M92 *m, uint32_t lo, uint32_t hi, bool reads, M92WatchFn fn)
 	watch_fn = fn;
 	watch_lo = lo;
 	watch_hi = hi;
-	if (!fn || lo < 0xe0000 || hi > 0xeffff || hi < lo) { watch_fn = NULL; return; }
-	for (uint32_t pg = lo >> 12; pg <= hi >> 12; pg++) {
+	/* (work RAM, or video RAM and the video chips' registers, D0000-FFFFF: writes only) */
+	if (!fn || lo < 0xd0000 || hi < lo) { watch_fn = NULL; return; }
+	for (uint32_t pg = lo >> 12; pg <= hi >> 12 && pg < 0xf0; pg++) {
 		m->bus.wpage[pg] = NULL;
-		if (reads) m->bus.rpage[pg] = NULL;
+		if (reads && pg >= 0xe0) m->bus.rpage[pg] = NULL;
 	}
 }
 
@@ -368,6 +381,11 @@ static void main_write16(void *ctx, uint32_t a, uint16_t data, uint16_t mask)
 				if (watch_fn && a + k >= watch_lo && a + k <= watch_hi) watch_fn(m, a + k, 1, before, now);
 			}
 		return;
+	}
+	if (watch_fn && a >= watch_lo && a <= watch_hi && (a < 0xe0000 || a >= 0xf0000)) {
+		const uint16_t before = a >= 0xd0000 && a < 0xe0000 ? (uint16_t)(m->vram[a - 0xd0000] | m->vram[a - 0xd0000 + 1] << 8) : 0;
+		watch_fn(m, a, 1, (uint8_t)before, (uint8_t)data);
+		if (mask & 0xff00) watch_fn(m, a + 1, 1, (uint8_t)(before >> 8), (uint8_t)(data >> 8));
 	}
 	if (a >= 0xd0000 && a < 0xe0000) {   /* VRAM (page writes normally) */
 		unsigned o = a - 0xd0000;
@@ -459,6 +477,7 @@ static void main_out16(void *ctx, uint32_t port, uint16_t data, uint16_t mask)
 	if (port == 0xc0) {
 		/* data != 0 releases the sound CPU's reset (CLEAR_LINE), 0 holds it */
 		int hold = data ? 0 : 1;
+		if (m92_sound_trace && hold != m->sound_reset) m92_sound_trace(m, hold ? 1 : 2, 0, main_now(m));
 		if (m->sound_reset && !hold)
 			m92_sound_reset(m->snd);
 		m->sound_reset = (uint8_t)hold;
@@ -494,8 +513,12 @@ void m92_programs_changed(M92 *m, const uint8_t *maincpu)
 void m92_init(M92 *m, const uint8_t *maincpu, const uint8_t *gfx1, const uint8_t *gfx2)
 {
 	struct M92Sound *snd = m->snd;
+	struct NvVideo *nv = m->nv;
+	const uint8_t renderer = m->renderer;
 	memset(m, 0, sizeof(*m));
 	m->snd = snd;
+	m->nv = nv;
+	m->renderer = renderer;
 	m->rom = maincpu;
 	m->gfx1 = gfx1;
 	m->gfx2 = gfx2;
@@ -576,6 +599,8 @@ void m92_reset(M92 *m)
 static void scanline_interrupt(M92 *m, int scanline)
 {
 	/* raster interrupt */
+	if (m->render_split && scanline % m->render_split == 0 && scanline != m->raster_irq_position)
+		m92_render_lines(m, m->last_rendered_line, scanline + 1);
 	if (scanline == m->raster_irq_position) {
 		m92_render_lines(m, m->last_rendered_line, scanline + 1);   /* update_partial(scanline) */
 		m92_pic_set_irq(m, 2, 1);
@@ -604,6 +629,7 @@ static void run_event(M92 *m, M92Event *e)
 		latch_set_written(m, &m->soundlatch, 1);
 		break;
 	case EV_SOUNDLATCH2:
+		if (m92_sound_trace) m92_sound_trace(m, 3, (unsigned)e->param, e->when);
 		m->soundlatch2.value = (uint8_t)e->param;
 		latch_set_written(m, &m->soundlatch2, 1);
 		break;
@@ -667,10 +693,11 @@ void m92_run_frame(M92 *m)
 		if (m->main_held) {
 			if (m->main_time < target) m->main_time = target;
 		} else if (m->main_time < target) {
-			int64_t cycles = (target - m->main_time) / MAIN_ATTOS_PER_CYCLE;
+			const int64_t apc = main_attos(m);
+			int64_t cycles = (target - m->main_time) / apc;
 			if (cycles > 0) {
 				int ran = v33_run(&m->main, (int)cycles);
-				m->main_time += (int64_t)ran * MAIN_ATTOS_PER_CYCLE;
+				m->main_time += (int64_t)ran * apc;
 				/* an aborted slice moves the target back to where it stopped */
 				if (m->main_time < target)
 					target = m->main_time > m->frame_time ? m->main_time : m->frame_time;
@@ -694,6 +721,7 @@ void m92_run_frame(M92 *m)
 	m->frame_time -= FRAME_ATTOS;
 	m->main_time -= FRAME_ATTOS;
 	m92_sound_rebase(m->snd, to_sound(m, FRAME_ATTOS));
+	m92_sound_frame_end(m->snd);
 	for (int i = 0; i < m->nevents; i++)
 		m->events[i].when -= FRAME_ATTOS;
 	m->scanline = 0;
@@ -736,6 +764,9 @@ void m92_state_load(M92 *m, const uint8_t *in)
 	m->main.code_lo = keep.code_lo;
 	m->main.code_hi = keep.code_hi;
 	m->main.on_interp_miss = keep.on_interp_miss;
+	m->main.hook_pc = keep.hook_pc;
+	m->main.on_hook = keep.on_hook;
+	m->main.hook_ctx = keep.hook_ctx;
 	m->main.ext = keep.ext;
 	m->main.interp_steps = keep.interp_steps;
 	m92_sound_state_load(m->snd, in + (STATE_END - STATE_BEGIN) + sizeof(NecCpu));

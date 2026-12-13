@@ -41,7 +41,8 @@ static uint64_t tick_clock(void) { struct timespec t; clock_gettime(CLOCK_MONOTO
 static uint64_t tick_freq(void) { return 1000000000ull; }
 #endif
 
-typedef struct Peer { M92 *m; M92Sound *snd; Netplay np; uint32_t rng; uint8_t held; int hold; PlusRules rules; } Peer;
+typedef struct Peer { M92 *m; M92Sound *snd; Netplay np; uint32_t rng; uint8_t held; int hold; PlusRules rules;
+	uint8_t *rec; int32_t rec_f, rec_max; } Peer;   /* rec: the inputs of every frame as last run (NET_TEST_RECORD), frames run again overwriting */
 /* "plus" on the command line: the match is played by Plus's rules (the new moves on, and the turbo given), each
  * player mashing attack with the stick held some way, so that the rules' own step between frames, its hits and
  * what it does to the enemies are all run forward, taken back and run again like the rest of the game */
@@ -52,7 +53,13 @@ static const uint8_t *program_rom;
 static int plus_frames_seen;   /* frames in which a player was in one of Plus's own moves (on the first peer, as shown) */
 
 static void np_save(void *ctx, uint8_t *out) { m92_state_save(((Peer *)ctx)->m, out); }
-static void np_load(void *ctx, const uint8_t *in) { m92_state_load(((Peer *)ctx)->m, in); }
+static void np_load(void *ctx, const uint8_t *in)
+{
+	Peer *p = (Peer *)ctx;
+	m92_state_load(p->m, in);
+	/* (a state is saved just before its frame is run: the recording goes on from that frame) */
+	if (p->rec && p->np.states) p->rec_f = p->np.state_frame[(size_t)(in - p->np.states) / m92_state_size()];
+}
 
 static void inputs_to_board(M92 *m, const uint8_t in[4])
 {
@@ -86,6 +93,8 @@ static void inputs_to_board(M92 *m, const uint8_t in[4])
 static void np_run(void *ctx, const uint8_t in[4], bool presented)
 {
 	Peer *p = (Peer *)ctx;
+	if (p->rec && p->rec_f >= 0 && p->rec_f < p->rec_max) memcpy(p->rec + 4 * (size_t)p->rec_f, in, 4);
+	if (p->rec) p->rec_f++;
 	inputs_to_board(p->m, in);
 	p->m->no_draw = !presented;   /* (as the game does: a frame run again after a correction is not drawn) */
 	if (stage_mode) stages_help(p->m);
@@ -106,9 +115,33 @@ static void game_start(void *ctx, const NpSettings *s)
 	Peer *p = (Peer *)ctx;
 	memcpy(&p->rules, s->plus, sizeof(p->rules));
 	plus_clamp(&p->rules);
-	if (plus_on) plus_install(p->m, program_rom, &p->rules);
+	if (plus_on || p->rules.wide || p->rules.no_slowdown) plus_install(p->m, program_rom, &p->rules);
 	m92_reset(p->m);
 	p->m->in.dsw = (uint16_t)((s->dsw & ~0x0200) | (s->four_players ? 0 : 0x0200));
+	p->rec_f = 0;
+}
+
+/* NET_TEST_RECORD=FILE: the first peer's inputs, 4 bytes a frame from the game's start, written when a stage run is
+ * stuck, so that `net_test ROM replay FILE` plays the same game again offline, frame for frame */
+static void rec_write(const Peer *p)
+{
+	const char *fn = getenv("NET_TEST_RECORD");
+	if (!fn || !p->rec) return;
+	FILE *f = fopen(fn, "wb");
+	if (!f) return;
+	fwrite(p->rec, 4, (size_t)(p->rec_f < p->rec_max ? p->rec_f : p->rec_max), f);
+	fclose(f);
+	fprintf(stderr, "inputs of %d frames written to %s\n", p->rec_f, fn);
+}
+
+/* (debug, NET_TEST_ACTORS: who is about on a board) */
+static void show_actors(const M92 *m, int frame)
+{
+	static GameActor da[GAME_MAX_ACTORS];
+	const int dn = game_actors(m, da, GAME_MAX_ACTORS);
+	printf("frame %6d scene %d scroll %d:", frame, m->ram[0x2e], m->ram[0x64] | m->ram[0x65] << 8);
+	for (int q = 0; q < dn; q++) printf(" [%s %d x%d y%d z%d hp%d]", da[q].state, da[q].player, da[q].x, da[q].y, da[q].z, da[q].health);
+	printf("%c", 10);
 }
 
 static uint8_t random_input(Peer *p, int frame)
@@ -192,8 +225,16 @@ static uint8_t stages_input(Peer *p, int frame)
 		} else {
 			/* the screen held for enemies the bot does not aim at (in the air, out of reach, or held over a
 			 * player's head: it once waited for ever with one held up, never thrown): to the middle, hitting */
-			if (me->x > 262) v |= NPB_LEFT;
-			else if (me->x < 250) v |= NPB_RIGHT;
+			int target = 256;
+			/* (an enemy standing off to one side, beyond where the bot aims: toward it, as a person would go and look) */
+			int gap = 1 << 30;
+			for (int i = 0; i < n; i++) {
+				const GameActor *e = &act[i];
+				if (e->player >= 0 || e->health <= 0 || e->z != 0 || (e->x >= 120 && e->x <= 400)) continue;
+				if (abs(e->x - me->x) < gap) { gap = abs(e->x - me->x); target = e->x < 120 ? 112 : 408; }
+			}
+			if (me->x > target + 6) v |= NPB_LEFT;
+			else if (me->x < target - 6) v |= NPB_RIGHT;
 			if (frame % 20 < 2) v |= NPB_ATTACK;
 		}
 		return v;
@@ -214,6 +255,14 @@ static uint8_t stages_input(Peer *p, int frame)
 	return v;
 }
 
+/* the sound driver: the board's (the default) or, with HOOK_SOUND_DRIVER=native, the native one */
+static M92Sound *sound_new(M92Sound *s)
+{
+	const char *e = getenv("HOOK_SOUND_DRIVER");
+	if (e && !strcmp(e, "native")) m92_sound_set_driver(s, M92_SOUND_NATIVE);
+	return s;
+}
+
 /* "drops": people leaving and coming back, on purpose and not (three players, so one is always looking on).
  * Each scenario prints what every peer was left with; it fails if a peer is left hanging, a match goes out of step,
  * or a new match cannot be made with the same people after one ended. */
@@ -222,7 +271,7 @@ static RomSet *drops_rs;
 static void drops_peer_new(Peer *p, int i)
 {
 	p->m = (M92 *)calloc(1, sizeof(M92));
-	p->snd = m92_sound_create(p->m, drops_rs->soundcpu, drops_rs->samples, hook_sound_decryption_table);
+	p->snd = sound_new(m92_sound_create(p->m, drops_rs->soundcpu, drops_rs->samples, hook_sound_decryption_table));
 	p->m->snd = p->snd;
 	m92_init(p->m, drops_rs->maincpu, drops_rs->gfx1, drops_rs->gfx2);
 	p->m->snd = p->snd;
@@ -411,10 +460,17 @@ static int selftest(RomSet *rs, int frames)
 	for (int i = 0; i < 2; i++) {
 		Peer *p = ps[i];
 		p->m = (M92 *)calloc(1, sizeof(M92));
-		p->snd = m92_sound_create(p->m, rs->soundcpu, rs->samples, hook_sound_decryption_table);
+		p->snd = sound_new(m92_sound_create(p->m, rs->soundcpu, rs->samples, hook_sound_decryption_table));
 		p->m->snd = p->snd;
 		m92_init(p->m, rs->maincpu, rs->gfx1, rs->gfx2);
 		p->m->snd = p->snd;
+		/* the game's rules from widescreen and no slowdown, if asked for (HOOK_WIDE, HOOK_NO_SLOWDOWN) */
+		PlusRules r;
+		memset(&r, 0, sizeof(r));
+		if (getenv("HOOK_WIDE")) r.wide = (uint8_t)atoi(getenv("HOOK_WIDE"));
+		if (getenv("HOOK_NO_SLOWDOWN")) r.no_slowdown = 1;
+		plus_clamp(&r);
+		if (r.wide || r.no_slowdown) plus_install(p->m, rs->maincpu, &r);
 		m92_reset(p->m);
 		p->rng = 99;
 	}
@@ -540,6 +596,53 @@ int main(int argc, char **argv)
 		if (romset_load(&rs, argv[1], err, sizeof(err))) { fprintf(stderr, "%s%c", err, 10); return 2; }
 		return drops_test(&rs);
 	}
+	if (argc > 3 && !strcmp(argv[2], "replay")) {
+		/* "replay FILE [players=4]": a game recorded with NET_TEST_RECORD played again on one board, offline (with the
+		 * same HOOK_* settings it was played with); NET_TEST_ACTORS and NET_TEST_RAM=DIR show it every 600 frames */
+		static RomSet rs;
+		char err[256];
+		if (romset_load(&rs, argv[1], err, sizeof(err))) { fprintf(stderr, "%s%c", err, 10); return 2; }
+		program_rom = rs.maincpu;
+		FILE *f = fopen(argv[3], "rb");
+		if (!f) { fprintf(stderr, "cannot read %s\n", argv[3]); return 2; }
+		fseek(f, 0, SEEK_END);
+		const long n = ftell(f) / 4;
+		fseek(f, 0, SEEK_SET);
+		uint8_t *in = (uint8_t *)malloc((size_t)n * 4 + 4);
+		if (fread(in, 4, (size_t)n, f) != (size_t)n) { fclose(f); return 2; }
+		fclose(f);
+		const int np = argc > 4 ? atoi(argv[4]) : 4;
+		Peer *p = (Peer *)calloc(1, sizeof(Peer));
+		p->m = (M92 *)calloc(1, sizeof(M92));
+		p->snd = sound_new(m92_sound_create(p->m, rs.soundcpu, rs.samples, hook_sound_decryption_table));
+		p->m->snd = p->snd;
+		m92_init(p->m, rs.maincpu, rs.gfx1, rs.gfx2);
+		p->m->snd = p->snd;
+		stage_mode = 1;
+		NpSettings set = { 0xffbf, (uint8_t)(np > 2), 2 };
+		PlusRules r;
+		memset(&r, 0, sizeof(r));
+		if (getenv("HOOK_WIDE")) r.wide = (uint8_t)atoi(getenv("HOOK_WIDE"));
+		if (getenv("HOOK_NO_SLOWDOWN")) r.no_slowdown = 1;
+		memcpy(set.plus, &r, sizeof(r));
+		game_start(p, &set);
+		int scene = -1;
+		for (long fr = 0; fr < n; fr++) {
+			const int step = getenv("NET_TEST_STEP") ? atoi(getenv("NET_TEST_STEP")) : 600;
+			const int from = getenv("NET_TEST_FROM") ? atoi(getenv("NET_TEST_FROM")) : 0;
+			if (getenv("NET_TEST_ACTORS") && fr >= from && fr % step == 0) show_actors(p->m, (int)fr);
+			if (getenv("NET_TEST_RAM") && fr >= from && fr % step == 0) {
+				char fn[300];
+				snprintf(fn, sizeof(fn), "%s/ram_%06ld.bin", getenv("NET_TEST_RAM"), fr);
+				FILE *o = fopen(fn, "wb");
+				if (o) { fwrite(p->m->ram, 1, 0x10000, o); fclose(o); }
+			}
+			if (p->m->ram[0x2e] != scene) { scene = p->m->ram[0x2e]; printf("frame %6ld: scene %d%c", fr, scene, 10); }
+			np_run(p, in + 4 * fr, false);
+		}
+		show_actors(p->m, (int)n);
+		return 0;
+	}
 	plus_on = argc > 6 && !strcmp(argv[6], "plus");
 	plus_turbo = argc > 7 ? atoi(argv[7]) : 0;
 	/* "punch": two players; "punch3", "punch4": that many, every joiner brought in by its own join-back code */
@@ -569,7 +672,7 @@ int main(int argc, char **argv)
 	for (int i = 0; i < players; i++) {
 		Peer *p = &peers[i];
 		p->m = (M92 *)calloc(1, sizeof(M92));
-		p->snd = m92_sound_create(p->m, rs.soundcpu, rs.samples, hook_sound_decryption_table);
+		p->snd = sound_new(m92_sound_create(p->m, rs.soundcpu, rs.samples, hook_sound_decryption_table));
 		p->m->snd = p->snd;
 		m92_init(p->m, rs.maincpu, rs.gfx1, rs.gfx2);
 		p->m->snd = p->snd;
@@ -579,6 +682,7 @@ int main(int argc, char **argv)
 		char name[16];
 		snprintf(name, sizeof(name), "PEER%d", i + 1);
 		np_init(&p->np, &g, crc, name);
+		if (i == 0 && getenv("NET_TEST_RECORD")) { p->rec_max = 300000; p->rec = (uint8_t *)calloc((size_t)p->rec_max, 4); }
 		np_set_rom_names(&p->np, rs.info.title, rs.info.words);
 		p->np.sim_latency = latency / 2;
 		p->np.sim_loss = loss;
@@ -593,6 +697,18 @@ int main(int argc, char **argv)
 		r.random = RND_ENEMIES | RND_BOSS | RND_STRENGTH | RND_ITEMS;
 		plus_set_seed(&r, 0x1234abcdu);
 		r.turbo = (uint8_t)plus_turbo;
+		memcpy(set.plus, &r, sizeof(r));
+	}
+	if (getenv("HOOK_WIDE")) {   /* widescreen's rule (the arrivals further out), dealt by the host like the others */
+		PlusRules r;
+		memcpy(&r, set.plus, sizeof(r));
+		r.wide = (uint8_t)atoi(getenv("HOOK_WIDE"));
+		memcpy(set.plus, &r, sizeof(r));
+	}
+	if (getenv("HOOK_NO_SLOWDOWN")) {   /* no slowdown (the main CPU faster), dealt by the host like the others */
+		PlusRules r;
+		memcpy(&r, set.plus, sizeof(r));
+		r.no_slowdown = 1;
 		memcpy(set.plus, &r, sizeof(r));
 	}
 	if (!np_host(&peers[0].np, getenv("NET_TEST_PORT") ? (uint16_t)atoi(getenv("NET_TEST_PORT")) : 47845, players > 2 ? 4 : 2, &set)) { fprintf(stderr, "host failed\n"); return 1; }
@@ -653,6 +769,7 @@ int main(int argc, char **argv)
 		if (min_cur >= frames) {
 			if (stage_mode) {
 				fprintf(stderr, "stages: not through in %d frames\n", frames);
+				rec_write(&peers[0]);
 				/* where each board is stuck, a picture of it (NET_TEST_SHOTS) and whether they still agree */
 				for (int i = 0; i < players; i++) {
 					const M92 *m = peers[i].m;
@@ -686,11 +803,17 @@ int main(int argc, char **argv)
 		if (stage_mode) {
 			/* the scene each board is in (0-14; the stages begin at scenes 0 2 4 6 8 11) */
 			static const int first_scene[] = { 0, 2, 4, 6, 8, 11, 15 };
-			static int shown_scene = -1;
+			static int shown_scene = -1, scene_from;
+			static int actors_shown = -1;
 			int lowest = 99;
 			for (int i = 0; i < players; i++) {
 				const int sc = game_in_play(peers[i].m) ? peers[i].m->ram[0x2e] : 0;
 				if (sc < lowest) lowest = sc;
+			}
+			if (getenv("NET_TEST_ACTORS") && min_cur / 600 != actors_shown) {
+				/* (debug: who is about on the first board, every 10 seconds) */
+				show_actors(peers[0].m, min_cur);
+				actors_shown = min_cur / 600;
 			}
 			if (lowest != shown_scene) {
 				int st = 0;
@@ -698,6 +821,13 @@ int main(int argc, char **argv)
 				printf("frame %6d: every board is in scene %d (stage %d), %u rollbacks so far%c", min_cur, lowest, st + 1, peers[0].np.rollbacks, 10);
 				fflush(stdout);
 				shown_scene = lowest;
+				scene_from = min_cur;
+			}
+			if (getenv("NET_TEST_STALL") && min_cur - scene_from > atoi(getenv("NET_TEST_STALL"))) {
+				fprintf(stderr, "stages: no new scene in %d frames (scene %d)\n", min_cur - scene_from, lowest);
+				show_actors(peers[0].m, min_cur);
+				rec_write(&peers[0]);
+				return 1;
 			}
 			if (stages > 0 && stages < 7 && lowest >= first_scene[stages]) break;
 			if (stages >= 7) {

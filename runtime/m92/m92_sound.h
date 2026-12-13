@@ -46,6 +46,18 @@ typedef struct M92Sound {
 	/* --- end of saved state --- */
 
 	struct M92 *board;
+	/* which sound driver runs: M92_SOUND_BOARD (the V35 runs its program) or M92_SOUND_NATIVE (the program's
+	 * work done in native code, runtime/native/ns_sound.c, on the same RAM and chips) */
+	uint8_t driver;
+	uint8_t want_driver;           /* asked for: made at the next moment both can hand over (the V35 idle) */
+	uint8_t ns_mute_music;         /* native: the music's notes are not started (a replacement plays instead) */
+	struct NsReplace *repl;        /* native: replacement music, effects and samples (runtime/native/ns_replace.h) */
+	const struct NsWav *ga20_repl[4];   /* a GA20 channel playing a replacement for its sample */
+	uint32_t ga20_repl_start[4], ga20_repl_len[4];
+	uint8_t is_twin;               /* a native copy fed the board's commands (compare): talks to nobody */
+	struct M92Sound *twin;         /* compare: that copy, checked against this board after each frame */
+	struct M92SoundCompare *cmp;
+	const uint8_t *decrypt;
 	const uint8_t *rom;            /* 128 KB program */
 	const uint8_t *samples;        /* 512 KB GA20 samples */
 	NecBus bus;
@@ -59,6 +71,40 @@ typedef struct M92Sound {
 	/* debugging: YM2151 samples made and a checksum of its writes */
 	uint64_t dbg_samples, dbg_writes, dbg_base;
 } M92Sound;
+
+/* sound drivers */
+enum { M92_SOUND_BOARD, M92_SOUND_NATIVE, M92_SOUND_COMPARE };
+/* COMPARE: the board plays, and a native copy run beside it is checked against it (m92_sound_compare_report) */
+void m92_sound_set_driver(M92Sound *s, int driver);
+int m92_sound_driver(M92Sound *s);           /* the one asked for */
+int m92_sound_native_supported(M92Sound *s);
+/* compare: frames whose sound RAM was checked, those that differed (the first), YM2151 writes matched, those
+ * that differed, the board's audio and the difference's energy. Returns the number of differences */
+typedef struct M92SoundCompare {
+	uint64_t frames_checked, frames_differing, first_differing;
+	uint64_t ym_writes, ym_differing, first_ym_differing;
+	uint64_t ga_writes, ga_differing;
+	double signal, noise;
+	uint64_t frame;
+	/* each chip write since the last check: (register << 8 | data), board's and the copy's */
+	uint32_t ym_board[8192], ym_twin[8192];
+	uint32_t nym_board, nym_twin;
+	uint32_t ga_board[2048], ga_twin[2048];
+	uint32_t nga_board, nga_twin;
+	uint32_t audio_mark;
+	uint8_t synced;               /* the copy has the board's state (it takes it at a quiet moment) */
+	uint8_t ym_reg[2];            /* the YM2151 register each was last given */
+	uint8_t resync_pending;       /* the chips' writes went out of step: it takes the board's state again */
+	uint16_t first_offset;        /* the first difference in RAM: where, the board's byte and the copy's */
+	uint8_t first_board, first_twin;
+	int verbose;                  /* every difference to stderr */
+} M92SoundCompare;
+uint64_t m92_sound_compare_report(M92Sound *s, char *out, size_t max);
+void m92_sound_frame_end(M92Sound *s);   /* after each frame: compare, and a driver switch asked for */
+/* for the native driver: the board's sound bus (A8000-A8047: the GA20, the YM2151, the latches) */
+uint8_t m92_sound_bus_read8(M92Sound *s, uint32_t addr);
+void m92_sound_bus_write8(M92Sound *s, uint32_t addr, uint8_t data);
+void m92_ns_schedule_answer(M92Sound *s, int warm);
 
 M92Sound *m92_sound_create(struct M92 *board, const uint8_t *rom, const uint8_t *samples, const uint8_t *decrypt);
 void m92_sound_reset(M92Sound *s);       /* the V35 reset line */
