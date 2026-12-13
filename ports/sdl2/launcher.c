@@ -287,7 +287,7 @@ static void finish_edit(App *a, bool accept)
 				a->cfg.plus.random &= (uint8_t)~RND_NEW_SEED;   /* (or the next game would take another) */
 				flash("Seed kept: New Seed Each Game is now Off");
 			}
-			if (!(a->cfg.plus.random & RND_ANY)) a->cfg.plus.random |= RND_ENEMIES | RND_BOSS | RND_ITEMS;
+			if (!(a->cfg.plus.random & RND_ANY)) plus_option_step(&a->cfg.plus, PLUS_RND_ON, 1);   /* (on, as it was before it was switched off) */
 		} else if (edit_buf[0]) flash("A seed is seven letters and digits, like K7Q2-XM9");
 	} else if (edit_target == 2) {
 		if (edit_buf[0]) { if (np_add_friend_code(a->np, edit_buf)) flash("Sending to your friend: keep their join screen open"); else flash(a->np->status); }

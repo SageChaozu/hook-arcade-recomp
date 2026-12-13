@@ -347,6 +347,9 @@ void colors_replay_read(FILE *f)
  * +0x2e; +0x61 counts down the moment in which it does not listen yet), "PLAY" once it is taken. */
 enum { PK_NOT, PK_OPEN, PK_TAKE };
 static struct { uint8_t state, ch, prev, hold; int index; } pk[4];
+/* the colours a player wore when a new choice began (at a continue): kept if they take the same character again
+ * without opening the colours */
+static Wore before[4];
 
 static const uint8_t *seat_task(const M92 *m, int seat) { return &m->ram[0x8300 + 0x80 * seat]; }
 static bool choosing_character(const M92 *m, int seat) { return game_running(m) && !memcmp(seat_task(m, seat) + 0x0a, "LPSYLE", 6); }
@@ -394,14 +397,24 @@ uint8_t colors_controls(struct App *a, int seat, uint8_t pressed)
 	if (!choosing_character(m, seat)) {
 		/* (the game took the character itself, its count run out, while the colours were open: those shown) */
 		if (pk[seat].state == PK_OPEN && !memcmp(seat_task(m, seat) + 0x0a, "LPYA  ", 6) && seat_task(m, seat)[0x2e] == pk[seat].ch) take(a, seat);
+		/* (the same character taken again at a continue, its colours not opened: those worn before) */
+		else if (pk[seat].state == PK_NOT && before[seat].on && !worn[seat].on && !memcmp(seat_task(m, seat) + 0x0a, "LPYA  ", 6) &&
+			seat_task(m, seat)[0x2e] == before[seat].ch)
+			colors_player(a, seat, before[seat].ch, before[seat].c);
+		before[seat].on = false;
 		pk[seat].state = PK_NOT;
 		return pressed;
 	}
 	const uint8_t *t = seat_task(m, seat);
 	switch (pk[seat].state) {
 	case PK_NOT:
-		/* a new choice of character: the colours of the last one are off */
-		if (worn[seat].on) colors_player(a, seat, worn[seat].ch, NULL);
+		/* a new choice of character: the colours of the last one are off (remembered, should the same be taken again) */
+		if (worn[seat].on) {
+			before[seat].on = true;
+			before[seat].ch = worn[seat].ch;
+			memcpy(before[seat].c, worn[seat].c, sizeof(before[seat].c));
+			colors_player(a, seat, worn[seat].ch, NULL);
+		}
 		if (!(fresh & 0xc0) || t[0x61] || t[0x2e] >= COLOR_CHARS) return pressed;
 		/* the button that would take the character: its colours first, beginning with those taken last time */
 		pk[seat].ch = t[0x2e];
@@ -430,6 +443,7 @@ void colors_session(struct App *a)
 	(void)a;
 	memset(worn, 0, sizeof(worn));
 	memset(pk, 0, sizeof(pk));
+	memset(before, 0, sizeof(before));
 	colors_replay_clear();
 }
 
@@ -453,8 +467,9 @@ void colors_frame(struct App *a)
 	for (int seat = 0; seat < 4; seat++) {
 		if (!worn[seat].on) continue;
 		const uint32_t obj = 0x8500u + 0x100u * (unsigned)seat;
-		/* the player's object: an actor, of that character, drawn from the seat's own sixteen entries */
-		if (m->ram[obj] != 0xe2 || m->ram[obj + 1] != 0x8f || m->ram[obj + 2] != 0x40 || m->ram[obj + 3] != 0x00) continue;
+		/* the player's object: an actor (the game's routine in segment 0040, or Plus's in its place), of that character,
+		 * drawn from the seat's own sixteen entries */
+		if (m->ram[obj + 2] != 0x40 || m->ram[obj + 3] != 0x00) continue;
 		if (m->ram[obj + 0x5a] != worn[seat].ch || m->ram[obj + 0x11] != 32 + seat) continue;
 		const uint8_t *rom = a->roms.maincpu;
 		for (int pen = 0; pen < 16; pen++) {

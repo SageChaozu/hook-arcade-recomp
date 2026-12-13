@@ -24,7 +24,7 @@ typedef struct PlusRules {
 	uint8_t boss_rush;      /* 1: the boss rush instead of the game's stages */
 	uint8_t random;         /* the randomizer: RND_* bits (none: off; see plus_random.h) */
 	uint8_t seed[5];        /* its seed, 35 bits, low byte first: the same seed makes the same adventure */
-	uint8_t reserved[1];
+	uint8_t random_off;     /* the randomizer switched off from its page: its RND_ANY parts as they were, put back when it is on */
 } PlusRules;
 
 /* the randomizer's bits */
@@ -40,9 +40,9 @@ typedef struct PlusRules {
 
 /* the options, as the menus show them: the Plus page's, then the randomizer page's */
 enum { PLUS_TURBO, PLUS_ENEMY_HEALTH, PLUS_ENEMY_DAMAGE, PLUS_ENEMY_HASTE, PLUS_PLAYER_POWER, PLUS_MOVES, PLUS_BOSS_RUSH, PLUS_OPTIONS,
-	PLUS_RND_ENEMIES = PLUS_OPTIONS, PLUS_RND_TYPES, PLUS_RND_BOSS, PLUS_RND_STRENGTH, PLUS_RND_ITEMS, PLUS_RND_NEW, PLUS_RND_SEED,
+	PLUS_RND_ON = PLUS_OPTIONS, PLUS_RND_ENEMIES, PLUS_RND_TYPES, PLUS_RND_BOSS, PLUS_RND_STRENGTH, PLUS_RND_ITEMS, PLUS_RND_NEW, PLUS_RND_SEED,
 	PLUS_ALL_OPTIONS };   /* (the team move is switched off for now: its place in the rules is kept, at 0) */
-#define PLUS_RND_FIRST PLUS_RND_ENEMIES
+#define PLUS_RND_FIRST PLUS_RND_ON
 
 /* set by Practice while it is on: more written into the private program as it is made */
 extern void (*plus_install_hook)(uint8_t *program, const uint8_t *rom);

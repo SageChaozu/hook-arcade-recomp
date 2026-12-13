@@ -58,7 +58,7 @@ static uint8_t program[0x100000];   /* the private copy */
 void (*plus_install_hook)(uint8_t *program, const uint8_t *rom);
 
 /* ---- the options --------------------------------------------------------------------------------- */
-static const int choices[PLUS_ALL_OPTIONS] = { 4, 4, 3, 3, 4, 2, 2, /* the randomizer's: */ 2, 4, 2, 2, 2, 2, 1 };
+static const int choices[PLUS_ALL_OPTIONS] = { 4, 4, 3, 3, 4, 2, 2, /* the randomizer's: */ 2, 2, 4, 2, 2, 2, 2, 1 };
 static const int health_pct[4] = { 100, 150, 200, 300 };
 static const int damage_pct[3] = { 100, 150, 200 };
 static const int power_pct[4] = { 100, 125, 150, 75 };
@@ -85,9 +85,13 @@ static int opt_get(const PlusRules *r, int option)
 	case PLUS_PLAYER_POWER: return r->player_power;
 	case PLUS_MOVES: return r->moves;
 	case PLUS_BOSS_RUSH: return r->boss_rush;
+	case PLUS_RND_ON: return (r->random & RND_ANY) != 0;
 	case PLUS_RND_TYPES: return (r->random & RND_TYPES) >> RND_TYPES_SHIFT;
 	case PLUS_RND_SEED: return 0;
-	default: return (r->random & rnd_bit(option)) != 0;
+	default:
+		/* (switched off with its parts kept aside: those, as they will come back) */
+		if (!(r->random & RND_ANY) && r->random_off && (rnd_bit(option) & RND_ANY)) return (r->random_off & rnd_bit(option)) != 0;
+		return (r->random & rnd_bit(option)) != 0;
 	}
 }
 
@@ -101,9 +105,28 @@ static void opt_set(PlusRules *r, int option, int v)
 	case PLUS_PLAYER_POWER: r->player_power = (uint8_t)v; break;
 	case PLUS_MOVES: r->moves = (uint8_t)v; break;
 	case PLUS_BOSS_RUSH: r->boss_rush = (uint8_t)v; break;
+	case PLUS_RND_ON:
+		/* off: what it mixes up is kept aside, with the seed and the rest; on: put back (or the usual, if nothing was) */
+		if (v && !(r->random & RND_ANY)) {
+			r->random |= (uint8_t)(r->random_off & RND_ANY ? r->random_off & RND_ANY : RND_ENEMIES | RND_BOSS | RND_ITEMS);
+			r->random_off = 0;
+		} else if (!v && (r->random & RND_ANY)) {
+			r->random_off = (uint8_t)(r->random & RND_ANY);
+			r->random &= (uint8_t)~RND_ANY;
+		}
+		break;
 	case PLUS_RND_TYPES: r->random = (uint8_t)((r->random & ~RND_TYPES) | ((v << RND_TYPES_SHIFT) & RND_TYPES)); break;
 	case PLUS_RND_SEED: break;
-	default: r->random = (uint8_t)(v ? r->random | rnd_bit(option) : r->random & ~rnd_bit(option)); break;
+	default:
+		/* (switched off with its parts kept aside: those are what change, and it stays off; with nothing kept aside, a
+		 * part switched on switches it on) */
+		if (!(r->random & RND_ANY) && r->random_off && (rnd_bit(option) & RND_ANY)) {
+			const uint8_t kept = (uint8_t)(v ? r->random_off | rnd_bit(option) : r->random_off & ~rnd_bit(option));
+			if (kept) { r->random_off = kept; break; }
+		}
+		r->random = (uint8_t)(v ? r->random | rnd_bit(option) : r->random & ~rnd_bit(option));
+		if (r->random & RND_ANY) r->random_off = 0;
+		break;
 	}
 }
 
@@ -127,7 +150,8 @@ void plus_clamp(PlusRules *r)
 	for (int o = 0; o < PLUS_RND_FIRST; o++)
 		if (opt_get(r, o) >= choices[o]) opt_set(r, o, 0);
 	r->team = 0;   /* (the team move, the rally, is switched off for now: see plus_frame) */
-	memset(r->reserved, 0, sizeof(r->reserved));
+	r->random_off &= RND_ANY;
+	if (r->random & RND_ANY) r->random_off = 0;
 	r->random &= (uint8_t)~RND_UNUSED;   /* (settings saved when the scenery colours were an option) */
 	r->seed[4] &= 7;
 }
@@ -135,7 +159,7 @@ void plus_clamp(PlusRules *r)
 const char *plus_option_name(int option)
 {
 	static const char *names[PLUS_ALL_OPTIONS] = { "Game Speed", "Enemy Health", "Enemy Damage", "Enemy Haste", "Player Power", "New Moves", "Stages",
-		"Mix Up the Enemies", "Kinds in a Group", "Mix Up Boss Helpers", "Mix Up Enemy Strength", "Mix Up Pick-Ups",
+		"Randomizer", "Mix Up the Enemies", "Kinds in a Group", "Mix Up Boss Helpers", "Mix Up Enemy Strength", "Mix Up Pick-Ups",
 		"New Seed Each Game", "Seed" };
 	return names[option];
 }
@@ -172,6 +196,7 @@ const char *plus_option_help(int option)
 		"How much each of your hits takes from them.",
 		"Hold forward at the combo's end: three more hits and a launcher. Special: the Special Attack; forward + Special: the roll; hold Special with a full bar: the EX Special Attack.",
 		"The game's own stages, or the bosses one after another.",
+		"Off: the game's own pirates and pick-ups. Your choices below and the seed are kept, and come back when you switch it on.",
 		"Each group of pirates that comes is made of other kinds: where, when and how many are the game's own.",
 		"How many different kinds of pirate make up one group.",
 		"The pirates who join in a boss fight are other kinds.",

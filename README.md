@@ -354,6 +354,7 @@ any of these in **Plus Options → Randomizer**:
 
 | Option | What it does |
 |---|---|
+| **Randomizer** | Switches it all on or off. Off keeps your choices below and the seed for next time |
 | **Mix Up the Enemies** | Each group of pirates is made of other kinds |
 | **Kinds in a Group** | How many different kinds make up one group: 1 to 3 at random, 1, up to 2 or up to 3 |
 | **Mix Up Boss Helpers** | The pirates who join a boss fight are other kinds |
@@ -449,7 +450,8 @@ on the map between stages:
 6. Give it a **Name**. You can keep up to 8 sets per character, saved in
    `colors.cfg`.
 
-In game, choose your colours right after your character on the select screen.
+In game, choose your colours right after your character on the select screen,
+and again when you continue (if you don't, you keep the colours you had).
 Two players can't wear the same colours on the same character. Colours work in
 every mode, show up for your opponents online and are kept in replays, and they
 never affect gameplay.
