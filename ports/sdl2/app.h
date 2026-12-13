@@ -164,6 +164,10 @@ void hiscore_read(App *a, bool plus, uint8_t out[240]);   /* 15 entries of 16 by
 uint32_t hiscore_entry_score(const uint8_t *e);
 
 /* replay.c */
+int display_aids(const App *a);
+void enemy_bar_tick(App *a);
+void enemy_bar_draw(App *a, uint32_t *fb);              /* enemy_bar.c: Enemy Health, Final Fight style */
+int enemy_bar_hud_left(const uint32_t *fb, int p);       /* where player p's health bar is drawn, or -1 */   /* the display aids shown now (GSHOW_*): Training and Practice only */
 void replay_begin(App *a);
 void replay_invalidate(void);
 bool replay_recording(void);

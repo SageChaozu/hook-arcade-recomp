@@ -222,6 +222,7 @@ void app_game_frame(App *a)
 		game_training_apply(a->m, &t);
 	}
 	m92_run_frame(a->m);
+	enemy_bar_tick(a);
 	if (practice_on()) practice_after(a);
 	if (!a->m->no_draw) colors_frame(a);   /* (the players' own colours: on the finished picture only) */
 	/* tests (HOOK_DEBUG_SCENES): say when a scene begins */
@@ -376,7 +377,8 @@ static void present(App *a)
 	if (a->rewinding) overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, M92_SCREEN_W - 26, 2, "<<", 0x40ffff);
 	if (replay_playing() && ((SDL_GetTicks() / 500) & 1)) overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, 2, M92_SCREEN_H - 20, "REPLAY", 0xff6060);
 	if (a->paused && !a->menu_open) overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, 136, 112, "PAUSED", 0xffffff);
-	if (a->m && a->cfg.show) game_draw_overlay(a->m, screen_buf, a->cfg.show);
+	if (a->m && display_aids(a)) game_draw_overlay(a->m, screen_buf, display_aids(a));
+	if (a->m && (display_aids(a) & GSHOW_HEALTH)) enemy_bar_draw(a, screen_buf);
 	if (a->m && a->sess.plus.on) {
 		int n = 0, left = plus_rally(a->m, &n);
 		if (left && (left > 40 || (left & 4))) {   /* (it blinks as it runs out) */
@@ -421,7 +423,7 @@ static void hotkey(App *a, SDL_Keycode k, bool shift)
 		switch (k) {
 		case SDLK_ESCAPE: menu_open(a); break;
 		case SDLK_F4: a->cfg.show_fps = !a->cfg.show_fps; break;
-		case SDLK_F2: a->cfg.show ^= GSHOW_BOXES; app_message(a, a->cfg.show & GSHOW_BOXES ? "HIT BOXES ON" : "HIT BOXES OFF"); break;
+		case SDLK_F2: a->cfg.show ^= GSHOW_BOXES; app_message(a, a->cfg.show & GSHOW_BOXES ? "HIT BOXES ON (ONLY ON YOUR SCREEN)" : "HIT BOXES OFF"); break;
 		case SDLK_F11: a->cfg.fullscreen = !a->cfg.fullscreen; apply_window_mode(a); break;
 		case SDLK_F12: save_screenshot(a); break;
 		case SDLK_F1: case SDLK_F3: case SDLK_F5: case SDLK_F7: case SDLK_F8:
@@ -433,7 +435,10 @@ static void hotkey(App *a, SDL_Keycode k, bool shift)
 	switch (k) {
 	case SDLK_ESCAPE: menu_open(a); break;
 	case SDLK_F1: a->paused = !a->paused; break;
-	case SDLK_F2: a->cfg.show ^= GSHOW_BOXES; app_message(a, a->cfg.show & GSHOW_BOXES ? "HIT BOXES ON" : "HIT BOXES OFF"); break;
+	case SDLK_F2:
+		a->cfg.show ^= GSHOW_BOXES;
+		app_message(a, a->cfg.show & GSHOW_BOXES ? "HIT BOXES ON" : "HIT BOXES OFF");
+		break;
 	case SDLK_F3: if (practice_on()) practice_reset(a); else hard_reset(a); break;
 	case SDLK_F4: a->cfg.show_fps = !a->cfg.show_fps; break;
 	case SDLK_F5: if (state_save_slot(a, a->state_slot)) app_message(a, "SAVED STATE %d", a->state_slot); break;
@@ -567,6 +572,14 @@ static void handle_events(App *a)
 	const Uint8 *ks = SDL_GetKeyboardState(NULL);
 	a->fast_forward = a->mode == MODE_GAME && !a->menu_open && ks[SDL_SCANCODE_TAB];
 	a->rewinding = a->mode == MODE_GAME && !a->menu_open && ks[SDL_SCANCODE_BACKSPACE];
+}
+
+/* the display aids as they are shown (hit boxes, enemy health, inputs, state names), in every kind of game: Arcade,
+ * Plus, Training, Practice, replays and online. They are only drawn on this player's screen (online, each player
+ * chooses their own) and change nothing in the game. */
+int display_aids(const App *a)
+{
+	return a->mode == MODE_GAME || a->mode == MODE_NETGAME ? a->cfg.show : 0;
 }
 
 void app_message(App *a, const char *fmt, ...)
@@ -954,15 +967,7 @@ static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int
 		 * while the picture fades): its light edge is looked for where the bar stands, in a game for four
 		 * (each player an 80-dot place) or for two (the second player's at the right). The super bar goes
 		 * under it, wherever it is. */
-		int hud = -1;
-		const int places[2] = { 24 + 80 * p, p == 1 ? 264 : -1 };
-		for (int k = 0; k < 2 && hud < 0; k++) {
-			if (places[k] < 0) continue;
-			bool there = true;
-			for (int x = places[k] + 2; x < places[k] + 12 && there; x++)
-				there = (fb[17 * M92_SCREEN_W + x] & 0xffffff) == 0x9cadff && (fb[23 * M92_SCREEN_W + x] & 0xffffff) == 0x9cadff;
-			if (there) hud = places[k];
-		}
+		const int hud = enemy_bar_hud_left(fb, p);
 		if (hud < 0) continue;
 		const int v = plus_bar(m, p), x0 = at_hud ? hud + 1 : ox + step * p;
 		const int fill = v * BAR_LEN / PLUS_BAR_FULL;
@@ -1340,13 +1345,15 @@ static int run_headless(App *a, int frames, const char *dump)
 				if (practice_on()) {   /* (Practice: with its panels, as the game shows them) */
 					static uint32_t shown[M92_SCREEN_W * M92_SCREEN_H];
 					memcpy(shown, a->m->frame_rgb, sizeof(shown));
-					if (a->cfg.show) game_draw_overlay(a->m, shown, a->cfg.show);
+					if (display_aids(a)) game_draw_overlay(a->m, shown, display_aids(a));
+					if (display_aids(a) & GSHOW_HEALTH) enemy_bar_draw(a, shown);
 					practice_art_draw(a, shown);
 					write_ppm(path, shown, M92_SCREEN_W, M92_SCREEN_H);
 				} else if (getenv("HOOK_DEBUG_SHOW")) {   /* debug: with the training overlay (its flags, as a number) */
 					static uint32_t shown[M92_SCREEN_W * M92_SCREEN_H];
 					memcpy(shown, a->m->frame_rgb, sizeof(shown));
 					game_draw_overlay(a->m, shown, atoi(getenv("HOOK_DEBUG_SHOW")));
+					if (atoi(getenv("HOOK_DEBUG_SHOW")) & GSHOW_HEALTH) enemy_bar_draw(a, shown);
 					write_ppm(path, shown, M92_SCREEN_W, M92_SCREEN_H);
 				} else
 				write_ppm(path, a->m->frame_rgb, M92_SCREEN_W, M92_SCREEN_H);

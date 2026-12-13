@@ -154,6 +154,27 @@ headless. `HOOK_PRACTICE_VALIDATE=1` demos every combo and prints how far each g
 plays one (with `HOOK_PRACTICE_RECTEST=1`, recording it too). `HOOK_PRACTICE_COMBO=n` selects combo n to try. `HOOK_PRACTICE_WINDOW=1`, with the validate switch, prints how
 many frames early or late each press of each demo can come and the combo still land.
 
+## Display aids
+
+Hit boxes, enemy health, inputs and state names (`game.c` `game_draw_overlay`, `enemy_bar.c`) are drawn over the
+finished picture and read the game's memory only, so each player chooses their own, online too. They show in every kind
+of game: Arcade, Plus, Training, Practice, online and replays (`display_aids` in `main.c`). Only
+while a stage is played: the root
+task (E000A, letters swapped in pairs) is `STGE11`..`STGE64` or `STAGCL`, not `STARTE` (the map), `PSEL`, `SAIGO`
+(the ending) or `DEMOG1` (the attract mode's game, which reports all four players in); the same on all three versions.
+**Enemy health** is in the manner of Final Fight: an enemy remembers the kind of whoever hit it last at +0x57 (the
+players' kinds are their characters, which no two share), so a fall in its health (+0x6e) is that player's hit. Its
+face is as big as the HUD's portraits (10 dots, 12 with the frame): a 16-dot square about its head, shrunk by the pen
+most of each part has (ties to the darker, keeping the outlines). The head is the first four rows at least 8 dots
+wide near the line of its legs. The face it keeps is from its picture once it has stood 12 frames in a walking or
+standing state (the game's own names: `T1FUT`, `T1_SIT`, `TK2`, `TEKI4`...), unhit and in steady colours; the others
+of its kind in that stage have it from then on (kinds mean other enemies in another stage). Until then the best face
+its pictures have given stands in, so every enemy has one; a face mostly near black (a hit's flash) is never taken.
+A panel follows only the enemy that was hit, not the next to come into its place. Barrels, knives, rocks and the like
+(`TK8`, `TK9`, `KNIFE`, `IWA`, `TORI`, `BOMATR`) have no panel. Enemies are watched once a frame the game runs
+(`enemy_bar_tick`); frames played again online are not watched twice. The panel shows under that player's HUD
+portrait (found where the game draws the health bar) for 300 frames.
+
 ## The colour editor
 
 The colours are put on by the port, not by the game: once a frame is drawn, the dots that came from a player's own

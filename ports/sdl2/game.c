@@ -119,6 +119,17 @@ int game_active_players(const M92 *m)
 }
 bool game_in_play(const M92 *m) { return game_active_players(m) != 0; }
 
+/* the root task's name (E000A, letters swapped in pairs) begins `want`: "STGE11".."STGE64" while a stage is played,
+ * "STAGCL" as one is cleared; "STARTE" the map, "PSEL" the select screen, "SAIGO" the ending, "DEMOG1" the attract
+ * mode's game (which reports all four players in) */
+static bool root_is(const M92 *m, const char *want)
+{
+	for (int i = 0; want[i]; i++)
+		if (ram8(m, 0xe000a + (unsigned)(i ^ 1)) != (uint8_t)want[i]) return false;
+	return true;
+}
+bool game_stage_playing(const M92 *m) { return game_in_play(m) && (root_is(m, "STGE") || root_is(m, "STAGCL")); }
+
 static void read_actor(const M92 *m, uint32_t obj, int player, GameActor *a)
 {
 	memset(a, 0, sizeof(*a));
@@ -229,7 +240,7 @@ static void rect(uint32_t *fb, const GameBox *b, uint32_t rgb, int fill, int edg
 
 void game_draw_overlay(const M92 *m, uint32_t *fb, int show)
 {
-	if (!show || !game_in_play(m)) return;
+	if (!show || !game_stage_playing(m)) return;   /* (not on the map, the select screen, the ending or the attract mode) */
 	static GameActor act[GAME_MAX_ACTORS];
 	const int n = game_actors(m, act, GAME_MAX_ACTORS);
 	if (show & GSHOW_BOXES) {
@@ -250,12 +261,7 @@ void game_draw_overlay(const M92 *m, uint32_t *fb, int show)
 	for (int i = 0; i < n; i++) {
 		const GameActor *a = &act[i];
 		int tx = SCR_X(a->x), ty = SCR_Y(a->y + a->z) - 82;
-		char s[24];
-		if ((show & GSHOW_HEALTH) && a->player < 0) {
-			snprintf(s, sizeof(s), "%d", a->health > 0 ? a->health : 0);
-			overlay_text(fb, W, H, tx - 3 * (int)strlen(s), ty < 12 ? 12 : ty, s, a->health > 0 ? 0xffe040 : 0xa0a0a0);
-			ty -= 9;
-		}
+		/* (enemy health: a face and a life bar under the hitter's HUD, drawn by enemy_bar.c) */
 		if (show & GSHOW_STATE) overlay_text(fb, W, H, tx - 18, ty < 2 ? 2 : ty, a->state, a->player >= 0 ? 0x80d0ff : 0xc0ffc0);
 	}
 	if (show & GSHOW_INPUTS) {

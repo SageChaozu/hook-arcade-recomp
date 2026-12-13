@@ -224,7 +224,7 @@ Everything can be rebound in **Settings → Controls**.
 | `F1` | Pause |
 | `F8` | Advance one frame |
 | `F3` | Reset the game (in Practice: Reset Training) |
-| `F2` | Show / hide hit boxes |
+| `F2` | Show / hide hit boxes (only on your screen) |
 | `F4` | Show the frame rate |
 | `F11` or `Alt+Enter` | Fullscreen |
 | `F12` | Screenshot (saved in `screenshots\`) |
@@ -417,15 +417,20 @@ can switch any of those off, and turn on:
   practise combos on the same group as long as you like.
 
 Use Training's **Rules** setting to practise Arcade or Plus moves. Save states
-(`F5`/`F7`), rewind and frame advance (`F8`) all work.
+(`F5`/`F7`, or the in-game menu's **Save States** page), rewind and frame advance
+(`F8`) all work.
 
-**Training & Display** (in-game menu, any mode, including online) adds visual
-aids that never change the game:
+**Training & Display** (in-game menu, in Training) also has visual aids that never
+change the game. In Arcade, Plus and online games the in-game menu's **Display**
+page has the same four; Practice has hit boxes and state names in its own
+**Practice Options**. They're drawn only on your own screen:
+online, the others don't see them. They appear while a stage is being played, not
+on the map between stages:
 
 | Display | Shows |
 |---|---|
 | **Hit boxes** (`F2`) | Blue: where players can be hit. Green: where enemies can be hit. Red: active attacks. Flat boxes are floor footprints |
-| **Enemy health** | A number over each enemy's head |
+| **Enemy health** | The enemy you hit last: its face and a life bar under your part of the HUD, for five seconds after the hit. Each player has their own |
 | **Inputs** | Each player's stick and buttons as the game read them |
 | **State names** | The game's internal name for what each character is doing, such as `P1_MOV` |
 

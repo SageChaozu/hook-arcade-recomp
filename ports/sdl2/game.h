@@ -39,6 +39,7 @@ uint16_t game_routine(const uint8_t *rom, uint16_t world_offset);
 uint32_t game_actor_code(const uint8_t *rom);   /* it as seg:off (segment in the high word) */
 uint16_t game_hiscore_ram(const uint8_t *rom);  /* the high score tables' offset in work RAM */
 
+bool game_stage_playing(const M92 *m);             /* players are in and a stage is being played (not the map between stages) */
 bool game_running(const M92 *m);                    /* the game proper is up (not the board's memory test at power-on) */
 bool game_in_play(const M92 *m);                    /* someone is playing (not the attract mode) */
 int game_active_players(const M92 *m);              /* bit n: player n+1 is in */
