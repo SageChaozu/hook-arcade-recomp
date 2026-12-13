@@ -1,11 +1,11 @@
-HOOK RECOMPILED: NATIVE EDITION
-===============================
+HOOK RECOMPILED
+===============
 
 Irem's 1992 arcade game Hook, translated to run natively on Windows, with
 online play for up to 4, a remixed Plus mode, training tools and a colour editor.
 
-THIS EDITION also draws the picture and plays the sound itself instead of
-imitating the arcade's chips (the arcade's way stays: F9 picture, F10 sound):
+NEW IN 0.5.0: the picture and the sound are made natively instead of by
+imitating the arcade's chips (the chips' way stays: F9 picture, F10 sound):
   - VIDEO > FILTER and HIGH-RES HUD & TEXT: smooth or sharp edges at higher resolution.
   - VIDEO > WIDESCREEN: 16:10 or 16:9, the HUD spread to the edges.
   - AUDIO > MUSIC PACK: your own music and sounds from packs\ beside hook.exe.

@@ -41,7 +41,7 @@
 
 typedef struct { char op[8]; char text[96]; int n, p; } Step;
 static Step steps[512];
-static int nsteps, at, step_frame, character, two_players, four_players, color_set = -1;
+static int nsteps, at, step_frame, character, two_players, four_players, color_set = -1, cont_color = -1;
 static bool recording, calm, dummies;
 static int first_scene = -1;   /* the game begins at this scene (of 0 to 14) instead of its first */
 static int rec_frames;
@@ -61,6 +61,7 @@ bool demo_load(const char *path)
 		if (!strcmp(s->op, "label") || !strcmp(s->op, "place")) snprintf(s->text, sizeof(s->text), "%s", rest);
 		else if (!strcmp(s->op, "char")) { character = atoi(rest); continue; }
 		else if (!strcmp(s->op, "color")) { color_set = atoi(rest); continue; }
+		else if (!strcmp(s->op, "ccolor")) { cont_color = atoi(rest); continue; }   /* at a continue: a coin, start, and these colours */
 		else if (!strcmp(s->op, "scene")) { first_scene = atoi(rest); continue; }
 		else if (!strcmp(s->op, "film")) { recording = true; continue; }   /* recorded from the first frame: the select screen too */   /* the colours to take after the character: that many to the right */
 		else if (!strcmp(s->op, "two")) { two_players = 1; continue; }
@@ -123,7 +124,13 @@ void demo_frame(App *a, int frame)
 	if (four_players) in->dsw &= (uint16_t)~0x0200;   /* (the cabinet for four: the switch is read as the game goes, this run only) */
 	/* (the map before the first stage, "STARTE": the scene to come is the one asked for) */
 	if (first_scene >= 0 && frame < 1400 && !memcmp(&a->m->ram[0x0a], "TSRAET", 6) && a->m->ram[0x2e] == 0 && !a->m->ram[0x2f]) a->m->ram[0x2e] = (uint8_t)first_scene;
-	if (frame < 1400) {
+	/* (with a colour to pick: until it is picked, as long as the select screen takes; Plus's comes later) */
+	static int color_base = -1, color_done = 0;
+	const uint8_t *seat0 = &a->m->ram[0x8300];
+	const bool choosing0 = !memcmp(seat0 + 0x0a, "LPSYLE", 6);
+	if (color_set >= 0 && color_base < 0 && frame >= 800 && choosing0 && !seat0[0x61]) color_base = frame;
+	if (color_set >= 0 && color_base >= 0 && frame > color_base + 60 + 24 * color_set + 30) color_done = 1;
+	if (frame < 1400 || (color_set >= 0 && !color_done && frame < 2400)) {
 		/* a coin, start, the character (the cursor to the right), the button */
 		if (frame >= 600 && frame < 608) coins &= ~0x04;
 		if (frame >= 640 && frame < 648) coins &= ~0x01;
@@ -141,12 +148,17 @@ void demo_frame(App *a, int frame)
 			}
 		for (int k = 0; k < character; k++)
 			if (frame >= 690 + 8 * k && frame < 694 + 8 * k) p[0] |= 0x01;
-		if ((frame >= 730 && frame < 738) || (frame >= 780 && frame < 788)) p[0] |= 0x80;
+		if (color_set < 0 && ((frame >= 730 && frame < 738) || (frame >= 780 && frame < 788))) p[0] |= 0x80;
 		if (color_set >= 0) {
-			/* the button opened the choice of colours (colors.c): to the right as many times, a look, and the button */
-			for (int k = 0; k < color_set; k++)
-				if (frame >= 830 + 24 * k && frame < 834 + 24 * k) p[0] |= 0x01;
-			if (frame >= 870 + 24 * color_set && frame < 876 + 24 * color_set) p[0] |= 0x80;
+			/* once the select screen listens: the button opens the choice of colours (colors.c), to the right as many
+			 * times, a look, and the button */
+			if (color_base >= 0) {
+				const int t = frame - color_base;
+				if (t >= 0 && t < 6) p[0] |= 0x80;
+				for (int k = 0; k < color_set; k++)
+					if (t >= 30 + 24 * k && t < 34 + 24 * k) p[0] |= 0x01;
+				if (t >= 60 + 24 * color_set && t < 66 + 24 * color_set) p[0] |= 0x80;
+			}
 			p[0] = colors_controls(a, 0, p[0]);
 		}
 	} else if (at < nsteps) {
@@ -337,6 +349,29 @@ void demo_frame(App *a, int frame)
 				me->state, a->m->ram[0x854e], me->x, me->y, me->z, me->left ? 'L' : 'R', p[0], third & 0x0f00 ? "H" : "", third & 0xf000 ? " S" : "", a->m->ram[0x8530] | (a->m->ram[0x8531] << 8), a->m->ram[0x853e] | (a->m->ram[0x853f] << 8), a->m->ram[0x8579], (int16_t)(a->m->ram[0x74] | (a->m->ram[0x75] << 8)), a->m->ram[0x8559], a->m->ram[0x856d], (int8_t)a->m->ram[0x8339], enemy_health, plus_bar(a->m, 0), plus_super(a->m), en ? en->state : "-");
 		if (next) { at++; step_frame = 0; }
 	}
+	if (cont_color >= 0 && frame >= 1400) {
+		/* (player 1 out of lives: a coin and start at the continue, then the colours as at the select screen) */
+		static int cont_base = -1, pick_base = -1;
+		if (!memcmp(seat0 + 0x0a, "OCTNNI", 6)) {
+			if (cont_base < 0) cont_base = frame;
+			const int t = frame - cont_base;
+			if (t >= 20 && t < 28) coins &= ~0x04;
+			if (t >= 50 && t < 58) coins &= ~0x01;
+		} else cont_base = -1;
+		if (choosing0 && !seat0[0x61] && pick_base < 0) pick_base = frame;
+		if (!choosing0) pick_base = -1;
+		uint8_t q0 = p[0];
+		if (pick_base >= 0 && cont_color >= 100) { const int t = frame - pick_base; (void)t; q0 = 0; }   /* (nothing pressed: the game takes the character when its count runs out) */
+		if (pick_base >= 0 && cont_color < 100) {   /* (100: no colours chosen, the button only) */
+			const int t = frame - pick_base;
+			q0 = 0;
+			if (t >= 10 && t < 16) q0 |= 0x80;
+			for (int k = 0; k < cont_color; k++)
+				if (t >= 40 + 24 * k && t < 44 + 24 * k) q0 |= 0x01;
+			if (t >= 70 + 24 * cont_color && t < 76 + 24 * cont_color) q0 |= 0x80;
+		}
+		p[0] = colors_controls(a, 0, q0);
+	}
 	if (four_players && frame >= 1400) {
 		static GameActor all[GAME_MAX_ACTORS];
 		const int na = game_actors(a->m, all, GAME_MAX_ACTORS);
@@ -385,7 +420,6 @@ void demo_frame(App *a, int frame)
 			p[q] = k;
 		}
 	}
-	if (frame >= 1400 && color_set >= 0) p[0] = colors_controls(a, 0, p[0]);   /* (the choice of colours again: a continue) */
 	in->p1_p2 = (uint16_t)((uint8_t)~p[0] | ((uint8_t)~p[1] << 8));
 	{
 		/* players three and four, their starts and coins in their own bytes */

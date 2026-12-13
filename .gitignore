@@ -22,3 +22,6 @@ __pycache__/
 /.serena/
 title_music_cache.bin
 art_cache.bin
+
+# working notes for Claude Code sessions (local only)
+CLAUDE.md

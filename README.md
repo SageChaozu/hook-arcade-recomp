@@ -1,13 +1,10 @@
-# Hook Recompiled: Native Edition
+# Hook Recompiled
 
-**Irem's 1992 arcade beat 'em up *Hook*, running natively on Windows, with its
-picture and sound made natively too.**
+**Irem's 1992 arcade beat 'em up *Hook*, running natively on Windows.**
 
-This is the experimental edition of
-[Hook Recompiled](https://github.com/SageChaozu/hook-arcade-recomp). The game's
-program is translated into C the same way (a *static recompilation*) and runs as
-a normal Windows program. Hook Recompiled runs it on a model of the arcade board,
-chip by chip. This edition goes further, the way N64 recompilations do:
+This isn't an emulator running the game. The arcade program was translated into C
+(a *static recompilation*) and runs as a normal Windows program, the way N64
+recompilations do. Since 0.5.0 the arcade board underneath it is native too:
 
 - **The picture** is drawn whole each frame by a new renderer, from what the game
   put in the video chips. So it can go **widescreen**, scale up with **edge
@@ -17,11 +14,12 @@ chip by chip. This edition goes further, the way N64 recompilations do:
 - **The game itself** can be helped along: **No Slowdown** when the screen is busy,
   and enemies that come in from further out in widescreen.
 
-With the new picture and sound at their defaults, the arcade game is still
-pixel-identical to MAME. The original board model is kept as a switch (`F9`
-picture, `F10` sound), for comparison and for checking. Everything from Hook
-Recompiled is here as well: online play for up to four players, the remixed
-**Plus** mode, training tools, a colour editor, save states, rewind and replays.
+With the native picture and sound (the defaults), the arcade game is still
+pixel-identical to MAME, frame for frame. The model of the arcade's chips that
+earlier versions ran on is kept as a switch (`F9` picture, `F10` sound), for
+comparison and for checking. On top of the arcade game you get online play for up
+to four players, an optional remixed **Plus** mode, training tools, a colour
+editor, save states, rewind and replays.
 
 <p align="center">
   <a href="https://www.youtube.com/watch?v=pPM_0_xGyS8" title="Watch the trailer on YouTube">
@@ -42,7 +40,7 @@ Recompiled is here as well: online play for up to four players, the remixed
 ## Contents
 
 - [Quick start](#quick-start)
-- [What this edition adds](#what-this-edition-adds)
+- [The native picture and sound](#the-native-picture-and-sound)
 - [The ROM set you need](#the-rom-set-you-need)
 - [Controls](#controls)
 - [The menus at a glance](#the-menus-at-a-glance)
@@ -63,7 +61,7 @@ Recompiled is here as well: online play for up to four players, the remixed
 
 ## Quick start
 
-1. **Download** the latest `Hook-Native-x.y.z-win64.zip` from the
+1. **Download** the latest `Hook-x.y.z-win64.zip` from the
    [Releases](../../releases) page and unzip it anywhere (for example
    `C:\Games\Hook`). Keep the files together, including the `assets` folder.
 2. **Run `hook.exe`.** If Windows SmartScreen warns about an unrecognised app,
@@ -85,11 +83,11 @@ Recompiled is here as well: online play for up to four players, the remixed
 
 ---
 
-## What this edition adds
+## The native picture and sound
 
 | Feature | Where | What it does |
 |---|---|---|
-| **Native renderer** | Settings → Video → **Renderer** (`F9`) | Draws each frame whole from the video chips' state. **Native** is the default; **Board** imitates the chips as Hook Recompiled does. Identical pictures at the arcade's size |
+| **Native renderer** | Settings → Video → **Renderer** (`F9`) | Draws each frame whole from the video chips' state. **Native** is the default; **Board** imitates the chips, as versions before 0.5.0 did. Identical pictures at the arcade's size |
 | **Filter** | Settings → Video → **Filter**, **Filter Scale** | The picture at 2×, 3× or 4× with smoothed pixel-art edges: **Sharp Edges** or **Soft Edges**. No new colours are made up. **Off** (the default) is the arcade's own pixels |
 | **High-Res HUD & Text** | Settings → Video | The players' panels and the game's writing get smooth edges at high resolution, even with the filter off |
 | **Widescreen** | Settings → Video → **Widescreen** | **16:10** or **16:9**: more of each scene to the sides. Enemies come in from further out so they don't appear in view. Menus stay 4:3 |
@@ -261,7 +259,7 @@ Everything can be rebound in **Settings → Controls**.
 | `F1` | Pause |
 | `F8` | Advance one frame |
 | `F3` | Reset the game (in Practice: Reset Training) |
-| `F2` | Show / hide hit boxes |
+| `F2` | Show / hide hit boxes (only on your screen) |
 | `F4` | Show the frame rate |
 | `F9` | Switch the picture between the native renderer and the board's |
 | `F10` | Switch the sound between the native driver and the board's |
@@ -355,7 +353,7 @@ join. Everyone needs the same ROM set, so check that your check words match.
   Online page, **Host Port** lets you pick a port your router may already allow:
   3074 (Xbox Live), 27015 (Steam), 7777, 25565 and others.
 
-**Native Edition settings online**
+**Picture and sound settings online**
 - Everyone needs this same release, and the same **Sound Driver** setting. If
   either differs, joining is refused with "has another version of Hook".
 - The host's **Widescreen** and **No Slowdown** apply to everyone. Filters, the
@@ -464,7 +462,8 @@ can switch any of those off, and turn on:
   practise combos on the same group as long as you like.
 
 Use Training's **Rules** setting to practise Arcade or Plus moves. Save states
-(`F5`/`F7`), rewind and frame advance (`F8`) all work.
+(`F5`/`F7`, or the in-game menu's **Save States** page), rewind and frame advance
+(`F8`) all work.
 
 **Display** (in-game menu, in any game: Arcade, Plus, Training and online) adds
 visual aids that never change the game. In Training they're on the same page as
@@ -496,6 +495,7 @@ only what they turned on.
 In game, choose your colours right after your character on the select screen,
 in any mode. When you continue or join a game already going, arrows appear beside
 your face in the HUD: Left and Right change the colours, and the face shows them.
+If you don't open them, you keep the colours you had (for the same character).
 Your portraits, in the HUD and on the select screen, wear your colours too.
 Two players can't wear the same colours on the same character. Colours work in
 every mode, show up for your opponents online and are kept in replays, and they
@@ -690,7 +690,7 @@ extras above.
 <summary><b>The picture or sound seems wrong</b></summary>
 
 Press `F9` (picture) or `F10` (sound) to switch to the board's way, which imitates
-the arcade's chips as Hook Recompiled does. If that fixes it, please report it,
+the arcade's chips, as versions before 0.5.0 did. If that fixes it, please report it,
 with where in the game it happened.
 </details>
 
@@ -746,8 +746,8 @@ minutes.
 ### 1. Get the source
 
 ```powershell
-git clone https://github.com/SageChaozu/hook-native.git
-cd hook-native
+git clone https://github.com/SageChaozu/hook-arcade-recomp.git
+cd hook-arcade-recomp
 ```
 
 ### 2. Translate the game from your ROM set
@@ -828,7 +828,7 @@ and `-DHOOK_ROM_JP=...` point at them elsewhere.
 ### 6. Package a release (optional)
 
 ```powershell
-pwsh tools/make_release.ps1                    # -> dist/Hook-Native-<version>-win64.zip
+pwsh tools/make_release.ps1                    # -> dist/Hook-<version>-win64.zip
 ```
 
 This zips `hook.exe`, `SDL2.dll`, `assets` and the licence files.
