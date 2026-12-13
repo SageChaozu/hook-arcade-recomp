@@ -330,6 +330,17 @@ void app_wide_apply(App *a, int margin)
 	v->hud_spread = margin > 0 && a->cfg.hud_edges && game_stage_up(a->m);
 }
 
+int app_wide_x(const App *a, int x, int y)
+{
+	const NvVideo *v = a->m->nv;
+	const int m = (v->pw - M92_SCREEN_W) / 2;
+	if (!v->hud_spread || !m) return x + m;
+	const bool bottom = y >= M92_SCREEN_H - NV_HUD_BOTTOM;
+	if (y >= NV_HUD_ROWS && !bottom) return x + m;
+	const int s = bottom ? m & ~1 : m;   /* (as hud_spread_row moves the HUD's halves) */
+	return x + (x < M92_SCREEN_W / 2 ? m - s : m + s);
+}
+
 void app_wide_picture(App *a, const uint32_t *shown, uint32_t *rgb)
 {
 	static uint32_t lut[0x2000];
@@ -343,7 +354,7 @@ void app_wide_picture(App *a, const uint32_t *shown, uint32_t *rgb)
 		for (int x = 0; x < pw; x++) d[x] = lut[wi[x] & 0x1fff];
 		/* what the frontend drew over the board's picture (its own colours are in the table) */
 		const uint32_t *s = &shown[y * M92_SCREEN_W], *f = &a->m->frame_rgb[y * M92_SCREEN_W];
-		for (int x = 0; x < M92_SCREEN_W; x++) if (s[x] != f[x]) d[m + x] = s[x];
+		for (int x = 0; x < M92_SCREEN_W; x++) if (s[x] != f[x]) d[app_wide_x(a, x, y)] = s[x];
 	}
 }
 

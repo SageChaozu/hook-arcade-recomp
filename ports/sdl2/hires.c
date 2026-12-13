@@ -52,7 +52,7 @@ const uint32_t *hires_picture(App *a, const uint32_t *shown, int scale, int *w, 
 	if (scale > 4) scale = 4;
 	const int how = a->cfg.filter == HIRES_OFF ? NV_SCALE_NEAREST : NV_SCALE_EDGES;
 	if (!nv_upscale(m->nv, scale, how, a->cfg.hires_text ? NV_SCALE_EDGES : how, hi_index)) return NULL;
-	const int PW = m->nv->pw ? m->nv->pw : M92_SCREEN_W, margin = (PW - M92_SCREEN_W) / 2;   /* (widescreen: wider, the board's picture in the middle) */
+	const int PW = m->nv->pw ? m->nv->pw : M92_SCREEN_W;   /* (widescreen: wider, the board's picture in the middle) */
 	const int W = PW * scale, H = M92_SCREEN_H * scale;
 	/* the palette as this frame shows it, with the players' own colours */
 	static uint32_t lut[0x2000];
@@ -68,7 +68,7 @@ const uint32_t *hires_picture(App *a, const uint32_t *shown, int scale, int *w, 
 				const int i = y * M92_SCREEN_W + x;
 				if (shown[i] == m->frame_rgb[i]) continue;
 				for (int yy = 0; yy < scale; yy++) {
-					uint32_t *d = pic + (y * scale + yy) * W + (x + margin) * scale;
+					uint32_t *d = pic + (y * scale + yy) * W + app_wide_x(a, x, y) * scale;
 					for (int xx = 0; xx < scale; xx++) d[xx] = shown[i];
 				}
 			}

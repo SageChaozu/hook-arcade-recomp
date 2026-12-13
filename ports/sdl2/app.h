@@ -178,6 +178,9 @@ void app_wide_apply(App *a, int margin);   /* the renderer's margin (and HUD) fo
 /* widescreen: the picture `rgb` (pw x 240) from the renderer's wide frame, the board's picture as shown (`shown`, 320
  * wide: what was drawn over it kept) in the middle */
 void app_wide_picture(App *a, const uint32_t *shown, uint32_t *rgb);
+/* where a dot the frontend drew over the board's picture at (x, y) goes in the wider picture: x + margin, or, in the HUD's
+ * rows while it is spread to the edges, with its half of the HUD (the super bar under its player's health bar) */
+int app_wide_x(const App *a, int x, int y);
 
 /* the picture at a higher resolution (hires.c), from the native renderer's planes */
 enum { HIRES_OFF, HIRES_SHARP, HIRES_SOFT, HIRES_COUNT };
