@@ -24,6 +24,7 @@
  */
 #include "ng_wide.h"
 #include "m92.h"
+#include "nv_video.h"
 #include <string.h>
 
 #define SCREEN_LEFT 96          /* X of the screen's left edge */
@@ -161,4 +162,26 @@ void ng_wide_hook(M92 *m, uint32_t actor_entry, int shift)
 	m->main.hook_pc = actor_entry;
 	m->main.hook_ctx = m;
 	m->main.on_hook = first_run;
+}
+
+/* ---- scenery ---------------------------------------------------------------------------------------------------
+
+Stage 1, scene 0 (root task "STGE11", scene E002E = 0): its map (World BB00:05A8) begins with the same booth twice (map
+columns 0-3 and 4-7, 32 dots each), and the camera (E0064, 8 at the start) begins at column 4: the board's x is the
+scene's x less 128 less the camera. Column 3 ends in the left half of a star sign ("DEAR", tiles 0D44-0D52 in palette
+6, its tip in 0D1A/0D1E/0D22 at the next column) that is whole further on (column 7, then column 8's half), but here the
+next booth begins over it: on the arcade's screen never seen, in a margin half a sign. Its tiles there (scene x 112-136)
+are drawn from the planks just left of it (scene x 108-112), over and over: the wall's planks run across. */
+void ng_wide_scenery(const M92 *m, NvVideo *v)
+{
+	static const uint16_t star[] = { 0x0d44, 0x0d45, 0x0d48, 0x0d49, 0x0d4d, 0x0d26, 0x0d51, 0x0d52, 0x0d1a, 0x0d1e, 0x0d22 };
+	v->patch.bx = NV_NO_PATCH;
+	if (!v->margin || memcmp(&m->ram[0x0a], "TSEG11", 6) || m->ram[0x2e] != 0) return;
+	const int camera = (int16_t)(m->ram[0x64] | (m->ram[0x65] << 8));
+	v->patch.bx = 112 - 128 - camera;
+	v->patch.width = 24;
+	v->patch.donor_bx = v->patch.bx - 4;
+	v->patch.donor_w = 4;
+	v->patch.ncodes = (int)(sizeof(star) / sizeof(star[0]));
+	memcpy(v->patch.codes, star, sizeof(star));
 }

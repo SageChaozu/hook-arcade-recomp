@@ -26,6 +26,13 @@ struct M92;
  * hook away. */
 void ng_wide_hook(struct M92 *m, uint32_t actor_entry, int shift);
 
+struct NvVideo;
+
+/* Scenery the arcade's screen never showed but a wider one does, mended for the frame to come (v->patch; nothing in the
+ * game changes). Stage 1's first scene begins with a booth left of the screen whose star sign is cut in half by the next
+ * booth: its half is painted over with the planks beside it. */
+void ng_wide_scenery(const struct M92 *m, struct NvVideo *v);
+
 #ifdef __cplusplus
 }
 #endif

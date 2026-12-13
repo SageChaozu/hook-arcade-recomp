@@ -44,6 +44,15 @@ typedef struct NvRegs {
 	uint32_t layer_mask;            /* the frontend's debug mask: bits 0-2 playfields, 3 sprites */
 } NvRegs;
 
+/* widescreen: scenery the arcade's screen never showed, mended where the left margin shows it (the near playfield, 1): in the
+ * board's x [bx, bx + width) (and under 0), each tile whose code is one of `codes` is drawn instead from the dots
+ * [donor_bx, donor_bx + donor_w) of the same row, over and over (ng_wide_scenery says what and where) */
+typedef struct NvPatch {
+	int bx, width, donor_bx, donor_w;   /* bx NV_NO_PATCH: none */
+	int ncodes;
+	uint16_t codes[16];
+} NvPatch;
+
 typedef struct NvBand {
 	int16_t y0, y1;                 /* bitmap rows [y0, y1) within M92_VIS_Y0..M92_VIS_Y1 */
 	uint8_t vram, sprites;          /* which snapshots it read */
@@ -63,6 +72,7 @@ typedef struct NvFrame {
 #define NV_MAX_W 432
 #define NV_MAX_MARGIN ((NV_MAX_W - M92_SCREEN_W) / 2)
 #define NV_HUD_ROWS 40              /* the players' panels, at the top */
+#define NV_NO_PATCH (-100000)
 #define NV_HUD_BOTTOM 16            /* the time bar and the credits, at the bottom */
 
 /* The planes, as last drawn (NvVideo.pw x M92_SCREEN_H). Each pixel is a key: the palette index (bits 0-12) and
@@ -99,6 +109,7 @@ typedef struct NvVideo {
 	int pw;                         /* the planes' width as last drawn: 320 + 2 * margin */
 	int hud_spread;                 /* widescreen: the HUD (playfield 0's first NV_HUD_ROWS and last NV_HUD_BOTTOM rows) spread to the edges, in the planes
 	                                 * and wide_index only (the frontend says when: a stage being played) */
+	NvPatch patch;                  /* scenery mended in the left margin (the frontend sets it each frame) */
 	int drawn_bands;                /* the bands of the frame last drawn (still in `frame` until the next capture) */
 	uint16_t wide_index[NV_MAX_W * M92_SCREEN_H];   /* the frame, pw wide (when margin > 0) */
 } NvVideo;

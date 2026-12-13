@@ -160,10 +160,9 @@ void rewind_clear(App *a);
 /* overlay.c */
 void overlay_text(uint32_t *fb, int w, int h, int x, int y, const char *s, uint32_t color);
 void app_message(App *a, const char *fmt, ...);
-/* the display aids (GSHOW_*: hit boxes, enemy health, inputs, state names) as they are shown now: in Training and Practice
- * only (the setting is kept, but an Arcade, Plus or online game shows none of them) */
+/* the display aids (GSHOW_*: hit boxes, enemy health, inputs, state names) as they are shown now: in any game (Training,
+ * Practice, Arcade, Plus, online, replays). Drawn on this screen only: the game is not changed */
 int app_show(const App *a);
-bool app_aids_allowed(const App *a);
 void app_renderer_toggle(App *a);   /* board <-> native (F9, the Video menu) */
 void app_sound_toggle(App *a);      /* the sound board <-> the native sound driver (F10, the Audio menu) */
 void app_music_pack_next(App *a, int dir);   /* the next music pack in packs/ (or none) */

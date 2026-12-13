@@ -22,6 +22,7 @@
 #include "cpu/v35.h"
 #include "hook_sound_decrypt.h"
 #include "foe_bar.h"
+#include "native/ng_wide.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -289,13 +290,15 @@ void app_game_frame(App *a)
 	}
 }
 
-bool app_aids_allowed(const App *a) { return a->mode == MODE_GAME && (a->sess.training || practice_on()) && !replay_playing(); }
-int app_show(const App *a) { return app_aids_allowed(a) ? a->cfg.show : 0; }
+int app_show(const App *a)
+{
+	/* in any game (Training, Practice, Arcade, Plus, online, replays): drawn on this screen only */
+	return a->mode != MODE_LAUNCHER ? a->cfg.show : 0;
+}
 
-/* F2: the hit boxes, where the display aids are offered */
+/* F2: the hit boxes */
 static void toggle_boxes(App *a)
 {
-	if (!app_aids_allowed(a)) { app_message(a, "HIT BOXES: IN TRAINING AND PRACTICE"); return; }
 	a->cfg.show ^= GSHOW_BOXES;
 	app_message(a, a->cfg.show & GSHOW_BOXES ? "HIT BOXES ON" : "HIT BOXES OFF");
 }
@@ -343,6 +346,7 @@ void app_wide_apply(App *a, int margin)
 	v->margin = margin;
 	/* the HUD split to the edges only while a stage is played (playfield 0 is the title, the maps... otherwise) */
 	v->hud_spread = margin > 0 && a->cfg.hud_edges && game_stage_up(a->m);
+	ng_wide_scenery(a->m, v);   /* (scenery the arcade never showed, mended in the margin) */
 }
 
 int app_wide_x(const App *a, int x, int y)
@@ -874,6 +878,7 @@ static void net_run(void *ctx, const uint8_t inputs[NP_MAX_PLAYERS], bool presen
 	app_game_frame(a);
 	a->m->no_draw = false;
 	a->frames_run++;
+	if (presented && (app_show(a) & GSHOW_HEALTH)) foe_bar_track(a);   /* (Enemy Health, for this player's screen; not the frames run again) */
 	if (!presented) {
 		/* a frame run again after a correction: its sound was heard already */
 		float tmp[4096];
@@ -1670,7 +1675,7 @@ static int run_headless(App *a, int frames, const char *dump)
 		if (filter_arg > 0 || hires_text_arg) { int hw, hh; hires_picture(a, a->m->frame_rgb, filter_scale_arg ? filter_scale_arg : 4, &hw, &hh); }   /* (as a player would have it: its cost shows in the speed) */
 		if (i + 1 == sprites_frame) dump_sprites(a);
 		const int debug_show = getenv("HOOK_DEBUG_SHOW") ? atoi(getenv("HOOK_DEBUG_SHOW")) : 0;
-		if (debug_show & GSHOW_HEALTH) { a->frames_run = (uint64_t)i + 1; foe_bar_track(a); }   /* (debug: Training's Enemy Health) */
+		if (debug_show & GSHOW_HEALTH) { a->frames_run = (uint64_t)i + 1; foe_bar_track(a); }   /* (debug: Enemy Health) */
 		for (int k = 0; k < ndump; k++)
 			if (dump_list[k] == i + 1) {
 				char path[1100];
@@ -1768,6 +1773,7 @@ static int run_headless(App *a, int frames, const char *dump)
 	if (vwav) { fseek(vwav, 0, SEEK_SET); wav_header(vwav, vwav_samples); fclose(vwav); }
 	if (wav) { fseek(wav, 0, SEEK_SET); wav_header(wav, wav_samples); fclose(wav); }
 	double secs = (double)(SDL_GetPerformanceCounter() - t0) / (double)SDL_GetPerformanceFrequency();
+	if (getenv("HOOK_FOE_SHEET")) foe_bar_sheet(getenv("HOOK_FOE_SHEET"));   /* (debug: the portraits' figures) */
 	printf("%d frames in %.2f s (%.0f fps); main: %llu cycles, %llu interpreted; sound: %llu cycles, %llu interpreted\n",
 		frames, secs, frames / secs,
 		(unsigned long long)a->m->main.total_cycles, (unsigned long long)a->m->main.interp_steps,
@@ -2089,7 +2095,7 @@ int main(int argc, char **argv)
 				}
 				a->frames_run++;
 				fps_frames++;
-				if (app_show(a) & GSHOW_HEALTH) foe_bar_track(a);   /* (Training's Enemy Health: who hit whom) */
+				if (app_show(a) & GSHOW_HEALTH) foe_bar_track(a);   /* (Enemy Health: who hit whom) */
 			}
 			push_audio = runs && !a->fast_forward && !a->rewinding;
 		}

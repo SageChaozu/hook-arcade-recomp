@@ -1,4 +1,4 @@
-/* foe_bar.c - Training's Enemy Health aid: the enemy a player hit last, its portrait and life bar under that player's panel.
+/* foe_bar.c - the Enemy Health display (Display or Training & Display, in any game; drawn on this screen only): the enemy a player hit last, its portrait and life bar under that player's panel.
  *
  * Who hit whom: an enemy keeps its health in the word at +0x6E and the kind of the player who hit it last at +0x57
  * (0-4, the player's own +0x5A). The frontend looks at every enemy once a frame; when one's health has gone down, the
@@ -6,29 +6,31 @@
  * most it was seen with since it came. Nothing here is written to the game: replays, online games and MAME parity are
  * as they were.
  *
- * Portraits: the enemy's own picture (the sprite definitions of the frame its script is at, in the ROM, with its
- * palette), drawn facing right and cut about its head: the top of the figure, centred on it. Taken the first time
- * each kind of enemy is seen standing (not hurt), made again only for another kind or another palette, and kept for
- * the session (nothing is written to disk: it is made from the ROM as the game plays). The 1992 pixels as they are.
+ * Portraits: the enemy's own picture (the sprite definitions of the frame its script is at, in the ROM), drawn facing
+ * right and cut about its head. Kept as the sprite's pens, one for each kind of enemy, taken the first time one is seen
+ * standing (not hurt), for the session (nothing is written to disk: it is made from the ROM as the game plays). Its
+ * colours are the enemy's own palette as it is now (so the colour variants of a kind each show theirs, and one coming
+ * in out of the dark is not caught black). The 1992 pixels as they are.
  */
 #include "foe_bar.h"
 #include "app.h"
 #include <string.h>
 #include <stdlib.h>
+#include <stdio.h>
 
 #define W M92_SCREEN_W
 #define H M92_SCREEN_H
 #define OBJS 0x80                 /* the objects E0300-E82FF */
 #define FOE_HOLD 300              /* frames the display stays after the last hit (5 s) */
 #define ENEMY_KINDS 37
-#define PW 20                     /* the portrait's inside */
-#define PH 20
-#define BAR_LEN 46
+#define PW 14                     /* the portrait's inside: with its edge 16x16, as the game's own portraits in the panels */
+#define PH 14
+#define BAR_LEN 48                 /* (its end in line with the panel's health bar) */
 #define PORTRAITS 48
 
 static const uint32_t EDGE = 0x9cadff, SHADOW = 0x313194;   /* the game's panel colours */
 
-typedef struct Portrait { uint32_t key; int used; uint32_t px[PW * PH]; } Portrait;   /* px: 0 = clear */
+typedef struct Portrait { uint32_t key; int used; uint8_t pen[PW * PH]; } Portrait;   /* pen 0: clear */
 static Portrait portraits[PORTRAITS];
 static int portrait_clock;
 
@@ -36,7 +38,7 @@ typedef struct Seen { uint8_t kind, enemy; int16_t hp, full; uint32_t gen; } See
 static Seen seen[OBJS];
 static uint32_t gen_count;
 
-typedef struct Foe { int on; unsigned obj; uint32_t gen; int hp, full; uint64_t last; uint32_t key; } Foe;
+typedef struct Foe { int on; unsigned obj; uint32_t gen; int hp, full; uint64_t last; uint32_t key; uint16_t pal[16]; } Foe;   /* pal: its colours (xBGR 555) */
 static Foe foe[GAME_PLAYERS];
 
 static uint64_t last_frame;
@@ -56,14 +58,17 @@ static bool is_enemy(const M92 *m, unsigned o, uint32_t code)
 	return c == code && m->ram[o + 0x5a] < ENEMY_KINDS;
 }
 
-/* the portrait's key: the kind, and the palette it is drawn with */
-static uint32_t portrait_key(const M92 *m, unsigned o)
+/* the portrait's key: the enemy's kind */
+static uint32_t portrait_key(const M92 *m, unsigned o) { return 0x100u | m->ram[o + 0x5a]; }
+
+/* its colours as they are now */
+static void foe_colours(const M92 *m, unsigned o, uint16_t pal[16])
 {
 	const unsigned slot = m->ram[o + 0x11];
-	uint32_t k = 2166136261u ^ m->ram[o + 0x5a];
-	for (int i = 0; i < 16; i++) k = (k ^ m->palette[(slot * 16 + (unsigned)i) & 0x1fff]) * 16777619u;
-	return k | 1;
+	for (int i = 0; i < 16; i++) pal[i] = m->palette[(slot * 16 + (unsigned)i) & 0x1fff];
 }
+
+static uint32_t rgb555(unsigned v) { return ((v & 31) << 3) << 16 | (((v >> 5) & 31) << 3) << 8 | (((v >> 10) & 31) << 3); }
 
 static Portrait *portrait_find(uint32_t key)
 {
@@ -71,8 +76,8 @@ static Portrait *portrait_find(uint32_t key)
 	return NULL;
 }
 
-/* one sprite definition (as the game's objects use them) into buf (bw x bh), the feet at (fx, fy), facing right */
-static void def_draw(M92 *m, uint32_t *buf, int bw, int bh, unsigned defp, int fx, int fy, unsigned slot)
+/* one sprite definition (as the game's objects use them) into buf (bw x bh: pens, 0 clear), the feet at (fx, fy), facing right */
+static void def_draw(M92 *m, uint32_t *buf, int bw, int bh, unsigned defp, int fx, int fy)
 {
 	const uint8_t *rom = m->rom;
 	const uint32_t seg = (defp & 1) ? 0x70400u : 0x60400u;
@@ -93,18 +98,64 @@ static void def_draw(M92 *m, uint32_t *buf, int bw, int bh, unsigned defp, int f
 						if (!pen) continue;
 						const int X = fx + tx + px, Y = fy - 1 - (base + 15 - py);
 						if (X < 0 || X >= bw || Y < 0 || Y >= bh) continue;
-						const unsigned v = m->palette[(slot * 16 + pen) & 0x1fff];
-						buf[Y * bw + X] = 0xff000000u | ((v & 31) << 3) << 16 | (((v >> 5) & 31) << 3) << 8 | (((v >> 10) & 31) << 3);
+						buf[Y * bw + X] = pen;
 					}
 			}
 		if (cols > 1) { i += cols - 1; e += 8u * (unsigned)(cols - 1); }
 	}
 }
 
+#define PICK_TRIES 600   /* frames an enemy kind is looked at for a good pose before any will do */
+static int tries[ENEMY_KINDS];
+
+/* a run of 5 dots or more in row y of the figure (bw wide) that reaches into [lo, hi]: its ends (r1 the last dot) */
+static bool wide_run(const uint32_t *buf, int bw, int y, int lo, int hi, int *r0, int *r1)
+{
+	for (int x = 0; x < bw; ) {
+		if (!buf[y * bw + x]) { x++; continue; }
+		int e = x;
+		while (e < bw && buf[y * bw + e]) e++;
+		if (e - x >= 5 && e - 1 >= lo && x <= hi) { *r0 = x; *r1 = e - 1; return true; }
+		x = e;
+	}
+	return false;
+}
+
+static int cmp_int(const void *a, const void *b) { return *(const int *)a - *(const int *)b; }
+static int median(int *v, int n) { qsort(v, (size_t)n, sizeof(int), cmp_int); return v[n / 2]; }
+
+/* debug (HOOK_FOE_SHEET=file.ppm, headless): every enemy whose portrait was made, whole, with the portrait's place marked */
+enum { FIG = 160, FIGH = 256, FIGS = 64 };   /* (the figure's buffer in portrait_make) */
+static uint32_t (*figs)[FIG * FIGH];
+static int fig_n, fig_crop[FIGS][2];
+
+void foe_bar_sheet(const char *path)
+{
+	if (!figs || !fig_n) return;
+	const int per = 8, sw = per * FIG, sh = ((fig_n + per - 1) / per) * FIGH;
+	FILE *f = fopen(path, "wb");
+	if (!f) return;
+	fprintf(f, "P6\n%d %d\n255\n", sw, sh);
+	for (int y = 0; y < sh; y++)
+		for (int x = 0; x < sw; x++) {
+			const int i = (y / FIGH) * per + x / FIG, fx = x % FIG, fy = y % FIGH;
+			uint32_t c = 0x204060;
+			if (i < fig_n) {
+				const int cx = fig_crop[i][0], cy = fig_crop[i][1];
+				const bool edge = (fx == cx - 1 || fx == cx + PW) && fy >= cy - 1 && fy <= cy + PH
+					|| (fy == cy - 1 || fy == cy + PH) && fx >= cx - 1 && fx <= cx + PW;
+				if (edge) c = 0xff00ff;
+				else if (figs[i][fy * FIG + fx]) c = figs[i][fy * FIG + fx] & 0xffffff;   /* (FIG wide rows) */
+			}
+			fputc((int)(c >> 16) & 255, f); fputc((int)(c >> 8) & 255, f); fputc((int)c & 255, f);
+		}
+	fclose(f);
+}
+
 /* the enemy at object o, as it stands now, into a new portrait (false: not at a picture just now) */
 static bool portrait_make(M92 *m, unsigned o, uint32_t key)
 {
-	enum { BW = 160, BH = 160 };
+	enum { BW = FIG, BH = FIGH };   /* (tall enough for the giants) */
 	static uint32_t buf[BW * BH];
 	const uint32_t rec = ((uint32_t)r16(m, o + 0x32) << 4) + r16(m, o + 0x30);
 	if (rec + 0x40 >= 0x100000 || m->rom[rec] >= 0xeb || !m->rom[rec + 0xc] || m->rom[rec + 0xc] > 4) return false;
@@ -114,20 +165,76 @@ static bool portrait_make(M92 *m, unsigned o, uint32_t key)
 		const int count = m->rom[q];
 		for (int i = 0; i < count && i < 6; i++) {
 			const unsigned def = m->rom[q + 1 + 2 * i] | (m->rom[q + 2 + 2 * i] << 8);
-			if (def >= 0x100) def_draw(m, buf, BW, BH, def, BW / 2, BH - 8, m->ram[o + 0x11]);
+			if (def >= 0x100) def_draw(m, buf, BW, BH, def, BW / 2, BH - 8);
 		}
 		q += 1 + 2u * (unsigned)count;
 	}
-	/* the head: the figure's top, across the middle of what is there in its first rows */
-	int top = -1;
-	for (int y = 0; y < BH && top < 0; y++)
-		for (int x = 0; x < BW; x++) if (buf[y * BW + x]) { top = y; break; }
+	/* The figure's box; then the head: a frame where the enemy stands upright with nothing raised over its head (after
+	 * PICK_TRIES frames without one, any frame does); its body's axis (the middle of what is there from a quarter to
+	 * six tenths down); the head's top (the first row with a run of 5 dots or more near the axis: not a blade's tip or
+	 * a strand of hair); its middle (the middle of the widest run near the axis, over its first 15 rows); and the window
+	 * a little lower on a tall or broad figure (eyes to chin, not a hat or a scalp). */
+	int top = -1, bottom = -1, left = BW, right = -1;
+	for (int y = 0; y < BH; y++)
+		for (int x = 0; x < BW; x++)
+			if (buf[y * BW + x]) { if (top < 0) top = y; bottom = y; if (x < left) left = x; if (x > right) right = x; }
 	if (top < 0) return false;
-	long sum = 0, cnt = 0;
-	for (int y = top; y < top + PH && y < BH; y++)
-		for (int x = 0; x < BW; x++) if (buf[y * BW + x]) { sum += x; cnt++; }
-	if (cnt < 24) return false;   /* (a sliver: not a figure) */
-	const int cx = (int)(sum / cnt), x0 = cx - PW / 2, y0 = top > 1 ? top - 1 : 0;
+	const int fh = bottom - top + 1, fw = right - left + 1;
+	if (fh < 12) return false;   /* (a sliver: not a figure) */
+	const bool any = ++tries[m->ram[o + 0x5a] % ENEMY_KINDS] > PICK_TRIES;
+	if (!any && fh * 10 < fw * 12) return false;   /* (lying, crawling, spinning) */
+	static int xs[BW * BH / 4];
+	int nx = 0;
+	for (int y = top + fh / 4; y <= top + fh * 6 / 10; y++)
+		for (int x = 0; x < BW && nx < (int)(sizeof(xs) / sizeof(xs[0])); x++) if (buf[y * BW + x]) xs[nx++] = x;
+	if (!nx) return false;
+	const int axis = median(xs, nx);
+	/* (a head is solid: its run stays 5 dots wide for 6 rows in the same columns, which a weapon's crossbar or prongs,
+	 * a spear held up or a hand do not) */
+	int head = -1;
+	for (int y = top; y <= bottom - 5 && head < 0; y++) {
+		int r0, r1;
+		if (!wide_run(buf, BW, y, axis - 10, axis + 10, &r0, &r1)) continue;
+		int k = 1;
+		for (int a0, a1; k < 6 && wide_run(buf, BW, y + k, r0 - 2, r1 + 2, &a0, &a1); k++) {}
+		if (k == 6) head = y;
+	}
+	if (head < 0) return false;
+	if (!any && head - top > 6) return false;   /* (a weapon or arms raised over the head) */
+	int cs[15], nc = 0;
+	for (int y = head; y < head + 15 && y < BH; y++) {
+		int best = 0, mid = 0;
+		for (int x = 0; x < BW; ) {
+			if (!buf[y * BW + x]) { x++; continue; }
+			int e = x;
+			while (e < BW && buf[y * BW + e]) e++;
+			if (e > axis - 10 && x <= axis + 10 && e - x > best) { best = e - x; mid = (x + e - 1) / 2; }
+			x = e;
+		}
+		if (best) cs[nc++] = mid;
+	}
+	const int cx = nc ? median(cs, nc) : axis;
+	const int drop = fh >= 100 ? 8 : fw > 70 ? 3 : fh >= 70 ? 4 : 0;   /* (giants, broad bosses, tall men: eyes to chin) */
+	/* the few who never stand without something over their heads, in the pose they keep (by its height) */
+	static const struct { uint8_t kind; uint8_t min_fh; int8_t dx, dy; } held[] = {
+		{ 18, 85, 0, 13 },     /* the spearman, his spear held up over his head */
+		{ 10, 110, -13, 29 },  /* the green boss, his trident raised */
+		{ 34, 0, 0, -5 },      /* the one with a sack over his head: the sack's top too */
+	};
+	int dx = 0, dy = 0;
+	for (size_t i = 0; i < sizeof(held) / sizeof(held[0]); i++)
+		if (held[i].kind == m->ram[o + 0x5a] && fh >= held[i].min_fh) { dx = held[i].dx; dy = held[i].dy; }
+	int y0 = head + 1 + drop + dy;   /* (a little under the head's top: eyes to chin, not the hair) */
+	if (y0 + PH > bottom + 1) y0 = bottom + 1 - PH;
+	if (y0 < 0) y0 = 0;
+	const int x0 = cx - PW / 2 + dx;
+	if (getenv("HOOK_FOE_SHEET") && (figs || (figs = calloc(FIGS, sizeof(*figs)))) && fig_n < FIGS) {   /* (debug) */
+		uint16_t pal[16];
+		foe_colours(m, o, pal);
+		for (int i = 0; i < BW * BH; i++) figs[fig_n][i] = buf[i] ? 0xff000000u | rgb555(pal[buf[i] & 15]) : 0;
+		fig_crop[fig_n][0] = x0; fig_crop[fig_n][1] = y0;
+		fig_n++;
+	}
 	Portrait *p = &portraits[0];
 	for (int i = 1; i < PORTRAITS; i++) if (portraits[i].used < p->used) p = &portraits[i];   /* (the least lately used) */
 	p->key = key;
@@ -135,7 +242,7 @@ static bool portrait_make(M92 *m, unsigned o, uint32_t key)
 	for (int y = 0; y < PH; y++)
 		for (int x = 0; x < PW; x++) {
 			const int X = x0 + x, Y = y0 + y;
-			p->px[y * PW + x] = X >= 0 && X < BW && Y < BH ? buf[Y * BW + X] : 0;
+			p->pen[y * PW + x] = (uint8_t)(X >= 0 && X < BW && Y < BH ? buf[Y * BW + X] : 0);
 		}
 	return true;
 }
@@ -158,8 +265,9 @@ void foe_bar_track(App *a)
 		if (!s->enemy || s->kind != kind || hp > s->hp) {   /* someone new here (or healed: as new) */
 			s->enemy = 1; s->kind = kind; s->hp = s->full = (int16_t)hp; s->gen = ++gen_count;
 		}
-		/* its portrait, taken when it stands (not hurt) */
-		if (hp > 0 && !m->ram[o + 0x6a]) {
+		/* its portrait: from a frame where it stands upright with nothing raised over its head (portrait_make looks;
+		 * reeling from a hit counts: a boss that keeps its weapon up lowers it then) */
+		if (hp > 0) {
 			const uint32_t key = portrait_key(m, o);
 			Portrait *p = portrait_find(key);
 			if (p) p->used = ++portrait_clock;
@@ -178,7 +286,7 @@ void foe_bar_track(App *a)
 		}
 		s->hp = (int16_t)hp;
 		for (int p = 0; p < GAME_PLAYERS; p++)
-			if (foe[p].on && foe[p].obj == i && foe[p].gen == s->gen) { foe[p].hp = hp; foe[p].full = s->full; }
+			if (foe[p].on && foe[p].obj == i && foe[p].gen == s->gen) { foe[p].hp = hp; foe[p].full = s->full; foe_colours(m, o, foe[p].pal); }
 	}
 }
 
@@ -221,20 +329,20 @@ void foe_bar_draw(App *a, uint32_t *fb, uint8_t *hud)
 		const int place = hud_place(fb, p);
 		if (place < 0) continue;
 		/* under the player's panel: the portrait in a frame, the bar beside it */
-		const int x0 = place - 21, y0 = 41;
+		const int x0 = place - 21, y0 = 40;   /* (the edge y 40-55, its shadow 56: under the panel's flames) */
 		for (int y = -1; y <= PH; y++)
 			for (int x = -1; x <= PW; x++) {
 				uint32_t c;
 				if (x < 0 || x == PW || y < 0 || y == PH) c = EDGE;
 				else {
 					const Portrait *pt = portrait_find(f->key);
-					const uint32_t px = pt ? pt->px[y * PW + x] : 0;
-					c = px ? px & 0xffffff : inside[((x + y) >> 1) & 1];
+					const unsigned pen = pt ? pt->pen[y * PW + (PW - 1 - x)] : 0;   /* (mirrored: the enemy looks left, as it faces the players) */
+					c = pen ? rgb555(f->pal[pen]) : inside[((x + y) >> 1) & 1];
 				}
 				put(fb, hud, x0 + 1 + x, y0 + 1 + y, c);
 			}
 		for (int x = 0; x <= PW + 1; x++) put(fb, hud, x0 + x, y0 + PH + 2, SHADOW);   /* (its shadow) */
-		const int bx = x0 + PW + 5, by = y0 + 8;
+		const int bx = x0 + PW + 5, by = y0 + 4;   /* (the bar y 44-51: beside the portrait's middle) */
 		const int hp = f->hp > 0 ? f->hp : 0, full = f->full > 0 ? f->full : 1;
 		const int fill = hp >= full ? BAR_LEN : (hp * BAR_LEN + full - 1) / full;
 		for (int y = 0; y < 8; y++)

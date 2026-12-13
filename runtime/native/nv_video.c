@@ -12,7 +12,9 @@
 
 NvVideo *nv_create(void)
 {
-	return (NvVideo *)calloc(1, sizeof(NvVideo));
+	NvVideo *v = (NvVideo *)calloc(1, sizeof(NvVideo));
+	if (v) v->patch.bx = NV_NO_PATCH;
+	return v;
 }
 
 struct NvHires {
@@ -110,6 +112,8 @@ static inline uint16_t vword(const uint8_t *vram, unsigned word)
 
 static inline int wrap(int v, int n) { return ((v % n) + n) % n; }
 
+static const NvPatch *row_patch;   /* the scenery mended in this row (playfield 1, widescreen), or NULL */
+
 /* playfield `layer` over bitmap row y into its plane */
 /* playfield `layer` over bitmap row y into `pf`, `pw` pixels from the board's x -margin */
 static void playfield_row(uint16_t *pf, int pw, int margin, const uint8_t *tiles, const NvRegs *r, const uint8_t *vram, int layer, int y)
@@ -129,8 +133,18 @@ static void playfield_row(uint16_t *pf, int pw, int margin, const uint8_t *tiles
 	const int trow = ty >> 3, py = ty & 7;
 	const uint16_t bank = (uint16_t)((r->videocontrol >> 7) & 0x180);
 
+	const NvPatch *pa = row_patch;
+	const int pa0 = pa ? pa->bx : 0, pa1 = pa ? (pa->bx + pa->width < 0 ? pa->bx + pa->width : 0) : 0;   /* (the left margin only) */
 	for (int sx = 0; sx < pw; ) {
-		const int tx = wrap(sx - margin + M92_VIS_X0 - xscroll, width);
+		const int bx = sx - margin;
+		int tx = wrap(bx + M92_VIS_X0 - xscroll, width);
+		const int mend = pa && bx >= pa0 && bx < pa1;
+		if (mend) {
+			/* a tile to mend: the dots from the donor instead */
+			const unsigned c = vword(vram, 2u * (unsigned)(trow * cols + (tx >> 3)) + base) & 0x7fff;
+			for (int i = 0; i < pa->ncodes; i++)
+				if (c == pa->codes[i]) { tx = wrap(pa->donor_bx + (bx - pa0) % pa->donor_w + M92_VIS_X0 - xscroll, width); break; }
+		}
 		const int px = tx & 7;
 		const unsigned w0 = 2u * (unsigned)(trow * cols + (tx >> 3)) + base;
 		const uint16_t attr = vword(vram, w0 + 1);
@@ -141,6 +155,8 @@ static void playfield_row(uint16_t *pf, int pw, int margin, const uint8_t *tiles
 		const uint8_t *src = &tiles[code * 64 + (flipy ? 7 - py : py) * 8];
 		int n = 8 - px;
 		if (sx + n > pw) n = pw - sx;
+		if (mend) n = 1;   /* (a dot at a time there) */
+		else if (pa && bx < pa0 && bx + n > pa0 && pa0 < pa1) n = pa0 - bx;
 		for (int k = 0; k < n; k++) {
 			const uint8_t pen = src[flipx ? 7 - (px + k) : px + k];
 			if (rl[pen]) pf[sx + k] = (uint16_t)(rl[pen] | (color + pen));
@@ -257,8 +273,11 @@ void nv_render(NvVideo *v, M92 *m, uint16_t *out)
 		const uint8_t *vram = f->vram[band->vram];
 		for (int y = band->y0; y < band->y1; y++)
 			for (int layer = 2; layer >= 0; layer--)
-				if (band->r.layer_mask & (1u << layer))
+				if (band->r.layer_mask & (1u << layer)) {
+					row_patch = layer == 1 && margin && v->patch.bx != NV_NO_PATCH && v->patch.donor_w > 0 ? &v->patch : NULL;
 					playfield_row(&p->key[layer][(y - M92_VIS_Y0) * pw], pw, margin, tiles, &band->r, vram, layer, y);
+					row_patch = NULL;
+				}
 		if (!(band->r.videocontrol & 0x80) && (band->r.layer_mask & 8))
 			sprites_band(p, pw, margin, sprite_gfx, &band->r, f->sprites[band->sprites], band->y0, band->y1);
 	}
