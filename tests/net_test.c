@@ -192,8 +192,16 @@ static uint8_t stages_input(Peer *p, int frame)
 		} else {
 			/* the screen held for enemies the bot does not aim at (in the air, out of reach, or held over a
 			 * player's head: it once waited for ever with one held up, never thrown): to the middle, hitting */
-			if (me->x > 262) v |= NPB_LEFT;
-			else if (me->x < 250) v |= NPB_RIGHT;
+			int target = 256;
+			/* (an enemy standing off to one side, beyond where the bot aims: toward it, as a person would go and look) */
+			int gap = 1 << 30;
+			for (int i = 0; i < n; i++) {
+				const GameActor *e = &act[i];
+				if (e->player >= 0 || e->health <= 0 || e->z != 0 || (e->x >= 120 && e->x <= 400)) continue;
+				if (abs(e->x - me->x) < gap) { gap = abs(e->x - me->x); target = e->x < 120 ? 112 : 408; }
+			}
+			if (me->x > target + 6) v |= NPB_LEFT;
+			else if (me->x < target - 6) v |= NPB_RIGHT;
 			if (frame % 20 < 2) v |= NPB_ATTACK;
 		}
 		return v;
@@ -423,6 +431,13 @@ static int selftest(RomSet *rs, int frames)
 		p->m->snd = p->snd;
 		m92_init(p->m, rs->maincpu, rs->gfx1, rs->gfx2);
 		p->m->snd = p->snd;
+		/* the game's rules from widescreen and no slowdown, if asked for (HOOK_WIDE, HOOK_NO_SLOWDOWN) */
+		PlusRules r;
+		memset(&r, 0, sizeof(r));
+		if (getenv("HOOK_WIDE")) r.wide = (uint8_t)atoi(getenv("HOOK_WIDE"));
+		if (getenv("HOOK_NO_SLOWDOWN")) r.no_slowdown = 1;
+		plus_clamp(&r);
+		if (r.wide || r.no_slowdown) plus_install(p->m, rs->maincpu, &r);
 		m92_reset(p->m);
 		p->rng = 99;
 	}
@@ -707,10 +722,21 @@ int main(int argc, char **argv)
 			/* the scene each board is in (0-14; the stages begin at scenes 0 2 4 6 8 11) */
 			static const int first_scene[] = { 0, 2, 4, 6, 8, 11, 15 };
 			static int shown_scene = -1;
+			static int actors_shown = -1;
 			int lowest = 99;
 			for (int i = 0; i < players; i++) {
 				const int sc = game_in_play(peers[i].m) ? peers[i].m->ram[0x2e] : 0;
 				if (sc < lowest) lowest = sc;
+			}
+			if (getenv("NET_TEST_ACTORS") && min_cur / 600 != actors_shown) {
+				/* (debug: who is about on the first board, every 10 seconds) */
+				static GameActor da[GAME_MAX_ACTORS];
+				const int dn = game_actors(peers[0].m, da, GAME_MAX_ACTORS);
+				const uint8_t *r = peers[0].m->ram;
+				printf("frame %6d scene %d scroll %d:", min_cur, r[0x2e], r[0x64] | r[0x65] << 8);
+				for (int q = 0; q < dn; q++) printf(" [%s %d x%d y%d z%d hp%d]", da[q].state, da[q].player, da[q].x, da[q].y, da[q].z, da[q].health);
+				printf("%c", 10);
+				actors_shown = min_cur / 600;
 			}
 			if (lowest != shown_scene) {
 				int st = 0;
