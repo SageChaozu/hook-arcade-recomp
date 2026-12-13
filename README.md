@@ -611,19 +611,123 @@ To start fresh, delete `hook.ini`.
 
 ## Building from source
 
-You need Windows 10 or 11, **Python 3.10+**, **CMake 3.20+**, **Visual Studio 2022**
-or newer with C/C++, and the **SDL2** development package (`SDL2-devel-2.32.x-VC.zip`
-from [SDL's releases](https://github.com/libsdl-org/SDL/releases), unpacked as
-`build/downloads/sdl2`).
+Building takes three steps: translate the game's program from your ROM set into C,
+add SDL2, then compile with CMake and Visual Studio. A first build takes a few
+minutes.
+
+### Prerequisites
+
+| What | Version | Notes |
+|---|---|---|
+| **Windows** | 10 or 11, 64-bit | |
+| **Visual Studio** | 2022 or 2026, any edition, or just the free **Build Tools for Visual Studio** | Install the **Desktop development with C++** workload. It brings the MSVC compiler, a Windows 10/11 SDK and a copy of CMake |
+| **CMake** | 3.20 or newer | Already in Visual Studio's C++ workload (see the tip below), or install it from [cmake.org](https://cmake.org/download/) |
+| **Python** | 3.10 or newer | Only the standard library is used, so nothing needs `pip install`. The Windows Python launcher `py` works in place of `python` |
+| **SDL2 development package** | 2.32.x, the **VC** one | `SDL2-devel-2.32.x-VC.zip` from [SDL's releases](https://github.com/libsdl-org/SDL/releases). Not the plain `SDL2-2.32.x-win32-x64.zip`, which has no headers or import libraries |
+| **Git** | any | To clone the repository |
+| **Your ROM set** | `hook.zip`, and optionally `hooku.zip` / `hookj.zip` | The same sets the game uses: see [The ROM set you need](#the-rom-set-you-need) |
+
+> [!TIP]
+> **"cmake is not recognized"?** Visual Studio's copy of CMake is only on the PATH
+> inside a **Developer PowerShell** or **Developer Command Prompt** (both in the
+> Start menu). Run the commands below from one of those, or call CMake by its full
+> path, for example
+> `"C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"`
+> (the folder depends on your edition and version).
+
+### 1. Get the source
 
 ```powershell
-python tools/recompile.py --rom C:\path\to\hook.zip   # translates the game into src/ (from YOUR ROM set)
+git clone https://github.com/SageChaozu/hook-arcade-recomp.git
+cd hook-arcade-recomp
+```
+
+### 2. Translate the game from your ROM set
+
+```powershell
+python tools/recompile.py --rom C:\path\to\hook.zip   # World: writes src/main and src/sound
 python tools/recompile.py --rom C:\path\to\hooku.zip  # optional: the US version (src/mainu)
 python tools/recompile.py --rom C:\path\to\hookj.zip  # optional: the Japanese version (src/mainj, src/soundj)
-cmake -S . -B build/msvc
-cmake --build build/msvc --config Release             # -> build/bin/hook.exe
-pwsh tools/make_release.ps1                           # optional: dist/Hook-<version>-win64.zip
 ```
+
+- Each run takes a few seconds and ends with a summary such as
+  `[main] 44708 instructions, 1578 units ... wrote 9 files`. A handful of
+  instructions "left to the interpreter" is normal: the game runs those through
+  the built-in CPU interpreter.
+- **`hook.zip` is required**: the build stops if `src/main` or `src/sound` is
+  empty. The US and Japanese versions are optional. Without them those versions
+  still play, but through the interpreter, which is slower (still far faster than
+  the arcade).
+- A split `hooku.zip` or `hookj.zip` needs `hook.zip` in the same folder, just as
+  the game does.
+- The version is worked out from the file. `--set hook|hooku|hookj` forces it,
+  and `--check` analyses the program without writing anything.
+- Run it again whenever you update the source: the build uses whatever is in
+  `src/`.
+
+### 3. Add SDL2
+
+Unzip `SDL2-devel-2.32.x-VC.zip` and **rename** the folder inside it
+(`SDL2-2.32.x`) to `sdl2`, so that it sits at `build\downloads\sdl2` in the
+repository:
+
+```
+build\downloads\sdl2\cmake\       <- CMake looks for this folder
+build\downloads\sdl2\include\
+build\downloads\sdl2\lib\x64\
+```
+
+SDL2 elsewhere? Pass `-DSDL2_DIR=C:\path\to\SDL2-2.32.x\cmake` to the configure
+command below instead.
+
+### 4. Configure and build
+
+```powershell
+cmake -S . -B build/msvc                       # add -G "Visual Studio 18 2026" or "Visual Studio 17 2022" to choose
+cmake --build build/msvc --config Release      # -> build/bin/hook.exe
+```
+
+- With no `-G`, CMake picks the newest Visual Studio it finds. To change the
+  generator later, delete the build folder (`build/msvc`) and configure again.
+- Whatever the build folder, the programs always land in **`build\bin\`**, with
+  `SDL2.dll` and the `assets` folder copied beside them, so `build\bin\hook.exe`
+  runs as it is. The C runtime is linked in statically, so players don't need the
+  Visual C++ Redistributable.
+- The build also makes `hook_console.exe` (the same game with a console, used by
+  the tests), `net_test.exe` and `cpu_diff.exe`.
+- You may see a few compiler warnings from the translated code in `src/`. They
+  are expected. Only errors stop the build.
+
+### 5. Run the tests (optional)
+
+The tests need the ROM set, so give CMake its path when configuring:
+
+```powershell
+cmake -S . -B build/msvc -DHOOK_ROM=C:/path/to/hook.zip
+cmake --build build/msvc --config Release
+cd build/msvc
+ctest -C Release -LE long -j 4                 # the quick tests: a few minutes
+ctest -C Release -j 9                          # everything, with the long play-through loops
+```
+
+The quick tests check the CPU translation against the interpreter, boot the game
+headless, check the renderers and sound against each other, and play online games
+between local copies. The long loop tests play each version found beside
+`hook.zip` (`hooku.zip`, `hookj.zip`) for about 14 minutes; `-DHOOK_ROM_US=...`
+and `-DHOOK_ROM_JP=...` point at them elsewhere.
+
+### 6. Package a release (optional)
+
+```powershell
+pwsh tools/make_release.ps1                    # -> dist/Hook-<version>-win64.zip
+```
+
+This zips `hook.exe`, `SDL2.dll`, `assets` and the licence files.
+
+> [!WARNING]
+> `hook.exe` contains the game's program, translated from the ROM set it was built
+> with. The repository holds no game code, but a built `hook.exe` does. Whether you
+> may share one is for you to decide.
 
 The translated code in `src/` is made from your ROM set and is never committed.
 How the recompiler, the board model, Plus and netplay work, and how everything
