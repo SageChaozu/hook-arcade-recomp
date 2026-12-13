@@ -28,8 +28,16 @@
 
 #define SCREEN_LEFT 96          /* X of the screen's left edge */
 #define SCREEN_RIGHT 416        /* ... and of its right one */
-#define LEFT_MOST 8             /* no further left than this: the screen scrolling on before they come must not take them under 0 */
-#define RIGHT_MOST 504
+/* No further out than these: the game stops running an actor whose X is under 16 or over 496 (0040:9918, World, in the
+ * script player, unless bit 0 of the actor's +0x78 is set): it stands frozen, the scrolling no longer moves it, and
+ * later it is taken away and counted out of the scene. Arrivals moved out by 53 (from 448 and 64 to 501 and 11) were
+ * there and never came in: a 16:9 game had every such enemy stand out of sight, then vanish. (Setting that bit for
+ * them instead let some do what they never do on the board: one of stage 2's went out to 513 and stayed, and the
+ * scene waited on it.) 16 dots are kept in hand each side (the scrolling carries a waiting actor further left, and
+ * some step about before they come in: with 8, some still went over), which is where a margin of 32 (16:10) puts
+ * them anyway: with a wider margin (16:9) they come from there too, and a sliver of one may show at the very edge. */
+#define LEFT_MOST 32
+#define RIGHT_MOST 480
 
 static unsigned rd16(const uint8_t *p, uint32_t a) { return (unsigned)p[a] | (unsigned)p[a + 1] << 8; }
 
@@ -56,7 +64,7 @@ static int entries(uint8_t *program, int shift)
 		if (program[a] != 0xfe || program[a + 1] != 0x22 || program[a + 2] != 0x00) continue;
 		const unsigned x = rd16(program, a + 3);
 		unsigned nx = x;
-		if (x >= SCREEN_RIGHT && x < 512) nx = x + (unsigned)shift > RIGHT_MOST ? RIGHT_MOST : x + (unsigned)shift;
+		if (x >= SCREEN_RIGHT && x < RIGHT_MOST) nx = x + (unsigned)shift > RIGHT_MOST ? RIGHT_MOST : x + (unsigned)shift;
 		else if (x < SCREEN_LEFT && x > LEFT_MOST + 8) nx = x < LEFT_MOST + (unsigned)shift ? LEFT_MOST : x - (unsigned)shift;
 		if (nx == x) continue;
 		program[a + 3] = (uint8_t)nx;
@@ -120,7 +128,10 @@ int ng_wide_arrivals(uint8_t *program, int shift)
 #define PLAYERS_LO 0x8500       /* the players' four */
 #define PLAYERS_HI 0x8900
 #define SEEN 0xff               /* the byte that says the first run is done */
-#define REACH 16                /* how far past a margin's outer edge an arrival is still moved (a sprite's half) */
+/* Only an actor starting inside a margin is moved, not one just past its outer edge: the arrival lists have already
+ * put theirs there (an arrival the game set on the screen's very edge, X 416, comes at 469 with a margin of 53), and
+ * moving one of those again took it to the far edge, where the enemies of stage 4's second scene that wait on it never
+ * came in (the stage could not be finished). */
 
 static int hook_shift;
 
@@ -135,8 +146,8 @@ static void first_run(NecCpu *cpu)
 	if (obj >= PLAYERS_LO && obj < PLAYERS_HI) return;
 	const int x = (int16_t)(o[0x22] | o[0x23] << 8), sx = x - SCREEN_LEFT, w = SCREEN_RIGHT - SCREEN_LEFT;
 	int nx = x;
-	if (sx < 0 && sx >= -hook_shift - REACH) nx = x - hook_shift < LEFT_MOST ? LEFT_MOST : x - hook_shift;
-	else if (sx >= w && sx < w + hook_shift + REACH) nx = x + hook_shift > RIGHT_MOST ? RIGHT_MOST : x + hook_shift;
+	if (sx < 0 && sx >= -hook_shift) nx = x - hook_shift < LEFT_MOST ? LEFT_MOST : x - hook_shift;
+	else if (sx >= w && sx < w + hook_shift) nx = x + hook_shift > RIGHT_MOST ? RIGHT_MOST : x + hook_shift;
 	if ((nx < x && x <= LEFT_MOST) || (nx > x && x >= RIGHT_MOST)) return;   /* (already as far as it can be) */
 	o[0x22] = (uint8_t)nx;
 	o[0x23] = (uint8_t)(nx >> 8);

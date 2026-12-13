@@ -20,9 +20,10 @@ struct M92;
 
 /* Everyone else who comes in from beyond the edges (what bosses bring or throw in, the players coming back in, what
  * later scenes have): on each actor's first run (a hook where the actors' script player begins, `actor_entry`, a
- * linear address), one that is not a player and starts within `shift` dots (and a little more) outside the arcade's
- * screen is moved `shift` dots further out. The actor's byte 0xFF (never used by the game, cleared when it is made)
- * says its first run is done: it is saved with the game. shift 0 takes the hook away. */
+ * linear address), one that is not a player and starts within `shift` dots outside the arcade's
+ * screen is moved `shift` dots further out (no further than X 32-480: see ng_wide.c). The actor's byte 0xFF (never
+ * used by the game, cleared when it is made) says its first run is done: it is saved with the game. shift 0 takes the
+ * hook away. */
 void ng_wide_hook(struct M92 *m, uint32_t actor_entry, int shift);
 
 #ifdef __cplusplus
