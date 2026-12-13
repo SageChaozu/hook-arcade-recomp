@@ -13,7 +13,7 @@
 #include "game.h"
 #include "practice.h"
 
-#define HOOK_VERSION "0.4.1"   /* keep in step with project() in CMakeLists.txt */
+#define HOOK_VERSION "0.5.0"   /* keep in step with project() in CMakeLists.txt */
 
 /* what the window is showing */
 enum { MODE_LAUNCHER, MODE_GAME, MODE_NETGAME };
