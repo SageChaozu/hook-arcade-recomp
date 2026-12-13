@@ -252,7 +252,7 @@ static void menu_act(App *a, int dir)
 	case PAGE_VIDEO:
 		switch (sel) {
 		case 0: s->scale = s->scale + (dir ? dir : 1); if (s->scale < 1) s->scale = 6; if (s->scale > 6) s->scale = 1;
-			if (!s->fullscreen) SDL_SetWindowSize(a->win, M92_SCREEN_W * s->scale, M92_SCREEN_H * s->scale); break;
+			app_window_size(a); break;   /* (the picture's width: wider in widescreen) */
 		case 1: s->fullscreen = !s->fullscreen; SDL_SetWindowFullscreen(a->win, s->fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0); break;
 		case 2: s->integer_scale = !s->integer_scale; SDL_RenderSetIntegerScale(a->ren, s->integer_scale ? SDL_TRUE : SDL_FALSE); break;
 		case 3: s->smooth = !s->smooth; SDL_SetTextureScaleMode(a->tex, s->smooth ? SDL_ScaleModeLinear : SDL_ScaleModeNearest); break;

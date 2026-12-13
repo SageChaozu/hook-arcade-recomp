@@ -161,6 +161,7 @@ void rewind_clear(App *a);
 /* overlay.c */
 void overlay_text(uint32_t *fb, int w, int h, int x, int y, const char *s, uint32_t color);
 void app_message(App *a, const char *fmt, ...);
+void app_window_size(App *a);                            /* main.c: the window at the chosen scale of the picture shown now */
 /* the display aids (GSHOW_*: hit boxes, enemy health, inputs, state names) as they are shown now: in any game (Training,
  * Practice, Arcade, Plus, online, replays). Drawn on this screen only: the game is not changed */
 /* the Plus rules the settings give a game: the randomizer's switch applied (off: none of its mixing) */

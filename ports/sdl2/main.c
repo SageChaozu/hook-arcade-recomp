@@ -321,6 +321,12 @@ static void hard_reset(App *a)
 	app_message(a, "RESET");
 }
 
+/* the window at the chosen scale of the picture as it is now (wider than 4:3 in widescreen) */
+void app_window_size(App *a)
+{
+	if (!a->cfg.fullscreen) SDL_SetWindowSize(a->win, logical_w * a->cfg.scale, M92_SCREEN_H * a->cfg.scale);
+}
+
 static void apply_window_mode(App *a)
 {
 	SDL_SetWindowFullscreen(a->win, a->cfg.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
