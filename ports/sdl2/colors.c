@@ -564,7 +564,11 @@ static uint16_t face_colour(const uint8_t *rom, int ch, const uint16_t set[16], 
 	to_hsv(v, &h, &s, &b);
 	to_hsv(d0, &hb, &sb, &bb);
 	to_hsv(set[pen], &hc, &sc, &bc);
-	const float h2 = sb < 0.18f || s < 0.08f ? hc : h + (hc - hb);   /* (from a grey: the set's hue itself) */
+	/* the hue: the set's own when it turns the colour far (the portraits' colours are not the sprite's: Peter's shirt is
+	 * olive on his card, green on him, so the same turn would take Royal's blue to teal), else turned as much; from a
+	 * grey, the set's hue itself */
+	float dh = fmodf(hc - hb + 540.0f, 360.0f) - 180.0f;
+	const float h2 = sb < 0.18f || s < 0.08f || fabsf(dh) >= 25.0f ? hc : h + dh;
 	const float s2 = sb < 0.05f || s < 0.08f ? sc : s * sc / sb;   /* (a grey: the set's saturation) */
 	const float b2 = bb > 0 ? b * bc / bb : bc;
 	return from_hsv(h2, s2, b2);

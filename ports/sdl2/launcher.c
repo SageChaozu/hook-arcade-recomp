@@ -7,6 +7,7 @@
 #include "app.h"
 #include "colors.h"
 #include "ui.h"
+#include "ra.h"
 #include <stdio.h>
 #include <string.h>
 #include <ctype.h>
@@ -18,7 +19,7 @@
 #include <SDL_syswm.h>
 #endif
 
-enum { L_MAIN, L_SETTINGS, L_ONLINE, L_HOST, L_JOIN_CODE, L_JOIN, L_ENDED, L_NEED_ROM, L_PLAY, L_PLUS, L_TRAINING, L_SCORES, L_COLORS, L_RANDOM, L_PRACTICE };
+enum { L_MAIN, L_SETTINGS, L_ONLINE, L_HOST, L_JOIN_CODE, L_JOIN, L_ENDED, L_NEED_ROM, L_PLAY, L_PLUS, L_TRAINING, L_SCORES, L_COLORS, L_RANDOM, L_PRACTICE, L_RA, L_ARCADE, L_RAPOP };
 /* the colour editor: the character, which of its sets, which of the sixteen colours, and whether a change to all
  * of them leaves the skin alone */
 static int ed_ch, ed_set, ed_pen = 1, ed_clothes = 1;
@@ -30,8 +31,20 @@ static int lpage, lsel;
 static char lmsg[256];
 static uint32_t lmsg_until;
 static bool editing;            /* typing into a text field */
-static char edit_buf[40];
-static int edit_target;         /* 0 name, 1 join code, 2 a friend's join-back code */
+static char edit_buf[72];
+static int edit_target;         /* 0 name, 1 join code, 2 a friend's join-back code, 6 and 7 RetroAchievements' user name and password */
+static char ra_name[64], ra_pass[72];   /* typed on the RetroAchievements page (the password only until it is sent) */
+
+/* the RetroAchievements page's entries, as they are now (logged in or not) */
+enum { RA_NAME, RA_PASS, RA_LOGIN, RA_LOGOUT, RA_ON, RA_POPOPTS, RA_BACK };
+static int ra_items(int *ids)
+{
+	int n = 0;
+	if (ra_logged_in()) ids[n++] = RA_LOGOUT;
+	else { ids[n++] = RA_NAME; ids[n++] = RA_PASS; ids[n++] = RA_LOGIN; }
+	ids[n++] = RA_ON; ids[n++] = RA_POPOPTS; ids[n++] = RA_BACK;
+	return n;
+}
 static char ended_text[256];
 
 void launcher_open(App *a, const char *message)
@@ -93,6 +106,7 @@ static int page_items(App *a, UiItem *it)
 		it[k++] = (UiItem){ "Training", NULL, a->have_rom };
 		it[k++] = (UiItem){ "Practice", NULL, a->have_rom };
 		it[k++] = (UiItem){ "High Scores", NULL, a->have_rom };
+		it[k++] = (UiItem){ "Achievements", NULL, a->have_rom };
 		it[k++] = (UiItem){ "Replays", NULL, a->have_rom };
 		it[k++] = (UiItem){ "Colors", NULL, a->have_rom };
 		it[k++] = (UiItem){ "Settings", NULL, true };
@@ -103,7 +117,53 @@ static int page_items(App *a, UiItem *it)
 		it[k++] = (UiItem){ "Audio & Music", NULL, true };
 		it[k++] = (UiItem){ "Arcade Switches", NULL, true };
 		it[k++] = (UiItem){ "Controls", NULL, true };
+		it[k++] = (UiItem){ "RetroAchievements", NULL, true };
 		it[k++] = (UiItem){ a->have_rom ? "Change ROM Set..." : "Choose ROM Set...", NULL, true };
+		it[k++] = (UiItem){ "Back", NULL, true };
+		break;
+	case L_RA: {
+		static char v_name[72], v_pass[72];
+		int ids[8];
+		const int n2 = ra_items(ids);
+		if (editing && edit_target == 6) snprintf(v_name, sizeof(v_name), "%s%s", edit_buf, (SDL_GetTicks() / 400) & 1 ? "_" : " ");
+		else snprintf(v_name, sizeof(v_name), "%s", ra_name[0] ? ra_name : "(type it)");
+		if (editing && edit_target == 7) {
+			size_t l = strlen(edit_buf);
+			memset(v_pass, '*', l < 40 ? l : 40);
+			v_pass[l < 40 ? l : 40] = 0;
+			strcat(v_pass, (SDL_GetTicks() / 400) & 1 ? "_" : " ");
+		} else if (ra_pass[0]) { size_t l = strlen(ra_pass); memset(v_pass, '*', l < 40 ? l : 40); v_pass[l < 40 ? l : 40] = 0; }
+		else snprintf(v_pass, sizeof(v_pass), "(type it)");
+		for (int i = 0; i < n2; i++)
+			switch (ids[i]) {
+			case RA_NAME: it[k++] = (UiItem){ "User Name", v_name, true }; break;
+			case RA_PASS: it[k++] = (UiItem){ "Password", v_pass, true }; break;
+			case RA_LOGIN: it[k++] = (UiItem){ "Log In", NULL, ra_name[0] && ra_pass[0] && !ra_busy() }; break;
+			case RA_LOGOUT: it[k++] = (UiItem){ "Log Out", NULL, true }; break;
+			case RA_ON: it[k++] = (UiItem){ "Achievements", a->cfg.ra_on ? "On" : "Off", true }; break;
+			case RA_POPOPTS: it[k++] = (UiItem){ "Pop-Up Options", NULL, true }; break;
+			default: it[k++] = (UiItem){ "Back", NULL, true }; break;
+			}
+		break;
+	}
+	case L_RAPOP: {
+		static const char *places[RA_PLACES] = { "Bottom", "Bottom Left", "Bottom Right", "Top", "Top Left", "Top Right" };
+		static const char *styles[RA_STYLES] = { "Classic", "Compact", "Badge Only" };
+		static char v_time[24];
+		snprintf(v_time, sizeof(v_time), "%d seconds", a->cfg.ra_time);
+		it[k++] = (UiItem){ "Pop-Ups", a->cfg.ra_popups ? "On" : "Off (a line of text)", true };
+		it[k++] = (UiItem){ "Place", places[a->cfg.ra_place % RA_PLACES], true };
+		it[k++] = (UiItem){ "Style", styles[a->cfg.ra_style % RA_STYLES], true };
+		it[k++] = (UiItem){ "Time on Screen", v_time, true };
+		it[k++] = (UiItem){ "Unlock Sound", a->cfg.ra_sound ? "On" : "Off", true };
+		it[k++] = (UiItem){ "Progress & Challenges", a->cfg.ra_indicators ? "On" : "Off", true };
+		it[k++] = (UiItem){ "Show a Test Pop-Up", NULL, true };
+		it[k++] = (UiItem){ "Back", NULL, true };
+		break;
+	}
+	case L_ARCADE:
+		it[k++] = (UiItem){ "With Achievements", NULL, true };
+		it[k++] = (UiItem){ "Without Achievements", NULL, true };
 		it[k++] = (UiItem){ "Back", NULL, true };
 		break;
 	case L_PLAY:
@@ -254,8 +314,15 @@ static void finish_edit(App *a, bool accept)
 {
 	editing = false;
 	SDL_StopTextInput();
-	if (!accept) { sfx_back(); return; }
+	if (!accept) { sfx_back(); if (edit_target == 7) memset(edit_buf, 0, sizeof(edit_buf)); return; }
 	sfx_select();
+	if (edit_target == 6) { snprintf(ra_name, sizeof(ra_name), "%s", edit_buf); return; }
+	if (edit_target == 7) {
+		/* the password: kept only until Log In sends it */
+		snprintf(ra_pass, sizeof(ra_pass), "%s", edit_buf);
+		memset(edit_buf, 0, sizeof(edit_buf));
+		return;
+	}
 	if (edit_target == 0) {
 		/* the name: letters, digits and a few signs */
 		char clean[16];
@@ -353,25 +420,91 @@ static void activate(App *a, int dir)
 		case 2: lpage = L_TRAINING; lsel = 1; break;
 		case 3: lpage = L_PRACTICE; lsel = PR_SETUP_ITEMS; break;
 		case 4: lpage = L_SCORES; lsel = 0; scores_plus = a->cfg.play_plus; break;
-		case 5: menu_open_page(a, 4); break;
-		case 6: lpage = L_COLORS; lsel = EC_SET; break;
-		case 7: lpage = L_SETTINGS; lsel = 0; break;
-		case 8: a->running = false; break;
+		case 5:
+			if (!ra_logged_in() && !SDL_getenv("HOOK_DEBUG_RA_GRID")) {   /* (debug: the page with made-up ones) */
+				lpage = L_RA; lsel = 0;
+				if (!ra_name[0]) snprintf(ra_name, sizeof(ra_name), "%s", a->cfg.ra_user);
+				flash("Log in with your retroachievements.org account to see your achievements");
+			} else menu_open_page(a, 5);
+			break;
+		case 6: menu_open_page(a, 4); break;
+		case 7: lpage = L_COLORS; lsel = EC_SET; break;
+		case 8: lpage = L_SETTINGS; lsel = 0; break;
+		case 9: a->running = false; break;
 		}
 		break;
 	case L_SETTINGS:
 		if (dir) return;
 		if (lsel < 4) menu_open_page(a, lsel);
-		else if (lsel == 4) choose_rom_file(a);
-		else { lpage = a->have_rom ? L_MAIN : L_NEED_ROM; lsel = a->have_rom ? 7 : 1; }
+		else if (lsel == 4) { lpage = L_RA; lsel = 0; if (!ra_name[0]) snprintf(ra_name, sizeof(ra_name), "%s", a->cfg.ra_user); }
+		else if (lsel == 5) choose_rom_file(a);
+		else { lpage = a->have_rom ? L_MAIN : L_NEED_ROM; lsel = a->have_rom ? 8 : 1; }
 		break;
+	case L_RA: {
+		int ids[8];
+		const int n2 = ra_items(ids);
+		if (lsel >= n2) break;
+		switch (ids[lsel]) {
+		case RA_NAME: if (!dir) start_edit(6, ra_name); break;
+		case RA_PASS: if (!dir) start_edit(7, ""); break;
+		case RA_LOGIN:
+			if (dir) break;
+			ra_login(a, ra_name, ra_pass);
+			memset(ra_pass, 0, sizeof(ra_pass));   /* (sent: not kept) */
+			break;
+		case RA_LOGOUT: if (!dir) { ra_logout(a); lsel = 0; flash("Logged out: the token was forgotten"); } break;
+		case RA_ON: ra_enable(a, !a->cfg.ra_on); break;
+		case RA_POPOPTS: if (!dir) { lpage = L_RAPOP; lsel = 0; } break;
+		case RA_BACK: if (!dir) { lpage = L_SETTINGS; lsel = 4; } break;
+		}
+		break;
+	}
 	case L_PLAY:
 		if (dir) return;
 		switch (lsel) {
-		case 0: a->cfg.play_plus = 0; app_start_session(a, false, false); break;
+		case 0: lpage = L_ARCADE; lsel = ra_logged_in() && a->cfg.ra_on ? 0 : 1; break;
 		case 1: a->cfg.play_plus = 1; app_start_session(a, true, false); break;
 		case 2: plus_from = L_PLAY; lpage = L_PLUS; lsel = 0; break;
 		case 3: lpage = L_MAIN; lsel = 0; break;
+		}
+		break;
+	case L_RAPOP: {
+		const int d = dir ? dir : 1;
+		switch (lsel) {
+		case 0: a->cfg.ra_popups = !a->cfg.ra_popups; break;
+		case 1: a->cfg.ra_place = (a->cfg.ra_place + d + RA_PLACES) % RA_PLACES; ra_popup_test(a); break;
+		case 2: a->cfg.ra_style = (a->cfg.ra_style + d + RA_STYLES) % RA_STYLES; ra_popup_test(a); break;
+		case 3: {
+			static const int secs[3] = { 3, 5, 8 };
+			int i = a->cfg.ra_time <= 3 ? 0 : a->cfg.ra_time >= 8 ? 2 : 1;
+			a->cfg.ra_time = secs[(i + d + 3) % 3];
+			break;
+		}
+		case 4: a->cfg.ra_sound = !a->cfg.ra_sound; break;
+		case 5: a->cfg.ra_indicators = !a->cfg.ra_indicators; break;
+		case 6: if (!dir) ra_popup_test(a); break;
+		case 7: if (!dir) { int ids[8]; const int n2 = ra_items(ids); lpage = L_RA; lsel = 0; for (int i = 0; i < n2; i++) if (ids[i] == RA_POPOPTS) lsel = i; } break;
+		}
+		break;
+	}
+	case L_ARCADE:
+		if (dir) return;
+		switch (lsel) {
+		case 0:
+			/* the arcade's game with the set's switches and none of the port's aids (Session.ra) */
+			if (ra_busy()) { flash("Logging in to RetroAchievements: a moment"); break; }
+			if (!ra_logged_in()) {
+				lpage = L_RA; lsel = 0;
+				if (!ra_name[0]) snprintf(ra_name, sizeof(ra_name), "%s", a->cfg.ra_user);
+				flash("Log in with your retroachievements.org account first");
+				break;
+			}
+			if (!a->cfg.ra_on) ra_enable(a, true);
+			a->cfg.play_plus = 0;
+			app_start_ra(a);
+			break;
+		case 1: a->cfg.play_plus = 0; app_start_session(a, false, false); break;
+		case 2: lpage = L_PLAY; lsel = 0; break;
 		}
 		break;
 	case L_PLUS:
@@ -451,7 +584,7 @@ static void activate(App *a, int dir)
 			lsel = EC_SET;
 			colors_save(a);
 			break;
-		case EC_BACK: if (!dir) { colors_save(a); lpage = L_MAIN; lsel = 6; } break;
+		case EC_BACK: if (!dir) { colors_save(a); lpage = L_MAIN; lsel = 7; } break;
 		}
 		break;
 	}
@@ -521,9 +654,12 @@ static void back(App *a)
 	if (lpage != L_MAIN && lpage != L_NEED_ROM) sfx_back();
 	switch (lpage) {
 	case L_MAIN: break;
-	case L_SETTINGS: lpage = a->have_rom ? L_MAIN : L_NEED_ROM; lsel = a->have_rom ? 7 : 1; break;
-	case L_COLORS: colors_save(a); lpage = L_MAIN; lsel = 6; break;
+	case L_SETTINGS: lpage = a->have_rom ? L_MAIN : L_NEED_ROM; lsel = a->have_rom ? 8 : 1; break;
+	case L_RA: memset(ra_pass, 0, sizeof(ra_pass)); lpage = L_SETTINGS; lsel = 4; break;
+	case L_COLORS: colors_save(a); lpage = L_MAIN; lsel = 7; break;
 	case L_PLAY: lpage = L_MAIN; lsel = 0; break;
+	case L_ARCADE: lpage = L_PLAY; lsel = 0; break;
+	case L_RAPOP: { int ids[8]; const int n2 = ra_items(ids); lpage = L_RA; lsel = 0; for (int i = 0; i < n2; i++) if (ids[i] == RA_POPOPTS) lsel = i; break; }
 	case L_PLUS: lpage = plus_from; lsel = 2; break;
 	case L_RANDOM: lpage = L_PLUS; lsel = PLUS_OPTIONS; break;
 	case L_TRAINING: lpage = L_MAIN; lsel = 2; break;
@@ -567,8 +703,9 @@ bool launcher_event(App *a, const SDL_Event *e)
 	if (editing) {
 		if (e->type == SDL_TEXTINPUT) {
 			size_t l = strlen(edit_buf);
-			int max = edit_target == 0 ? 15 : edit_target == 3 ? 12 : edit_target == 4 ? 5 : edit_target == 5 ? 8 : 31;   /* names 15, a colour set's 12, a port 5, a seed 8, codes 31 */
-			for (const char *p = e->text.text; *p && (int)l < max; p++) edit_buf[l++] = (char)toupper((unsigned char)*p);
+			int max = edit_target == 0 ? 15 : edit_target == 3 ? 12 : edit_target == 4 ? 5 : edit_target == 5 ? 8 : edit_target >= 6 ? 63 : 31;   /* names 15, a colour set's 12, a port 5, a seed 8, codes 31, RetroAchievements' 63 */
+			const bool as_typed = edit_target >= 6;   /* (RetroAchievements' name and password: as typed) */
+			for (const char *p = e->text.text; *p && (int)l < max; p++) edit_buf[l++] = as_typed ? *p : (char)toupper((unsigned char)*p);
 			edit_buf[l] = 0;
 			return true;
 		}
@@ -582,7 +719,7 @@ bool launcher_event(App *a, const SDL_Event *e)
 				if (clip) {
 					size_t l = strlen(edit_buf);
 					for (const char *p = clip; *p && l < sizeof(edit_buf) - 1; p++)
-						if (*p > ' ') edit_buf[l++] = (char)toupper((unsigned char)*p);
+						if (*p > ' ') edit_buf[l++] = edit_target >= 6 ? *p : (char)toupper((unsigned char)*p);
 					edit_buf[l] = 0;
 					SDL_free(clip);
 				}
@@ -620,12 +757,12 @@ bool launcher_event(App *a, const SDL_Event *e)
 	}
 	/* the mouse: point at a button, click it; the right button goes back */
 	if (e->type == SDL_MOUSEMOTION) {
-		int i = ui_hit(e->motion.x * UI_W / M92_SCREEN_W, e->motion.y * UI_H / M92_SCREEN_H);
+		int i = ui_hit(app_mouse_ui_x(e->motion.x), e->motion.y * UI_H / M92_SCREEN_H);
 		if (i >= 0 && i != lsel && i < items_on(a)) { lsel = i; sfx_move(); }
 		return true;
 	}
 	if (e->type == SDL_MOUSEBUTTONDOWN) {
-		int x = e->button.x * UI_W / M92_SCREEN_W, y = e->button.y * UI_H / M92_SCREEN_H;
+		int x = app_mouse_ui_x(e->button.x), y = e->button.y * UI_H / M92_SCREEN_H;
 		if (e->button.button == SDL_BUTTON_RIGHT) { back(a); return true; }
 		if (e->button.button != SDL_BUTTON_LEFT) return true;
 		int i = ui_hit(x, y);
@@ -757,6 +894,7 @@ static const char *settings_help[] = {
 	"How loud the game is, how loud this music is, and the sound's latency.",
 	"The arcade's own switches: lives, difficulty, coins, demo sounds, two or four players.",
 	"Choose each player's keys. Game pads work by themselves.",
+	"Earn RetroAchievements in offline Arcade games: log in with your retroachievements.org account.",
 	"Your own copy of the arcade game: MAME's hook.zip (World), hooku.zip (US) or hookj.zip (Japan).",
 	"Back to the main menu.",
 };
@@ -852,7 +990,7 @@ static void draw_page(App *a, UiCanvas *c, double t)
 		}
 		ui_text_ex(c, FONT_FANCY, 34, UI_W / 2 - ui_text_width(FONT_FANCY, 34, "Recompiled for PC   -   Irem, 1992") / 2, 280,
 			"Recompiled for PC   -   Irem, 1992", UI_CREAM, UI_RGBA(230, 210, 170, 255), UI_RGBA(10, 6, 20, 200), 2, 0);
-		ui_menu(c, UI_W / 2 - 260, 322, 520, 50, 5, it, count, lsel, t);
+		ui_menu(c, UI_W / 2 - 260, 318, 520, 46, 4, it, count, lsel, t);
 		rom_line(a, c, 836);
 		break;
 	case L_NEED_ROM:
@@ -868,14 +1006,62 @@ static void draw_page(App *a, UiCanvas *c, double t)
 		break;
 	case L_SETTINGS:
 		ui_page_title(c, "Settings", t);
-		ui_menu(c, UI_W / 2 - 280, 196, 560, BTN_H, 10, it, count, lsel, t);
+		ui_menu(c, UI_W / 2 - 280, 196, 560, 62, 8, it, count, lsel, t);   /* (seven: shorter than the others, above the help) */
 		ui_band(c, 140, 700, UI_W - 280, 100, UI_RGBA(0, 0, 12, 150));
 		{
-			const char *h = settings_help[lsel < 6 ? lsel : 5];
+			const char *h = settings_help[lsel < 7 ? lsel : 6];
 			int w = ui_text_width(FONT_TEXT, 28, h);
 			if (w < UI_W - 360) ui_text(c, FONT_TEXT, 28, (UI_W - w) / 2, 734, h, UI_CREAM);
 			else body(c, 200, 716, UI_W - 400, h, UI_CREAM);
 		}
+		break;
+	case L_RA:
+		ui_page_title(c, "RetroAchievements", t);
+		ui_menu(c, COL_X, 230, COL_W, BTN_H, BTN_GAP + 2, it, count, lsel, t);
+		ui_band(c, INFO_X - 40, 210, INFO_W + 80, 620, UI_RGBA(0, 0, 12, 160));
+		y = heading(c, INFO_X, 232, ra_logged_in() ? "Logged in" : ra_busy() ? "Logging in" : "Not logged in");
+		y = body(c, INFO_X, y, INFO_W - 20, ra_status(), ra_logged_in() ? UI_RGBA(190, 255, 190, 255) : UI_RGBA(255, 210, 160, 255));
+		y = heading(c, INFO_X, y + 14, "Casual mode");
+		y = body(c, INFO_X, y, INFO_W - 20, "Earn the achievements made for the arcade game on retroachievements.org: choose "
+			"Play, Arcade, With RetroAchievements. The game is then played as the arcade's, with the switches the set was made with. "
+			"Not online, nor in Plus, Training, Practice or replays. Hardcore is not offered: RetroAchievements does not allow it "
+			"for recompilations.", UI_CREAM);
+		y = heading(c, INFO_X, y + 14, "Your account");
+		y = body(c, INFO_X, y, INFO_W - 20, "Your password is sent once, to log in, and never kept: only the login token is (in hook.ini). "
+			"No account yet? Make one at retroachievements.org.", UI_CREAM);
+		prompts = editing && edit_target >= 6 ? "A:Enter:Keep|X:Ctrl+V:Paste|B:Esc:Cancel" : P_SET;
+		break;
+	case L_RAPOP: {
+		static const char *help[8] = {
+			"On: a pop-up with the badge when you earn one. Off: a line of text over the game instead.",
+			"Where the pop-ups show. The challenges and progress stay in a bottom corner.",
+			"Classic: badge, title and description. Compact: a smaller bar. Badge Only: the badge and its points.",
+			"How long each pop-up stays on the screen.",
+			"A chime when you earn an achievement.",
+			"The badge of a challenge you are attempting, and the count of one you are working on, small in a corner.",
+			"Shows a pop-up as these options make it. Nothing is earned.",
+			"Back.",
+		};
+		ui_page_title(c, "Pop-Up Options", t);
+		ui_menu(c, UI_W / 2 - 380, 176, 760, 58, 6, it, count, lsel, t);
+		ui_band(c, 140, 700, UI_W - 280, 90, UI_RGBA(0, 0, 12, 150));
+		ui_wrap(c, FONT_TEXT, 28, 170, 720, UI_W - 340, help[lsel < 8 ? lsel : 7], UI_CREAM);
+		prompts = P_SET;
+		break;
+	}
+	case L_ARCADE:
+		ui_page_title(c, "Arcade", t);
+		ui_menu(c, COL_X, 250, COL_W, BTN_H, BTN_GAP + 6, it, count, lsel, t);
+		ui_band(c, INFO_X - 40, 210, INFO_W + 80, 620, UI_RGBA(0, 0, 12, 160));
+		y = heading(c, INFO_X, 232, "With RetroAchievements");
+		y = body(c, INFO_X, y, INFO_W - 20, "The arcade game as the achievements were made for it: 1 Coin 1 Credit, a 2-player "
+			"cabinet, 2 lives, Normal difficulty. No hit boxes, enemy health, inputs, autofire, widescreen or No Slowdown in "
+			"this game. Your own settings are kept for your other games. Save states and rewind still work (casual mode).", UI_CREAM);
+		y = body(c, INFO_X, y + 6, INFO_W - 20, ra_logged_in() || ra_busy() ? ra_status() : "Not logged in: choosing it takes you to the login page first.",
+			ra_logged_in() ? UI_RGBA(190, 255, 190, 255) : UI_RGBA(255, 210, 160, 255));
+		y = heading(c, INFO_X, y + 14, "Without RetroAchievements");
+		body(c, INFO_X, y, INFO_W - 20, "Your own Arcade Switches, display aids and widescreen. No achievements are earned.", UI_CREAM);
+		prompts = P_MAIN;
 		break;
 	case L_PLAY:
 	case L_TRAINING: {

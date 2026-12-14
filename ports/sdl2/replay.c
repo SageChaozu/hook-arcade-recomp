@@ -68,8 +68,8 @@ void replay_begin(App *a)
 	if (playing) return;
 	nev = 0;
 	recording_valid = true;
-	rec_dsw = (uint16_t)a->cfg.dsw;
-	rec_four = (uint8_t)a->cfg.four_players;
+	rec_dsw = a->sess.ra ? (uint16_t)RA_DSW : (uint16_t)a->cfg.dsw;
+	rec_four = a->sess.ra ? 0 : (uint8_t)a->cfg.four_players;
 	rec_plus = a->sess.plus;
 	const uint8_t *t = hiscore_table();
 	rec_has_hi = t != NULL;
@@ -265,6 +265,7 @@ bool replay_play(App *a, const char *name)
 	plus_clamp(&rec_plus);
 	a->sess.plus = rec_plus;
 	a->sess.training = false;
+	a->sess.ra = false;
 	plus_install(a->m, a->roms.maincpu, &a->sess.plus);
 	a->audio_speed = plus_speed(&a->sess.plus);
 	m92_reset(a->m);

@@ -19,7 +19,8 @@ pixel-identical to MAME, frame for frame. The model of the arcade's chips that
 earlier versions ran on is kept as a switch (`F9` picture, `F10` sound), for
 comparison and for checking. On top of the arcade game you get online play for up
 to four players, an optional remixed **Plus** mode, training tools, a colour
-editor, save states, rewind and replays.
+editor, save states, rewind and replays. Since 0.6.0 you can earn the arcade game's
+**RetroAchievements** too (casual mode).
 
 <p align="center">
   <a href="https://www.youtube.com/watch?v=pPM_0_xGyS8" title="Watch the trailer on YouTube">
@@ -52,6 +53,7 @@ editor, save states, rewind and replays.
   - [Guide 5: Making your own colours](#guide-5-making-your-own-colours)
   - [Guide 6: Practice, a training room for combos](#guide-6-practice-a-training-room-for-combos)
   - [Guide 7: Widescreen, filters and music packs](#guide-7-widescreen-filters-and-music-packs)
+  - [Guide 8: RetroAchievements](#guide-8-retroachievements)
 - [Troubleshooting and FAQ](#troubleshooting-and-faq)
 - [Files the game keeps](#files-the-game-keeps)
 - [Building from source](#building-from-source)
@@ -276,14 +278,15 @@ games.
 
 | Main menu | What's there |
 |---|---|
-| **Play** | **Arcade**: the original game, untouched. **Plus**: the remix (see [Guide 3](#guide-3-plus-mode-and-the-new-moves)). **Plus Options**: tune Plus |
+| **Play** | **Arcade**: the original game, untouched, **With Achievements** or **Without** (see [Guide 8](#guide-8-retroachievements)). **Plus**: the remix (see [Guide 3](#guide-3-plus-mode-and-the-new-moves)). **Plus Options**: tune Plus |
 | **Play Online** | Host or join a game with up to 4 players (see [Guide 2](#guide-2-playing-online-with-friends)) |
 | **Training** | Practice with health, lives and timer held (see [Guide 4](#guide-4-training-and-the-on-screen-displays)) |
 | **Practice** | A training room: pick your fighter and the background, then work on combos against a training dummy (see [Guide 6](#guide-6-practice-a-training-room-for-combos)) |
 | **High Scores** | The top three of each character, kept separately for Arcade and Plus |
+| **Achievements** | Your RetroAchievements for Hook as a grid of badges, filtered by earned or not (see [Guide 8](#guide-8-retroachievements)) |
 | **Replays** | Watch saved replays. Every game is recorded; save one from the in-game menu. **Export for MAME** turns your arcade replays into files MAME can play (see the FAQ) |
 | **Colors** | Make colour sets for each character (see [Guide 5](#guide-5-making-your-own-colours)) |
-| **Settings** | **Video** (window scale, fullscreen, integer scaling, smooth filter, scanlines, renderer, filter, widescreen, HUD at the edges, high-res HUD & text), **Audio & Music** (volume, menu music, latency, sound driver, music pack), **Arcade Switches** (lives, difficulty, coinage and free play, 2- or 4-player cabinet, autofire, no slowdown), **Controls**, **Change ROM Set** |
+| **Settings** | **Video** (window scale, fullscreen, integer scaling, smooth filter, scanlines, renderer, filter, widescreen, HUD at the edges, high-res HUD & text), **Audio & Music** (volume, menu music, latency, sound driver, music pack), **Arcade Switches** (lives, difficulty, coinage and free play, 2- or 4-player cabinet, autofire, no slowdown), **Controls**, **RetroAchievements** (log in, pop-up options), **Change ROM Set** |
 
 Menus work with the keyboard, a controller or the mouse.
 
@@ -592,6 +595,43 @@ one second). A `.wav` file's own loop points are used too, if it has them.
 sound for sound. `replace_volume` in `hook.ini` sets the level of all the pack's
 sounds. Music packs need the **Native** sound driver.
 
+### Guide 8: RetroAchievements
+
+Hook has an achievement set on [RetroAchievements](https://retroachievements.org)
+(89 achievements, made for the arcade game). You can earn them here in **casual
+mode**. Recompilations like this one are allowed the existing sets in casual
+mode only, so hardcore isn't offered.
+
+1. Make an account at retroachievements.org if you don't have one.
+2. **Settings → RetroAchievements**: type your user name and password, then
+   **Log In**. The password is sent once and never kept; only the login token
+   is stored, in `hook.ini`. **Log Out** forgets it.
+3. **Play → Arcade → With Achievements.** The game is then played exactly as
+   the arcade's, the way the set was made: 1 coin 1 credit, a 2-player cabinet,
+   2 lives, normal difficulty, and no hit boxes, enemy health, autofire,
+   widescreen or No Slowdown. Your own settings are kept for your other games.
+   Save states and rewind still work (casual mode allows them).
+
+Achievements are earned only in those games: not in **Without Achievements**,
+Plus, Training, Practice, replays or online games. The set has no multiplayer
+achievements, so it is offline only.
+
+**Looking at them.** **Achievements** on the main menu, or in the pause menu
+of any game: a grid of the set's badges (earned ones framed in gold, a green bar
+on those you're partway through). Move over one to see its description, points
+and when you earned it. **All / Earned / Not Earned** filter the grid (`Q`/`E`,
+`LB`/`RB`, or click).
+
+**Pop-ups.** Settings → RetroAchievements → **Pop-Up Options**: on or off, where
+they show (six places), the style (**Classic**, **Compact** or **Badge Only**),
+how long they stay, the unlock sound, and the small badges in a corner for a
+challenge you're attempting or a count you're working on. **Show a Test
+Pop-Up** shows one as you've set them (nothing is earned).
+
+Until Hook Recompiled is registered with RetroAchievements, the site may list an
+"Unknown Emulator" warning for it. It isn't an achievement: it's never counted,
+and the game leaves it out of the grid.
+
 ---
 
 ## Troubleshooting and FAQ
@@ -716,6 +756,7 @@ Everything is stored beside `hook.exe`, so the folder is portable.
 | `screenshots\` | `F12` screenshots |
 | `packs\` | Your music packs (see [Guide 7](#guide-7-widescreen-filters-and-music-packs)) |
 | `art_cache.bin`, `title_music_cache.bin` | The title screen's pictures and music, built from your ROM set. Delete them to rebuild. **Don't share them**: they contain game data |
+| `cache\ra\` | RetroAchievements badges, downloaded as they're needed |
 | `hook_crash.txt` | Written only if the program crashes |
 
 To start fresh, delete `hook.ini`.

@@ -46,6 +46,13 @@ register caches, the prepare schedule and the noise-LFO waveform table (which
 the chip rewrites as it runs) are saved, restoring no longer forces a prepare
 pass, and operator caches start zeroed. Rollback netplay depends on this.
 
+## rcheevos (MIT)
+
+`third_party/rcheevos/` — RetroAchievements' client library, version 12.5.0,
+unmodified (`include/` and `src/`). Copyright (c) 2018 RetroAchievements.org.
+See `third_party/rcheevos/LICENSE`. The achievement sets themselves are on
+retroachievements.org and are fetched while playing; none are in this project.
+
 ## SDL2 (zlib license)
 
 The SDL2 library, downloaded at build time (not in the repository).

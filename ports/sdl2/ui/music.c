@@ -676,6 +676,13 @@ void sfx_cluck(float pitch)
 	if (pitch > 1.1f) trigger(I_CLUCK, 540.0f * pitch, 0.2f, 0.9f, true, rate / 4);
 }
 
+/* an achievement earned: the bell climbing a major arpeggio, its top note held */
+void sfx_achievement(void)
+{
+	static const int notes[5] = { 79, 84, 88, 91, 96 };
+	for (int i = 0; i < 5; i++) trigger(I_BELL, mtof(notes[i]), i == 4 ? 2.0f : 1.0f, i == 4 ? 1.2f : 0.95f, true, i * rate / 14);
+}
+
 void sfx_back(void)
 {
 	trigger(I_BELL, mtof(88), 1, 1.0f, true, 0);

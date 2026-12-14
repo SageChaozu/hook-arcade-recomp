@@ -1,10 +1,12 @@
 /* states.c - save states (10 slots, files beside the program) and rewind */
 #include "app.h"
+#include "ra.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-/* "HOOKST02", the version's set name (12 bytes: "hook", "hooku", "hookj"), u32 size, the state.
+/* "HOOKST02", the version's set name (12 bytes: "hook", "hooku", "hookj"), u32 size, the state; then, if achievements
+ * were being earned, "RACH", u32 size and their progress (rcheevos'), which earlier versions do not read.
  * ("HOOKST01": the same without the name, from before the other versions could be played: World's) */
 #define STATE_MAGIC "HOOKST02"
 static char load_error[64];
@@ -40,6 +42,13 @@ bool state_save_slot(App *a, int slot)
 		char set[12] = { 0 };
 		snprintf(set, sizeof(set), "%s", a->roms.info.set);
 		ok = fwrite(STATE_MAGIC, 1, 8, f) == 8 && fwrite(set, 1, 12, f) == 12 && fwrite(&len, 4, 1, f) == 1 && fwrite(buf, 1, n, f) == n;
+		const size_t rn = ra_progress_size();
+		if (ok && rn) {
+			uint8_t *rb = (uint8_t *)malloc(rn);
+			const uint32_t rl = (uint32_t)rn;
+			if (rb && ra_progress_save(rb, rn)) ok = fwrite("RACH", 1, 4, f) == 4 && fwrite(&rl, 4, 1, f) == 1 && fwrite(rb, 1, rn, f) == rn;
+			free(rb);
+		}
 		fclose(f);
 	}
 	free(buf);
@@ -68,6 +77,16 @@ bool state_load_slot(App *a, int slot)
 		if (fread(buf, 1, len, f) == len) {
 			m92_state_load(a->m, buf);
 			ok = true;
+			/* the achievements' progress, if it was saved with it */
+			char tag[4];
+			uint32_t rl = 0;
+			uint8_t *rb = NULL;
+			if (fread(tag, 1, 4, f) == 4 && !memcmp(tag, "RACH", 4) && fread(&rl, 4, 1, f) == 1 && rl < (1u << 24)) {
+				rb = (uint8_t *)malloc(rl);
+				if (rb && fread(rb, 1, rl, f) != rl) { free(rb); rb = NULL; }
+			}
+			ra_progress_load(rb, rl);
+			free(rb);
 		}
 		free(buf);
 	}
@@ -104,6 +123,7 @@ void rewind_push(App *a)
 	frame_phase = 0;
 	if (!ring[ring_head]) ring[ring_head] = (uint8_t *)malloc(ring_size);
 	m92_state_save(a->m, ring[ring_head]);
+	ra_snapshot(ring[ring_head]);
 	ring_head = (ring_head + 1) % ring_cap;
 	if (ring_count < ring_cap) ring_count++;
 }
@@ -114,5 +134,6 @@ bool rewind_pop(App *a)
 	ring_head = (ring_head + ring_cap - 1) % ring_cap;
 	ring_count--;
 	m92_state_load(a->m, ring[ring_head]);
+	ra_restore(ring[ring_head]);
 	return true;
 }

@@ -4,6 +4,14 @@ HOOK RECOMPILED
 Irem's 1992 arcade game Hook, translated to run natively on Windows, with
 online play for up to 4, a remixed Plus mode, training tools and a colour editor.
 
+NEW IN 0.6.0: RetroAchievements (casual mode). Log in under SETTINGS >
+RETROACHIEVEMENTS, then PLAY > ARCADE > WITH ACHIEVEMENTS: the arcade game as
+the set was made for it. ACHIEVEMENTS on the main menu and in the pause menu
+shows your badges; SETTINGS > RETROACHIEVEMENTS > POP-UP OPTIONS sets how
+unlocks look. Offline Arcade games only; your password is never stored.
+Also: the menus switch to widescreen as soon as you choose it, and the big
+portrait on the select screen shows the colours you picked.
+
 NEW IN 0.5.1: in widescreen, every scene's start and end is drawn by hand
 from the game's own tiles (walls, pier ends, room corners) instead of showing
 scenery that was never meant to be seen.

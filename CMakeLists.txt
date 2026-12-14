@@ -7,7 +7,7 @@
 # SDL2 on Windows: the official development package SDL2-devel-2.x.x-VC.zip
 # unpacked as build/downloads/sdl2 (or set SDL2_DIR). Elsewhere: the system's SDL2.
 cmake_minimum_required(VERSION 3.20)
-project(hook_recomp VERSION 0.5.1 LANGUAGES C CXX)
+project(hook_recomp VERSION 0.6.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -32,6 +32,16 @@ endif()
 # ---- the YM2151 core (ymfm, BSD-3-Clause, Aaron Giles) ------------------------------
 add_library(ymfm STATIC third_party/ymfm/ymfm_opm.cpp)
 target_include_directories(ymfm PUBLIC third_party/ymfm)
+
+# RetroAchievements' client library (MIT), as released: the client, the server's API, the runtime and MD5 (the
+# arcade's hash is the MD5 of the set's name; the rest of its hashing is not needed)
+file(GLOB RCHEEVOS_SRC third_party/rcheevos/src/rapi/*.c third_party/rcheevos/src/rcheevos/*.c)
+add_library(rcheevos STATIC ${RCHEEVOS_SRC} third_party/rcheevos/src/rc_client.c third_party/rcheevos/src/rc_compat.c
+	third_party/rcheevos/src/rc_util.c third_party/rcheevos/src/rc_version.c third_party/rcheevos/src/rhash/md5.c)
+target_include_directories(rcheevos PUBLIC third_party/rcheevos/include)
+if(MSVC)
+	target_compile_options(rcheevos PRIVATE /W0)
+endif()
 
 # ---- the board: CPU cores, M92 hardware, sound, ROM loading --------------------------
 add_library(hook_runtime STATIC
@@ -120,20 +130,21 @@ add_executable(hook WIN32
 	ports/sdl2/ui/widgets.c
 	ports/sdl2/ui/music.c
 	ports/sdl2/ui/intro.c
+	ports/sdl2/ra.c
 )
 set(HOOK_UI_INCLUDES ports/sdl2 ports/sdl2/ui third_party/stb)
 target_include_directories(hook PRIVATE ${HOOK_UI_INCLUDES})
-target_link_libraries(hook PRIVATE hook_net hook_program hook_runtime)
+target_link_libraries(hook PRIVATE hook_net hook_program hook_runtime rcheevos)
 if(TARGET SDL2::SDL2main)
 	target_link_libraries(hook PRIVATE SDL2::SDL2main)
 endif()
 target_link_libraries(hook PRIVATE SDL2::SDL2)
 if(WIN32)
-	target_link_libraries(hook PRIVATE dbghelp comdlg32)
+	target_link_libraries(hook PRIVATE dbghelp comdlg32 winhttp)
 	# a console build for tests and logs: hook_console.exe
 	add_executable(hook_console $<TARGET_PROPERTY:hook,SOURCES>)
 	target_include_directories(hook_console PRIVATE ${HOOK_UI_INCLUDES})
-	target_link_libraries(hook_console PRIVATE hook_net hook_program hook_runtime SDL2::SDL2 dbghelp comdlg32)
+	target_link_libraries(hook_console PRIVATE hook_net hook_program hook_runtime rcheevos SDL2::SDL2 dbghelp comdlg32 winhttp)
 	if(TARGET SDL2::SDL2main)
 		target_link_libraries(hook_console PRIVATE SDL2::SDL2main)
 	endif()

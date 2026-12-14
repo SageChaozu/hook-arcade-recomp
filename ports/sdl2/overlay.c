@@ -6,6 +6,7 @@
 #include "app.h"
 #include "../../runtime/native/ns_replace.h"
 #include "ui.h"
+#include "ra.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -57,19 +58,21 @@ void overlay_text(uint32_t *fb, int w, int h, int x, int y, const char *s, uint3
 }
 
 /* ---- the menu ---------------------------------------------------------------------- */
-enum { PAGE_MAIN, PAGE_VIDEO, PAGE_AUDIO, PAGE_GAME, PAGE_CONTROLS, PAGE_BIND, PAGE_REPLAYS, PAGE_TRAIN, PAGE_PRACTICE, PAGE_STATES };
+enum { PAGE_MAIN, PAGE_VIDEO, PAGE_AUDIO, PAGE_GAME, PAGE_CONTROLS, PAGE_BIND, PAGE_REPLAYS, PAGE_TRAIN, PAGE_PRACTICE, PAGE_STATES, PAGE_ACH };
 static int page, sel, bind_player, bind_button;
 static bool from_launcher;   /* a settings page opened from the launcher: back closes the menu */
 
 enum { MI_RESUME, MI_SAVE, MI_LOAD, MI_SLOT, MI_REPLAYS, MI_VIDEO, MI_AUDIO, MI_GAME, MI_CONTROLS, MI_RESET,
-	MI_LAUNCHER, MI_LEAVE, MI_QUIT, MI_TRAIN, MI_PRESET, MI_PCOMBO, MI_PDEMO, MI_PRECORD, MI_PDELETE, MI_POPTS, MI_PSETUP, MI_STATES };
+	MI_LAUNCHER, MI_LEAVE, MI_QUIT, MI_TRAIN, MI_PRESET, MI_PCOMBO, MI_PDEMO, MI_PRECORD, MI_PDELETE, MI_POPTS, MI_PSETUP, MI_STATES, MI_ACH };
 
 static int main_items(App *a, int *ids)
 {
 	int n = 0;
 	if (a->mode == MODE_NETGAME) {
 		/* online: the game keeps running behind the menu; no states, rewind or resets (Display: drawn for this player only) */
-		ids[n++] = MI_RESUME; ids[n++] = MI_TRAIN; ids[n++] = MI_VIDEO; ids[n++] = MI_AUDIO; ids[n++] = MI_CONTROLS;
+		ids[n++] = MI_RESUME; ids[n++] = MI_TRAIN;
+		if (ra_logged_in()) ids[n++] = MI_ACH;
+		ids[n++] = MI_VIDEO; ids[n++] = MI_AUDIO; ids[n++] = MI_CONTROLS;
 		ids[n++] = MI_LEAVE; ids[n++] = MI_QUIT;
 		return n;
 	}
@@ -82,9 +85,15 @@ static int main_items(App *a, int *ids)
 	}
 	/* (Training & Display: the aids and Training's rules in a Training game, else Display: the aids;
 	 * the save states and the replays each a page of their own) */
-	ids[n++] = MI_RESUME; ids[n++] = MI_TRAIN;
+	/* (a RetroAchievements game: no display aids, and the arcade switches are the set's, so neither page) */
+	const bool ra = a->sess.ra && a->mode == MODE_GAME;
+	ids[n++] = MI_RESUME;
+	if (!ra) ids[n++] = MI_TRAIN;
+	if (ra_logged_in()) ids[n++] = MI_ACH;   /* (to look at in any game; earned only in a RetroAchievements one) */
 	ids[n++] = MI_STATES; ids[n++] = MI_REPLAYS;
-	ids[n++] = MI_VIDEO; ids[n++] = MI_AUDIO; ids[n++] = MI_GAME; ids[n++] = MI_CONTROLS; ids[n++] = MI_RESET;
+	ids[n++] = MI_VIDEO; ids[n++] = MI_AUDIO;
+	if (!ra) ids[n++] = MI_GAME;
+	ids[n++] = MI_CONTROLS; ids[n++] = MI_RESET;
 	ids[n++] = MI_LAUNCHER; ids[n++] = MI_QUIT;
 	return n;
 }
@@ -127,6 +136,7 @@ static int items_on_page(void)
 	case PAGE_TRAIN: return menu_app->sess.training && menu_app->mode == MODE_GAME ? 10 : 5;
 	case PAGE_PRACTICE: return 6;
 	case PAGE_STATES: return 4;
+	case PAGE_ACH: return 1;   /* (the grid keeps its own place: ra_grid_event) */
 	}
 	return 1;
 }
@@ -143,12 +153,13 @@ void menu_open(App *a)
 /* the launcher's settings: 0 video, 1 audio, 2 game, 3 controls, 4 replays */
 void menu_open_page(App *a, int which)
 {
-	static const int pages[] = { PAGE_VIDEO, PAGE_AUDIO, PAGE_GAME, PAGE_CONTROLS, PAGE_REPLAYS };
+	static const int pages[] = { PAGE_VIDEO, PAGE_AUDIO, PAGE_GAME, PAGE_CONTROLS, PAGE_REPLAYS, PAGE_ACH };
 	menu_open(a);
 	from_launcher = true;
 	page = pages[which];
 	sel = 0;
 	if (page == PAGE_REPLAYS) rep_count = replay_list(a, rep_names, 12);
+	if (page == PAGE_ACH) ra_list_open();
 }
 
 static void menu_close(App *a) { a->menu_open = false; bind_button = -1; from_launcher = false; }
@@ -168,7 +179,7 @@ static void go_main(App *a)
 	if (from_launcher) { menu_close(a); return; }
 	/* back on the entry that opened the page */
 	static const struct { int page, item; } opened_by[] = { { PAGE_STATES, MI_STATES }, { PAGE_REPLAYS, MI_REPLAYS }, { PAGE_TRAIN, MI_TRAIN },
-		{ PAGE_VIDEO, MI_VIDEO }, { PAGE_AUDIO, MI_AUDIO }, { PAGE_GAME, MI_GAME }, { PAGE_CONTROLS, MI_CONTROLS }, { PAGE_PRACTICE, MI_POPTS } };
+		{ PAGE_VIDEO, MI_VIDEO }, { PAGE_AUDIO, MI_AUDIO }, { PAGE_GAME, MI_GAME }, { PAGE_CONTROLS, MI_CONTROLS }, { PAGE_PRACTICE, MI_POPTS }, { PAGE_ACH, MI_ACH } };
 	int want = -1;
 	for (size_t i = 0; i < sizeof(opened_by) / sizeof(opened_by[0]); i++) if (opened_by[i].page == page) want = opened_by[i].item;
 	page = PAGE_MAIN;
@@ -197,6 +208,7 @@ static void menu_act(App *a, int dir)
 		switch (ids[sel]) {
 		case MI_RESUME: if (!dir) menu_close(a); break;
 		case MI_STATES: if (!dir) { page = PAGE_STATES; sel = 0; } break;
+		case MI_ACH: if (!dir) { page = PAGE_ACH; sel = 0; ra_list_open(); } break;
 		case MI_REPLAYS: if (!dir) { page = PAGE_REPLAYS; sel = 0; rep_count = replay_list(a, rep_names, 12); } break;
 		case MI_TRAIN: if (!dir) { page = PAGE_TRAIN; sel = 0; } break;
 		case MI_VIDEO: if (!dir) { page = PAGE_VIDEO; sel = 0; } break;
@@ -276,7 +288,8 @@ static void menu_act(App *a, int dir)
 			break;
 		}
 		case 8: s->widescreen = (s->widescreen + (dir < 0 ? WIDE_COUNT - 1 : 1)) % WIDE_COUNT;
-			if (a->mode != MODE_LAUNCHER && !s->widescreen != !a->sess.plus.wide)
+			if (a->sess.ra && a->mode == MODE_GAME) app_message(a, "4:3 IN A RETROACHIEVEMENTS GAME: FROM THE NEXT OTHER GAME ON");
+			else if (a->mode != MODE_LAUNCHER && !s->widescreen != !a->sess.plus.wide)
 				app_message(a, s->widescreen ? "ENEMIES COME FROM FURTHER OUT FROM THE NEXT GAME ON" : "ENEMIES COME FROM THE ARCADE'S PLACES FROM THE NEXT GAME ON");
 			break;
 		case 9: s->hud_edges = !s->hud_edges; break;
@@ -319,6 +332,9 @@ static void menu_act(App *a, int dir)
 		case 2: a->state_slot = (a->state_slot + (dir ? dir : 1) + 10) % 10; break;
 		default: if (!dir) go_main(a); break;
 		}
+		break;
+	case PAGE_ACH:
+		(void)dir;
 		break;
 	case PAGE_PRACTICE: {
 		PracticeSetup *p = practice_current();
@@ -419,6 +435,14 @@ static void menu_move(int d)
 bool menu_event(App *a, const SDL_Event *e)
 {
 	menu_app = a;
+	if (page == PAGE_ACH) {
+		/* the Achievements page's grid moves by itself (up and down by rows, the filters above) */
+		if (e->type == SDL_KEYDOWN && (e->key.keysym.scancode == SDL_SCANCODE_F11 || e->key.keysym.scancode == SDL_SCANCODE_F12)) return false;
+		if (e->type == SDL_KEYDOWN || e->type == SDL_CONTROLLERBUTTONDOWN || e->type == SDL_MOUSEMOTION || e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_MOUSEWHEEL) {
+			if (ra_grid_event(a, e)) menu_back(a);
+			return true;
+		}
+	}
 	if (e->type == SDL_KEYDOWN) {
 		SDL_Scancode sc = e->key.keysym.scancode;
 		if (page == PAGE_BIND && bind_button >= 0) {
@@ -465,12 +489,12 @@ bool menu_event(App *a, const SDL_Event *e)
 	}
 	if (e->type == SDL_MOUSEMOTION) {
 		if (page == PAGE_BIND && bind_button >= 0) return true;
-		int i = ui_hit(e->motion.x * UI_W / M92_SCREEN_W, e->motion.y * UI_H / M92_SCREEN_H);
+		int i = ui_hit(app_mouse_ui_x(e->motion.x), e->motion.y * UI_H / M92_SCREEN_H);
 		if (i >= 0 && i != sel && i < items_on_page()) { sel = i; sfx_move(); }
 		return true;
 	}
 	if (e->type == SDL_MOUSEBUTTONDOWN) {
-		int x = e->button.x * UI_W / M92_SCREEN_W, y = e->button.y * UI_H / M92_SCREEN_H;
+		int x = app_mouse_ui_x(e->button.x), y = e->button.y * UI_H / M92_SCREEN_H;
 		if (page == PAGE_BIND && bind_button >= 0) { bind_button = -1; return true; }
 		if (e->button.button == SDL_BUTTON_RIGHT) { menu_back(a); return true; }
 		if (e->button.button != SDL_BUTTON_LEFT) return true;
@@ -489,7 +513,8 @@ bool menu_event(App *a, const SDL_Event *e)
 /* ---- drawing ---------------------------------------------------------------------------- */
 static const char *mi_text[] = { "Resume", "Save State", "Load State", "State Slot", "Replays", "Video",
 	"Audio & Music", "Arcade Switches", "Controls", "Reset the Game", "Main Menu", "Leave the Online Game", "Quit", "Display",
-	"Reset Training", "Combo", "Demo the Combo", "Record a Combo", "Delete This Combo", "Practice Options", "Back to Setup", "Save States" };
+	"Reset Training", "Combo", "Demo the Combo", "Record a Combo", "Delete This Combo", "Practice Options", "Back to Setup", "Save States",
+	"Achievements" };
 static char vals[UI_MAX_ITEMS][64];
 static char rep_text[12][40];
 
@@ -716,6 +741,15 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 void menu_draw(App *a, UiCanvas *c, double t)
 {
 	menu_app = a;
+	if (page == PAGE_ACH) {
+		/* RetroAchievements: the set's achievements, earned first, with their badges */
+		ui_dim(c, MENU_DIM_ALPHA + 40);
+		ui_page_title(c, "Achievements", t);
+		ui_hits_clear();
+		ra_list_draw(a, c, sel, t);
+		ui_prompts(c, "+:Arrows:Move|LB:Q/E:Filter|B:Esc:Back");
+		return;
+	}
 	UiItem it[UI_MAX_ITEMS];
 	const char *title = "", *help = NULL;
 	int n = page_items(a, it, &title, &help);

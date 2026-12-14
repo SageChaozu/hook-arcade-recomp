@@ -15,6 +15,7 @@ Copy-Item -Recurse "$root/assets" "$stage/assets"
 Copy-Item "$root/NOTICES.md" "$stage/NOTICES.txt"
 Copy-Item "$root/LICENSE" "$stage/LICENSE.txt"
 Copy-Item "$root/third_party/ymfm/LICENSE" "$stage/ymfm-LICENSE.txt"
+Copy-Item "$root/third_party/rcheevos/LICENSE" "$stage/rcheevos-LICENSE.txt"
 $zip = "$root/dist/Hook-$ver-win64.zip"
 if (Test-Path $zip) { Remove-Item $zip }
 Compress-Archive -Path "$stage/*" -DestinationPath $zip

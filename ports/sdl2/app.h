@@ -13,7 +13,7 @@
 #include "game.h"
 #include "practice.h"
 
-#define HOOK_VERSION "0.5.1"   /* keep in step with project() in CMakeLists.txt */
+#define HOOK_VERSION "0.6.0"   /* keep in step with project() in CMakeLists.txt */
 
 /* what the window is showing */
 enum { MODE_LAUNCHER, MODE_GAME, MODE_NETGAME };
@@ -63,12 +63,24 @@ typedef struct Settings {
 	int show;               /* GSHOW_*: boxes, enemy health, inputs, states over the picture */
 	int train_health, train_lives, train_time, train_calm, train_dummies;   /* training: what is held; untouchable; enemies that cannot be beaten */
 	PracticeSetup practice; /* Practice: what was last practised */
+	int ra_on;              /* RetroAchievements: 1 earned in offline Arcade games (casual), 0 off */
+	int ra_popups;          /* 1: a pop-up with the badge when one is earned; 0: a line of text */
+	int ra_place;           /* RA_PLACE_*: where the pop-ups show */
+	int ra_style;           /* RA_STYLE_*: how they look */
+	int ra_time;            /* seconds each is shown (3, 5 or 8) */
+	int ra_sound;           /* 1: a chime with an unlock */
+	int ra_indicators;      /* 1: the challenge being attempted and counted progress, small in a corner */
+	char ra_user[64];       /* the RetroAchievements account, and its login token (never the password) */
+	char ra_token[64];
 } Settings;
 
 /* the game being played: its rules, and whether it is a training game (held health, no scores kept) */
 typedef struct Session {
 	PlusRules plus;
 	bool training;
+	bool ra;                /* a RetroAchievements game (Play > Arcade > With RetroAchievements): played as the arcade was, with
+	                         * the switches the set was made with (RA_DSW), whatever the settings say; no display aids, autofire,
+	                         * widescreen or No Slowdown. The settings themselves are left as they were */
 } Session;
 
 typedef struct App {
@@ -99,6 +111,19 @@ typedef struct App {
 	double audio_speed;     /* how much faster the game is played (turbo); its sound keeps its own speed */
 } App;
 
+enum { RA_PLACE_BOTTOM, RA_PLACE_BOTTOM_LEFT, RA_PLACE_BOTTOM_RIGHT, RA_PLACE_TOP, RA_PLACE_TOP_LEFT, RA_PLACE_TOP_RIGHT, RA_PLACES };
+enum { RA_STYLE_CLASSIC, RA_STYLE_COMPACT, RA_STYLE_BADGE, RA_STYLES };
+
+/* the arcade switches a RetroAchievements game is played with: MAME's (and FinalBurn Neo's) defaults, as the set was made
+ * with: 1 coin 1 credit, a 2-player cabinet, 2 lives, normal difficulty */
+#define RA_DSW 0xffbf
+/* the switches the board is given: the settings', or RA_DSW in a RetroAchievements game (the cabinet bit included) */
+static inline uint16_t app_dsw(const App *a)
+{
+	if (a->sess.ra) return RA_DSW;
+	return (uint16_t)(a->cfg.four_players ? (a->cfg.dsw & ~0x0200) : (a->cfg.dsw | 0x0200));
+}
+
 /* main.c */
 void app_reset(App *a);   /* the board, high scores, rewind and recording */
 void app_to_launcher(App *a, const char *message);
@@ -109,6 +134,7 @@ void app_start_local(App *a);                       /* with the rules in a->sess
 bool app_preparing(const App *a);
 float app_prepare_progress(const App *a, const char **what);
 void app_start_session(App *a, bool plus, bool training);
+void app_start_ra(App *a);   /* an Arcade game with RetroAchievements (see Session.ra) */
 void app_game_frame(App *a);                        /* one frame of the game under the session's rules */
 bool app_load_rom(App *a, const char *path);
 
@@ -176,7 +202,8 @@ enum { WIDE_OFF, WIDE_16_10, WIDE_16_9, WIDE_COUNT };
 #define MENU_DIM_ALPHA 165   /* how dark the game's picture is behind the in-game menu (its margins too) */
 static inline int app_wide_margin(int widescreen) { return widescreen == WIDE_16_10 ? 32 : widescreen == WIDE_16_9 ? 53 : 0; }
 extern const char *const wide_names[WIDE_COUNT];
-int app_view_w(const App *a);   /* the game's picture's width as it is shown now: 320, or wider */
+int app_view_w(const App *a);
+int app_mouse_ui_x(int x);      /* a mouse x (the renderer's logical units) in the menus' 1280: the 4:3 middle of a wider picture */   /* the game's picture's width as it is shown now: 320, or wider */
 void app_wide_apply(App *a, int margin);   /* the renderer's margin (and HUD) for the frames to come */
 /* widescreen: the picture `rgb` (pw x 240) from the renderer's wide frame, the board's picture as shown (`shown`, 320
  * wide: what was drawn over it kept) in the middle */
@@ -196,7 +223,7 @@ void menu_open(App *a);
 bool menu_event(App *a, const SDL_Event *e);   /* true if consumed */
 bool menu_binding(void);   /* waiting for a new key or pad button */
 void menu_draw(App *a, struct UiCanvas *c, double t);   /* over a game (dimmed) or the launcher */
-void menu_open_page(App *a, int which);   /* 0 video, 1 audio, 2 game settings, 3 controls, 4 replays */
+void menu_open_page(App *a, int which);   /* 0 video, 1 audio, 2 game settings, 3 controls, 4 replays, 5 achievements */
 
 /* hiscore.c */
 void hiscore_init(App *a);

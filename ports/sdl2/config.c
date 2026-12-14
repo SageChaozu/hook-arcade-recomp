@@ -25,6 +25,13 @@ void settings_defaults(Settings *s)
 	s->audio_latency_ms = 60;
 	s->recompiled = 1;
 	snprintf(s->player_name, sizeof(s->player_name), "PLAYER");
+	s->ra_on = 1;
+	s->ra_popups = 1;
+	s->ra_place = RA_PLACE_BOTTOM;
+	s->ra_style = RA_STYLE_CLASSIC;
+	s->ra_time = 5;
+	s->ra_sound = 1;
+	s->ra_indicators = 1;
 	s->net_port = NP_DEFAULT_PORT;
 	s->net_delay = 0;   /* (chosen by the ping when the match starts) */
 	plus_defaults(&s->plus);
@@ -96,6 +103,15 @@ void settings_load(Settings *s, const char *path)
 		else if (!strcmp(k, "recompiled")) s->recompiled = iv;
 		else if (!strcmp(k, "rom")) snprintf(s->rom_path, sizeof(s->rom_path), "%s", v);
 		else if (!strcmp(k, "name")) snprintf(s->player_name, sizeof(s->player_name), "%.15s", v);
+		else if (!strcmp(k, "ra_on")) s->ra_on = iv ? 1 : 0;
+		else if (!strcmp(k, "ra_popups")) s->ra_popups = iv ? 1 : 0;
+		else if (!strcmp(k, "ra_place")) s->ra_place = iv >= 0 && iv < RA_PLACES ? iv : RA_PLACE_BOTTOM;
+		else if (!strcmp(k, "ra_style")) s->ra_style = iv >= 0 && iv < RA_STYLES ? iv : RA_STYLE_CLASSIC;
+		else if (!strcmp(k, "ra_time")) s->ra_time = iv <= 3 ? 3 : iv >= 8 ? 8 : 5;
+		else if (!strcmp(k, "ra_sound")) s->ra_sound = iv ? 1 : 0;
+		else if (!strcmp(k, "ra_indicators")) s->ra_indicators = iv ? 1 : 0;
+		else if (!strcmp(k, "ra_user")) snprintf(s->ra_user, sizeof(s->ra_user), "%.63s", v);
+		else if (!strcmp(k, "ra_token")) snprintf(s->ra_token, sizeof(s->ra_token), "%.63s", v);
 		else if (!strcmp(k, "net_port")) s->net_port = iv > 0 && iv < 65536 ? iv : NP_DEFAULT_PORT;
 		else if (!strcmp(k, "net_delay")) s->net_delay = iv < 0 ? 0 : (iv > 4 ? 4 : iv);
 		else if (!strcmp(k, "last_code")) snprintf(s->last_code, sizeof(s->last_code), "%.31s", v);
@@ -180,6 +196,9 @@ void settings_save(const Settings *s, const char *path)
 		fprintf(f, "# Practice: fighter, background, moves, inputs, bar, combo\npractice = %d,%d,%d,%d,%d,%d\n",
 			p->character, p->scene, p->moves, p->inputs, p->bar, p->combo);
 	}
+	fprintf(f, "# RetroAchievements (casual, offline Arcade games): the account's login token, never its password\n"
+		"ra_on = %d\nra_popups = %d\nra_place = %d\nra_style = %d\nra_time = %d\nra_sound = %d\nra_indicators = %d\nra_user = %s\nra_token = %s\n",
+		s->ra_on, s->ra_popups, s->ra_place, s->ra_style, s->ra_time, s->ra_sound, s->ra_indicators, s->ra_user, s->ra_token);
 	fprintf(f, "rom = %s\n[online]\nname = %s\nnet_port = %d\nnet_delay = %d\nlast_code = %s\n[keys]\n",
 		s->rom_path, s->player_name, s->net_port, s->net_delay, s->last_code);
 	for (int p = 0; p < 4; p++)

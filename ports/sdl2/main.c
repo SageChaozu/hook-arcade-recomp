@@ -23,6 +23,7 @@
 #include "hook_sound_decrypt.h"
 #include "foe_bar.h"
 #include "native/ng_wide.h"
+#include "ra.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -243,6 +244,7 @@ void app_reset(App *a)
 	replay_begin(a);
 	if (a->sess.training) replay_invalidate();   /* (held health: its inputs alone would not play it back) */
 	a->audio_speed = plus_speed(&a->sess.plus);
+	ra_reset(a);
 }
 
 /* one frame of the game under the session's rules */
@@ -256,6 +258,7 @@ void app_game_frame(App *a)
 		game_training_apply(a->m, &t);
 	}
 	m92_run_frame(a->m);
+	ra_frame(a);   /* (RetroAchievements: they only read the game's memory) */
 	if (practice_on()) practice_after(a);
 	if (!a->m->no_draw) colors_frame(a);   /* (the players' own colours: on the finished picture only) */
 	/* tests (HOOK_DEBUG_SCENES): say when a scene begins */
@@ -293,12 +296,13 @@ void app_game_frame(App *a)
 int app_show(const App *a)
 {
 	/* in any game (Training, Practice, Arcade, Plus, online, replays): drawn on this screen only */
-	return a->mode != MODE_LAUNCHER ? a->cfg.show : 0;
+	return a->mode != MODE_LAUNCHER && !a->sess.ra ? a->cfg.show : 0;   /* (none in a RetroAchievements game) */
 }
 
 /* F2: the hit boxes */
 static void toggle_boxes(App *a)
 {
+	if (a->sess.ra && a->mode != MODE_LAUNCHER) { app_message(a, "NO HIT BOXES IN A RETROACHIEVEMENTS GAME"); return; }
 	a->cfg.show ^= GSHOW_BOXES;
 	app_message(a, a->cfg.show & GSHOW_BOXES ? "HIT BOXES ON" : "HIT BOXES OFF");
 }
@@ -401,11 +405,61 @@ static void view_logical(App *a, int w)
 }
 
 /* the textures of this frame to the renderer: the game, then the UI over it */
+/* The menus outside a game in widescreen: 4:3 in the middle, the sides a soft copy of what is behind them (the menus'
+ * picture cut down to 40 x 30 and drawn large, smoothed and darkened), made again every few frames */
+static SDL_Texture *backdrop;
+
+static void backdrop_update(App *a, const UiCanvas *c)
+{
+	enum { BW = 40, BH = 30 };
+	static uint32_t px[BW * BH];
+	static unsigned n;
+	if (backdrop && (n++ & 3)) return;
+	const int sx = c->w / BW, sy = c->h / BH;
+	for (int by = 0; by < BH; by++)
+		for (int bx = 0; bx < BW; bx++) {
+			unsigned r = 0, g = 0, b = 0, k = 0;
+			for (int y = by * sy; y < (by + 1) * sy; y += 4)
+				for (int x = bx * sx; x < (bx + 1) * sx; x += 4) {
+					const uint32_t p = c->px[y * c->w + x];
+					r += (p >> 16) & 255; g += (p >> 8) & 255; b += p & 255; k++;
+				}
+			px[by * BW + bx] = 0xff000000u | ((r / k) << 16) | ((g / k) << 8) | (b / k);
+		}
+	if (!backdrop) {
+		backdrop = SDL_CreateTexture(a->ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, BW, BH);
+		if (!backdrop) return;
+		SDL_SetTextureScaleMode(backdrop, SDL_ScaleModeLinear);
+		SDL_SetTextureColorMod(backdrop, 120, 120, 130);
+	}
+	SDL_UpdateTexture(backdrop, NULL, px, BW * 4);
+}
+
+int app_mouse_ui_x(int x)
+{
+	return (x - (logical_w - M92_SCREEN_W) / 2) * UI_W / M92_SCREEN_W;
+}
+
+/* the menus' picture's width outside a game: as wide as a game would be (Widescreen, with the native renderer) */
+static int launcher_view_w(const App *a)
+{
+	if (a->cfg.renderer != M92_RENDER_NATIVE) return M92_SCREEN_W;   /* (the setting: the renderer itself is made with the first frame) */
+	return M92_SCREEN_W + 2 * app_wide_margin(a->cfg.widescreen);
+}
+
 static void draw_layers(App *a, bool game, bool ui)
 {
 	SDL_SetRenderDrawColor(a->ren, 0, 0, 0, 255);
 	SDL_RenderClear(a->ren);
 	if (game) SDL_RenderCopy(a->ren, a->tex, NULL, NULL);
+	else if (ui && logical_w > M92_SCREEN_W && backdrop) {
+		/* (4:3 kept: as wide as the picture, so taller than it, centred) */
+		int lw = 0, lh = 0;
+		SDL_RenderGetLogicalSize(a->ren, &lw, &lh);
+		if (!lw) SDL_GetRendererOutputSize(a->ren, &lw, &lh);
+		const SDL_Rect r = { 0, (lh - lw * 3 / 4) / 2, lw, lw * 3 / 4 };
+		SDL_RenderCopy(a->ren, backdrop, NULL, &r);
+	}
 	if (ui) {
 		/* (widescreen: the menus 4:3, in the middle; in the renderer's logical size, or in the output's when it has none) */
 		int lw = 0, lh = 0;
@@ -421,6 +475,14 @@ static void draw_layers(App *a, bool game, bool ui)
 			SDL_RenderFillRects(a->ren, side, 2);
 		}
 		SDL_RenderCopy(a->ren, a->ui_tex, NULL, logical_w > M92_SCREEN_W ? &r : NULL);
+	}
+	{
+		/* the achievements' pop-ups: small textures of their own over everything, in the menus' 4:3 area */
+		int lw = 0, lh = 0;
+		SDL_RenderGetLogicalSize(a->ren, &lw, &lh);
+		if (!lw) SDL_GetRendererOutputSize(a->ren, &lw, &lh);
+		const float uw = (float)lw * M92_SCREEN_W / logical_w;
+		ra_overlay_render(a, a->ren, (lw - uw) / 2, 0, uw, (float)lh);
 	}
 }
 
@@ -487,10 +549,12 @@ static void present(App *a)
 	}
 	if (!game_ui) ui_drawn = false;   /* (the texture is the launcher's now, or nothing is over the game) */
 	if (ui && launcher) SDL_UpdateTexture(a->ui_tex, NULL, c->px, UI_W * 4);
-	app_wide_apply(a, app_wide_margin(a->cfg.widescreen));   /* (for the frames to come) */
+	app_wide_apply(a, a->sess.ra && !launcher ? 0 : app_wide_margin(a->cfg.widescreen));   /* (for the frames to come; 4:3 in a RetroAchievements game) */
 	if (launcher) {
-		/* the game is not running: only the title screen and its menus */
-		view_logical(a, M92_SCREEN_W);
+		/* the game is not running: only the title screen and its menus (widescreen at once if it is chosen) */
+		const int lw = launcher_view_w(a);
+		if (lw > M92_SCREEN_W) backdrop_update(a, c);
+		view_logical(a, lw);
 		draw_layers(a, false, true);
 		debug_shot(a, false, true);
 		SDL_RenderPresent(a->ren);
@@ -874,6 +938,8 @@ static void find_base_dir(App *a)
 }
 
 /* ---- the online game drives the board through these ---------------------------------- */
+/* (the achievements' progress kept beside each state, not in it: the states are compared between the players, whose
+ * achievements differ) */
 static void net_save(void *ctx, uint8_t *out) { m92_state_save(((App *)ctx)->m, out); }
 static void net_load(void *ctx, const uint8_t *in) { m92_state_load(((App *)ctx)->m, in); }
 
@@ -925,6 +991,7 @@ static void net_start(void *ctx, const NpSettings *s)
 	memcpy(&a->sess.plus, s->plus, sizeof(a->sess.plus));
 	plus_clamp(&a->sess.plus);
 	a->sess.training = false;
+	a->sess.ra = false;
 	plus_install(a->m, a->roms.maincpu, &a->sess.plus);
 	a->audio_speed = plus_speed(&a->sess.plus);
 	m92_reset(a->m);
@@ -932,6 +999,7 @@ static void net_start(void *ctx, const NpSettings *s)
 	colors_session(a);
 	memset(looks_heard, 0, sizeof(looks_heard));
 	a->m->in.dsw = (uint16_t)((s->dsw & ~0x0200) | (s->four_players ? 0 : 0x0200));
+	ra_reset(a);
 }
 
 static int renderer_arg = -1;   /* --renderer board|native|compare: this run only */
@@ -1042,6 +1110,7 @@ void app_to_launcher(App *a, const char *message)
 	if (replay_playing()) replay_stop(a);
 	if (a->np && np_active(a->np)) np_leave(a->np);
 	practice_end(a);
+	a->sess.ra = false;
 	a->mode = MODE_LAUNCHER;
 	a->paused = false;
 	if (a->m) {
@@ -1078,13 +1147,20 @@ void app_plus_rules(const App *a, PlusRules *out)
 	if (!a->cfg.randomizer_on) out->random &= (uint8_t)~RND_ANY;
 }
 
-void app_start_session(App *a, bool plus, bool training)
+static void start_session(App *a, bool plus, bool training, bool ra)
 {
 	practice_end(a);
 	app_plus_rules(a, &a->sess.plus);
 	a->sess.plus.on = plus ? 1 : 0;
 	a->sess.plus.wide = (uint8_t)app_wide_margin(a->cfg.widescreen);   /* (a rule of the game: kept in its replay) */
 	a->sess.plus.no_slowdown = a->cfg.no_slowdown ? 1 : 0;   /* (so is this) */
+	a->sess.ra = ra;
+	if (ra) {
+		/* the arcade's game, as the set was made on: none of the port's rules */
+		a->sess.plus.wide = 0;
+		a->sess.plus.no_slowdown = 0;
+		a->sess.plus.random &= (uint8_t)~RND_ANY;
+	}
 	if (plus) {
 		/* a new adventure: its seed kept in the settings, to be seen and played again */
 		plus_begin_game(&a->sess.plus);
@@ -1093,6 +1169,9 @@ void app_start_session(App *a, bool plus, bool training)
 	a->sess.training = training;
 	app_start_local(a);
 }
+
+void app_start_session(App *a, bool plus, bool training) { start_session(a, plus, training, false); }
+void app_start_ra(App *a) { start_session(a, false, false, true); }
 
 static int dump_list[4096], ndump;
 static const char *dump_dir = ".";
@@ -2078,6 +2157,7 @@ int main(int argc, char **argv)
 	hiscore_init(a);
 	a->mode = MODE_LAUNCHER;
 	launcher_open(a, NULL);
+	ra_init(a);
 
 	const double frame_secs = (double)m92_frame_attos() / 1e18;
 	const double freq = (double)SDL_GetPerformanceFrequency();
@@ -2146,6 +2226,7 @@ int main(int argc, char **argv)
 			}
 			push_audio = runs && !a->fast_forward && !a->rewinding;
 		}
+		ra_update(a);
 		/* the menus' music plays on the title screen only, and fades */
 		music_set_playing(a->mode == MODE_LAUNCHER && a->cfg.music_volume > 0);
 		if (push_audio) audio_push(a);
@@ -2180,6 +2261,7 @@ int main(int argc, char **argv)
 		}
 	}
 	if (a->np) np_leave(a->np);
+	ra_shutdown();
 	settings_save(&a->cfg, ini);
 	coverage_write(a);
 	audio_close(a);

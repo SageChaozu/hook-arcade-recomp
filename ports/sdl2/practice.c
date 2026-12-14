@@ -371,6 +371,7 @@ bool practice_begin(App *a)
 	r.on = 1;
 	a->sess.plus = r;
 	a->sess.training = true;
+	a->sess.ra = false;
 	if (replay_playing()) replay_stop(a);
 	hiscore_init(a);
 	app_reset(a);

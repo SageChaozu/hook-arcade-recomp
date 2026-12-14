@@ -131,7 +131,7 @@ static void read_player(App *a, int p, int held[BTN_COUNT])
 	/* the joystick can't be held both ways at once (an 8-way stick) */
 	if (held[BTN_UP] && held[BTN_DOWN]) held[BTN_UP] = held[BTN_DOWN] = 0;
 	if (held[BTN_LEFT] && held[BTN_RIGHT]) held[BTN_LEFT] = held[BTN_RIGHT] = 0;
-	if (a->cfg.autofire && held[BTN_ATTACK] && ((a->frames_run >> 2) & 1)) held[BTN_ATTACK] = 0;
+	if (a->cfg.autofire && !a->sess.ra && held[BTN_ATTACK] && ((a->frames_run >> 2) & 1)) held[BTN_ATTACK] = 0;
 	/* Plus's third button, Special, is the game's own two pressed at the same moment (so nothing else has to
 	 * know of it: not the board, not a replay, not the other side of a net game) */
 	if (held[BTN_SPECIAL] && a->sess.plus.on && a->sess.plus.moves) held[BTN_ATTACK] = held[BTN_JUMP] = 1;
@@ -286,7 +286,5 @@ void input_apply(App *a)
 	if (h[3][BTN_COIN]) c &= ~0x08;
 	if (!a->menu_open && ks[SDL_SCANCODE_9]) c &= ~0x10;    /* service coin */
 	in->coins = c;
-	uint16_t dsw = (uint16_t)a->cfg.dsw;
-	if (a->cfg.four_players) dsw &= ~0x0200; else dsw |= 0x0200;
-	in->dsw = dsw;
+	in->dsw = app_dsw(a);
 }

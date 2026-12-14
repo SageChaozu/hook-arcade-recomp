@@ -127,6 +127,7 @@ double music_remix_time(void);   /* seconds into the title theme while it plays,
 void sfx_move(void);
 void sfx_select(void);
 void sfx_back(void);
+void sfx_achievement(void);   /* RetroAchievements: one earned */
 void sfx_cluck(float pitch);   /* a few clucks (more of them, and a squawk, the higher the number) */
 void sfx_crow(void);           /* the rooster's cock-a-doodle-doo */
 /* the chickens' own voices, from the ROM set's samples (theme.c); played instead of the made-up ones */
