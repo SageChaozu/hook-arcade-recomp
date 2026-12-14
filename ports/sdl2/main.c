@@ -1722,6 +1722,36 @@ static int run_headless(App *a, int frames, const char *dump)
 					snprintf(path, sizeof(path), "%s/hook_%d_hi.ppm", dump_dir, i + 1);
 					if (hi) write_ppm(path, hi, hw, hh);
 				}
+				if (getenv("HOOK_NV_DUMP") && a->m->nv) {   /* debug (tools/edges.py): the native renderer's frame, as data */
+					const NvFrame *f = &a->m->nv->frame;
+					const int nb = a->m->nv->drawn_bands;   /* (the frame shown: reset for the next one, its bands still in place) */
+					int nvr = 0;
+					for (int b = 0; b < nb; b++) if (f->band[b].vram + 1 > nvr) nvr = f->band[b].vram + 1;
+					snprintf(path, sizeof(path), "%s/nv_%d.json", dump_dir, i + 1);
+					FILE *jf = fopen(path, "w");
+					if (jf) {
+						fprintf(jf, "{\"camera\": %d, \"scene\": %d, \"bands\": [", (int16_t)(a->m->ram[0x64] | (a->m->ram[0x65] << 8)), a->m->ram[0x2e]);
+						for (int b = 0; b < nb; b++) {
+							const NvRegs *r = &f->band[b].r;
+							fprintf(jf, "%s\n {\"y0\": %d, \"y1\": %d, \"vram\": %d, \"base\": [%u, %u, %u], \"master\": [%u, %u, %u], \"videocontrol\": %u, \"mask\": %u, \"control\": [",
+								b ? "," : "", f->band[b].y0, f->band[b].y1, f->band[b].vram, r->pf_vram_base[0], r->pf_vram_base[1], r->pf_vram_base[2],
+								r->pf_master_control[0], r->pf_master_control[1], r->pf_master_control[2], r->videocontrol, r->layer_mask);
+							for (int l = 0; l < 3; l++) fprintf(jf, "%s[%u, %u, %u, %u]", l ? ", " : "", r->pf_control[l][0], r->pf_control[l][1], r->pf_control[l][2], r->pf_control[l][3]);
+							fprintf(jf, "]}");
+						}
+						fprintf(jf, "]}\n");
+						fclose(jf);
+					}
+					for (int k2 = 0; k2 < nvr; k2++) {
+						snprintf(path, sizeof(path), "%s/nv_%d_vram%d.bin", dump_dir, i + 1, k2);
+						FILE *vf = fopen(path, "wb");
+						if (vf) { fwrite(f->vram[k2], 1, sizeof(f->vram[k2]), vf); fclose(vf); }
+					}
+					snprintf(path, sizeof(path), "%s/tiles.bin", dump_dir);   /* (the tiles' pens, a byte each: made from the ROM, never kept) */
+					FILE *tf = fopen(path, "rb");
+					if (tf) fclose(tf);
+					else if ((tf = fopen(path, "wb")) != NULL) { fwrite(m92_tile(a->m, 0), 64, 0x8000, tf); fclose(tf); }
+				}
 				if (getenv("HOOK_PF_DUMP")) {   /* debug: the three playfields, whole */
 					static uint32_t pf[1024 * 512];
 					for (int l = 0; l < 3; l++) {

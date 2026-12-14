@@ -7,7 +7,7 @@
 # SDL2 on Windows: the official development package SDL2-devel-2.x.x-VC.zip
 # unpacked as build/downloads/sdl2 (or set SDL2_DIR). Elsewhere: the system's SDL2.
 cmake_minimum_required(VERSION 3.20)
-project(hook_recomp VERSION 0.5.0 LANGUAGES C CXX)
+project(hook_recomp VERSION 0.5.1 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -43,6 +43,7 @@ add_library(hook_runtime STATIC
 	runtime/native/ns_sound.c
 	runtime/native/ns_replace.c
 	runtime/native/ng_wide.c
+	runtime/native/ng_edges_data.c
 	runtime/m92/m92_sound.c
 	runtime/m92/m92_ym.cpp
 	runtime/rom/romset.c

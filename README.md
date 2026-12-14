@@ -549,7 +549,12 @@ Arcade and Plus:
 
 **Widescreen.** Settings → Video → **Widescreen**: **16:10** or **16:9**. Each
 stage shows more of its scene to the left and right. The arcade's 4:3 picture
-stays exactly as it was in the middle. Enemies that would have appeared in the new
+stays as it was in the middle. Where a scene begins and ends, the scenery past the
+arcade's edges was never drawn for it, so each scene's ends are laid out by hand from
+the game's own tiles (and some new tiles in the same style): walls close off
+streets, piers and decks end properly, rooms get their corners. The one change in
+the middle: the last deck's crocodile clock tower is moved out to the picture's
+right edge. Enemies that would have appeared in the new
 side areas start further out, so they still walk in from off screen.
 **HUD at the Edges** moves the players' panels out to the corners. The change
 applies from the next game you start. Your fullscreen or window shape decides how
@@ -843,7 +848,9 @@ How the recompiler, the board model, Plus and netplay work, and how everything
 is verified against MAME, is in **[docs/TECHNICAL.md](docs/TECHNICAL.md)**. The
 native layers are in `runtime/native/`: `nv_video.c` (the renderer), `ns_sound.c`
 (the sound driver), `ns_replace.c` (music packs) and `ng_wide.c` (widescreen),
-each with notes on how it works.
+each with notes on how it works. The scenes' ends in widescreen are laid out in
+`tools/edges/scene_NN.json` and turned into `ng_edges_data.c` by `tools/edges.py`
+(which also previews them).
 
 ---
 

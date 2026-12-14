@@ -53,6 +53,43 @@ typedef struct NvPatch {
 	uint16_t codes[16];
 } NvPatch;
 
+/* widescreen: a scene's end drawn as laid out by hand (tools/edges.py, from tools/edges/*.json): its columns of tiles going
+ * outward from the edge (column 0 next to it), by the playfield's rows of tiles [row0, row0 + nrows). A cell is a tile of the
+ * game's (code 0-0x7fff, with its attributes as the playfield's own: palette 0-0x7f, 0x80/0x100 priority, 0x200 flip x,
+ * 0x400 flip y), a tile drawn for it (NV_CELL_CUSTOM + i: `custom[i]`, 64 pens), nothing (NV_CELL_CLEAR), or the scene's
+ * edge again (NV_CELL_REPEAT; also any place outside the grid) */
+#define NV_CELL_CUSTOM 0x8000u
+#define NV_CELL_CLEAR 0xfffeu
+#define NV_CELL_REPEAT 0xffffu
+typedef struct NvCell { uint16_t code, attr; } NvCell;
+typedef struct NvMargin {
+	int ncols, row0, nrows;
+	const NvCell *cells;            /* [col * nrows + row - row0] */
+	const uint8_t (*custom)[64];
+} NvMargin;
+
+/* widescreen: where a scrolling playfield's scene begins and ends, as its x scroll register reads (pf_control[layer][2]) with
+ * the scene's start at the screen's left edge and its end at the right edge. The margins beyond them show whatever the
+ * playfield held there (columns left over, or of another scene): the renderer draws them instead from the scene's own edge,
+ * its `period` dots next to it over and over (ng_wide_scenery says, scene by scene) */
+typedef struct NvEdge {
+	int left, right;                /* mend beyond the start / the end */
+	int start, end;                 /* the register then */
+	int lper, rper;                 /* dots repeated at each end (a multiple of 8 keeps whole tiles) */
+	int by_camera;                  /* with row scroll (each row its own register): the register taken as `camera` instead, the rows
+	                                 * moving with it give or take a dot (without: rows scrolled each their own way are left alone) */
+	int camera;
+	const NvMargin *lmap, *rmap;    /* the ends as laid out (or NULL: the edge's dots repeated) */
+	/* a foreground thing at the scene's end pushed out to the picture's edge (in the wide picture only; the board's 320, as
+	 * nv_render gives them, stay as they were): the playfield from the scene's x `shift_from` (dots from its start) on drawn
+	 * `margin` dots further right, the gap left drawn from `shift_fill` (its columns from shift_from, rows as NvMargin's) */
+	int shift_from;
+	const NvMargin *shift_fill;     /* NULL: none */
+	int inner;                      /* the ends may lie inside the board's 320 (where something the push moved used to hide them):
+	                                 * that playfield drawn again for the wide picture alone, as for a push */
+	int shift_align;                /* the push: the margin rounded up to a multiple of this (what lies under it repeats so), or as is */
+} NvEdge;
+
 typedef struct NvBand {
 	int16_t y0, y1;                 /* bitmap rows [y0, y1) within M92_VIS_Y0..M92_VIS_Y1 */
 	uint8_t vram, sprites;          /* which snapshots it read */
@@ -110,6 +147,7 @@ typedef struct NvVideo {
 	int hud_spread;                 /* widescreen: the HUD (playfield 0's first NV_HUD_ROWS and last NV_HUD_BOTTOM rows) spread to the edges, in the planes
 	                                 * and wide_index only (the frontend says when: a stage being played) */
 	NvPatch patch;                  /* scenery mended in the left margin (the frontend sets it each frame) */
+	NvEdge edge[3];                 /* the scene's ends, by playfield (the frontend sets them each frame; 1 and 2 only) */
 	int drawn_bands;                /* the bands of the frame last drawn (still in `frame` until the next capture) */
 	uint16_t wide_index[NV_MAX_W * M92_SCREEN_H];   /* the frame, pw wide (when margin > 0) */
 } NvVideo;

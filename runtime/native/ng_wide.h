@@ -33,6 +33,18 @@ struct NvVideo;
  * booth: its half is painted over with the planks beside it. */
 void ng_wide_scenery(const struct M92 *m, struct NvVideo *v);
 
+/* the scenes' ends (ng_edges_data.c, made by tools/edges.py from tools/edges/scene_NN.json), by scene and playfield 1, 2 */
+#define NG_SCENES 15
+typedef struct NgSceneEdge {
+	int left, right, start, end, lper, rper, by_camera;
+	const struct NvMargin *lmap, *rmap;
+	int shift_from;                 /* a foreground thing at the end pushed out to the picture's edge (NvEdge.shift_*) */
+	const struct NvMargin *shift_fill;
+	int shift_align;
+	int inner;
+} NgSceneEdge;
+extern const NgSceneEdge ng_scene_edges[NG_SCENES][2];
+
 #ifdef __cplusplus
 }
 #endif

@@ -172,11 +172,30 @@ scene's x less 128 less the camera. Column 3 ends in the left half of a star sig
 6, its tip in 0D1A/0D1E/0D22 at the next column) that is whole further on (column 7, then column 8's half), but here the
 next booth begins over it: on the arcade's screen never seen, in a margin half a sign. Its tiles there (scene x 112-136)
 are drawn from the planks just left of it (scene x 108-112), over and over: the wall's planks run across. */
+/* The scenes' ends (all scenes: the root task "STGE.." or "STAGCL", the scene at E002E). The camera (E0064) runs from 0 to the
+scene's last position; playfield 1 (the near scenery) scrolls with it, its register 18 + camera; playfield 2 (the far scenery)
+from 20 at the scene's own rate (3/5, 1/1, 1/5, 1/2), or row by row: in most scenes its rows each at their own rate over a map
+that never changes (it wraps: nothing to mend), in Stage 3's cave (4) with the camera, give or take a dot (the water), over
+columns written as it goes. At the start, the playfields' columns to the left of the screen were never written for this scene
+(left over from the one before); at the end, those to the right are not the scene's (its map ends there). So the margins
+beyond them are drawn as laid out by hand for each end (tools/edges/scene_NN.json: NvMargin), or else from the scene's own
+edge, its first or last dots over and over (NvEdge). The registers there were found by playing each scene through (World; the
+US version's scenes are the same). */
+/* (the table: ng_edges_data.c, made by tools/edges.py from tools/edges/scene_NN.json) */
+
 void ng_wide_scenery(const M92 *m, NvVideo *v)
 {
 	static const uint16_t star[] = { 0x0d44, 0x0d45, 0x0d48, 0x0d49, 0x0d4d, 0x0d26, 0x0d51, 0x0d52, 0x0d1a, 0x0d1e, 0x0d22 };
 	v->patch.bx = NV_NO_PATCH;
-	if (!v->margin || memcmp(&m->ram[0x0a], "TSEG11", 6) || m->ram[0x2e] != 0) return;
+	memset(v->edge, 0, sizeof(v->edge));
+	/* (a stage played: "STGE..", or "STAGCL" as it is cleared; the names' letters swapped in pairs) */
+	if (!v->margin || (memcmp(&m->ram[0x0a], "TSEG", 4) && memcmp(&m->ram[0x0a], "TSGALC", 6)) || m->ram[0x2e] >= 15) return;
+	for (int l = 1; l <= 2; l++) {
+		const NgSceneEdge *e = &ng_scene_edges[m->ram[0x2e]][l - 1];
+		v->edge[l] = (NvEdge){ e->left, e->right, e->start, e->end, e->lper, e->rper, e->by_camera,
+			(int16_t)(m->ram[0x64] | (m->ram[0x65] << 8)) + e->start, e->lmap, e->rmap, e->shift_from, e->shift_fill, e->inner, e->shift_align };
+	}
+	if (memcmp(&m->ram[0x0a], "TSEG11", 6) || m->ram[0x2e] != 0) return;
 	const int camera = (int16_t)(m->ram[0x64] | (m->ram[0x65] << 8));
 	v->patch.bx = 112 - 128 - camera;
 	v->patch.width = 24;

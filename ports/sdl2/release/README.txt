@@ -4,6 +4,10 @@ HOOK RECOMPILED
 Irem's 1992 arcade game Hook, translated to run natively on Windows, with
 online play for up to 4, a remixed Plus mode, training tools and a colour editor.
 
+NEW IN 0.5.1: in widescreen, every scene's start and end is drawn by hand
+from the game's own tiles (walls, pier ends, room corners) instead of showing
+scenery that was never meant to be seen.
+
 NEW IN 0.5.0: the picture and the sound are made natively instead of by
 imitating the arcade's chips (the chips' way stays: F9 picture, F10 sound):
   - VIDEO > FILTER and HIGH-RES HUD & TEXT: smooth or sharp edges at higher resolution.
