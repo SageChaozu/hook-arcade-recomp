@@ -286,9 +286,25 @@ games.
 | **Achievements** | Your RetroAchievements for Hook as a grid of badges, filtered by earned or not (see [Guide 8](#guide-8-retroachievements)) |
 | **Replays** | Watch saved replays. Every game is recorded; save one from the in-game menu. **Export for MAME** turns your arcade replays into files MAME can play (see the FAQ) |
 | **Colors** | Make colour sets for each character (see [Guide 5](#guide-5-making-your-own-colours)) |
-| **Settings** | **Video** (window scale, fullscreen, integer scaling, smooth filter, scanlines, renderer, filter, widescreen, HUD at the edges, high-res HUD & text), **Audio & Music** (volume, menu music, latency, sound driver, music pack), **Arcade Switches** (lives, difficulty, coinage and free play, 2- or 4-player cabinet, autofire, no slowdown), **Controls**, **RetroAchievements** (log in, pop-up options), **Change ROM Set** |
+| **Settings** | **Video** (window scale 4x, 5x, 6x or 8x, fullscreen, integer scaling, smooth filter, scanlines, renderer, filter, widescreen, HUD at the edges, high-res HUD & text, menu style), **Audio & Music** (volume, menu music, latency, sound driver, music pack), **Arcade Switches** (lives, difficulty, coinage and free play, 2- or 4-player cabinet, autofire, no slowdown), **Controls**, **RetroAchievements** (log in, pop-up options), **Change ROM Set** |
 
 Menus work with the keyboard, a controller or the mouse.
+
+**Menu Style** (Settings → Video) changes how the menus look and sound:
+
+- **Retro** (the default) uses the game's own look, read from your ROM set:
+  - its 8x8 font in the HUD's colours;
+  - the grey-and-beige frame from the character select's portraits, with the
+    gold message box for page titles and achievement pop-ups;
+  - the game's own title tune;
+  - its cursor sound and two of its short effects for choosing and going back.
+- **Modern** has its own fonts, glass cards with a glowing highlight, the pirate
+  jig (or the title theme remix), and made-up menu sounds.
+
+The moonlit night scene only shows while no ROM set is loaded. After that, the
+menus play over the game's own stages. Text too long for its panel scrolls
+slowly by itself, and achievement pop-ups end long text with "...". The full
+text is on the Achievements page.
 
 ---
 
@@ -909,7 +925,8 @@ each with notes on how it works. The scenes' ends in widescreen are laid out in
 - The project's own code is released under the [MIT License](LICENSE): you're free
   to play, share, modify and build on it.
 - Please don't open issues asking for ROMs or links to them, and don't share
-  `art_cache.bin`, `title_music_cache.bin`, or the generated `src/` folder.
+  `art_cache.bin`, `title_music_cache.bin`, `game_sound_cache.bin`, or the
+  generated `src/` folder.
 - The board and CPU model follow MAME's source (BSD-3-Clause). Sound uses Aaron
   Giles's ymfm (BSD-3-Clause), and the window, input and audio use SDL2 (zlib).
   The menus use fonts under the SIL Open Font License. Full details are in

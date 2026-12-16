@@ -69,6 +69,8 @@ static void free_art(void)
 	for (int i = 0; i < ART_CHICKENS; i++) free_img(&art.chicken[i]);
 	for (int i = 0; i < ART_POSES; i++) free_img(&art.pose[i]);
 	for (int i = 0; i < ART_BUTCHERS; i++) free_img(&art.butcher[i]);
+	memset(art.hud, 0, sizeof(art.hud));
+	art.hud_ok = false;
 	ready = false;
 }
 
@@ -320,7 +322,7 @@ static void make_butcher(App *a, UiCanvas *c, const Piece *p, int n)
 }
 
 /* ---- the cache ------------------------------------------------------------------------------ */
-#define ART_MAGIC 0x35545248u   /* "HRT5" */
+#define ART_MAGIC 0x36545248u   /* "HRT6": with the HUD's colours */
 
 static void put_img(FILE *f, const UiCanvas *c)
 {
@@ -359,6 +361,7 @@ static void save_cache(App *a)
 	for (int i = 0; i < ART_CHICKENS; i++) put_img(f, &art.chicken[i]);
 	for (int i = 0; i < ART_POSES; i++) put_img(f, &art.pose[i]);
 	for (int i = 0; i < ART_BUTCHERS; i++) put_img(f, &art.butcher[i]);
+	fwrite(art.hud, sizeof(art.hud), 1, f);
 	fclose(f);
 }
 
@@ -376,6 +379,8 @@ static bool load_cache(App *a)
 	for (int i = 0; ok && i < ART_CHICKENS; i++) ok = get_img(f, &art.chicken[i]);
 	for (int i = 0; ok && i < ART_POSES; i++) ok = get_img(f, &art.pose[i]);
 	for (int i = 0; ok && i < ART_BUTCHERS; i++) ok = get_img(f, &art.butcher[i]);
+	ok = ok && fread(art.hud, sizeof(art.hud), 1, f) == 1;
+	art.hud_ok = ok && (art.hud[16 + 15] & 0xffffff);
 	fclose(f);
 	if (!ok) free_art();
 	return ok;
@@ -425,6 +430,11 @@ bool art_update(App *a, int frames_per_call)
 		if (s) {
 			take(a->m, s);
 			if (s->kind == K_LOGO) clean_logo();
+			if (s->kind == K_BG && s->index == 0) {
+				/* the HUD's colours, as the demo game shows it: its writing (palette 0x19) and the players' frames (0x1a) */
+				for (int p = 0; p < 32; p++) art.hud[p] = a->m->pen_rgb[0x190 + p] & 0xffffff;
+				art.hud_ok = (art.hud[16 + 15] & 0xffffff) != 0;
+			}
 			if (MAKE_CHICKENS && s->kind == K_BG && s->index == 0) {
 				make_chickens(a);
 				make_butcher(a, &art.butcher[0], butcher_stand, (int)(sizeof(butcher_stand) / sizeof(Piece)));

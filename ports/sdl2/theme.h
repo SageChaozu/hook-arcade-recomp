@@ -31,6 +31,14 @@ float title_music_progress(const struct App *a);        /* 0-1 */
 void title_music_abort(struct App *a);   /* the game is starting: the board is wanted */
 int title_music_wav(struct App *a, const char *path);
 
+/* game_sounds.c: Menu Style Retro's music and menu sounds, the game's own, from its sound board (kept in
+ * game_sound_cache.bin); a little at a time, true while there is more to do */
+bool game_sounds_step(struct App *a, double seconds);
+bool game_sounds_done(const struct App *a);
+bool game_sounds_busy(void);
+float game_sounds_progress(const struct App *a);
+void game_sounds_abort(struct App *a);   /* the game is starting: the board is wanted */
+
 /* the chickens' cluck, squawk and crow, out of the ROM set's samples, for the menus */
 void chicken_sounds_update(struct App *a);
 

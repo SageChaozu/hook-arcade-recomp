@@ -829,20 +829,38 @@ void launcher_update(App *a)
 #define P_MAIN "+:Arrows:Move|A:Enter:Select|B:Esc:Back"
 #define P_SET "+:Arrows:Move|+:Left/Right:Change|A:Enter:Select|B:Esc:Back"
 
+/* an info panel that scrolls by itself when its writing is longer than it (heading() and body() draw that much
+ * higher; their y and what they return stay as laid out) */
+static int info_off;
+static void info_begin(const void *key, int band_y, int band_h, double t)
+{
+	info_off = ui_scroll_begin(key, band_y + 16, band_y + band_h - 16, t);
+}
+static void info_end(int y)
+{
+	ui_scroll_end(y - info_off, info_off);
+	info_off = 0;
+}
+
 static int heading(UiCanvas *c, int x, int y, const char *s)
 {
 	char up[96];
 	size_t i = 0;
 	for (; s[i] && i < sizeof(up) - 1; i++) up[i] = (s[i] >= 'a' && s[i] <= 'z') ? (char)(s[i] - 32) : s[i];
 	up[i] = 0;
-	ui_text_ex(c, FONT_ARCADE, 36, x, y, up, UI_RGBA(255, 232, 160, 255), UI_RGBA(240, 160, 60, 255), UI_RGBA(40, 14, 4, 255), 3,
+	ui_text_ex(c, FONT_ARCADE, 36, x, y - info_off, up, UI_RGBA(255, 232, 160, 255), UI_RGBA(240, 160, 60, 255), UI_RGBA(40, 14, 4, 255), 3,
 		UI_RGBA(0, 0, 0, 150));
-	return y + 52;
+	if (!ui_retro()) {
+		/* (Modern: a gold line under it, fading out to the right) */
+		const int lw = ui_text_width(FONT_ARCADE, 36, up) + 60;
+		for (int i = 0; i < lw; i++) ui_fill_rect(c, x + i, y - info_off + 44, 1, 2, UI_RGBA(240, 190, 100, 200 - 200 * i / lw));
+	}
+	return y + (ui_retro() ? 34 : 52);   /* (Retro: the game's lines are closer) */
 }
 
 static int body(UiCanvas *c, int x, int y, int w, const char *s, uint32_t col)
 {
-	return ui_wrap(c, FONT_TEXT, 27, x, y, w, s, col) + 8;
+	return ui_wrap(c, FONT_TEXT, 27, x, y - info_off, w, s, col) + info_off + 8;
 }
 
 static int players_list(App *a, UiCanvas *c, int x, int y)
@@ -982,15 +1000,25 @@ static void draw_page(App *a, UiCanvas *c, double t)
 			float ls = 250.0f / art->logo.h;
 			if (ls * art->logo.w > 640) ls = 640.0f / art->logo.w;
 			if (ls > 2.0f && ls < 2.4f) ls = 2.0f;   /* whole pixels when it is close */
-			float lx = UI_W / 2 - art->logo.w * ls / 2;
-			if (art->logo_shadow.px) ui_blit_scaled(c, &art->logo_shadow, lx - 8 * ls + 6, 12 - 8 * ls + 10, ls, 255, true);
-			ui_blit_scaled(c, &art->logo, lx, 12, ls, 255, ls != 2.0f);
+			/* Retro: the list in its column at the left and the logo at the right, larger */
+			if (ui_retro()) ls = 3.0f * art->logo.w > 600 ? 2.0f : 3.0f;
+			float lx = ui_retro() ? 900 - art->logo.w * ls / 2 : UI_W / 2 - art->logo.w * ls / 2;
+			const float ly = ui_retro() ? 60.0f : 12.0f;
+			if (art->logo_shadow.px) ui_blit_scaled(c, &art->logo_shadow, lx - 8 * ls + 6, ly - 8 * ls + 10, ls, 255, true);
+			ui_blit_scaled(c, &art->logo, lx, ly, ls, 255, ls != 2.0f && ls != 3.0f);
 		} else {
 			ui_logo(c, UI_W / 2, 10, 250, t);
 		}
-		ui_text_ex(c, FONT_FANCY, 34, UI_W / 2 - ui_text_width(FONT_FANCY, 34, "Recompiled for PC   -   Irem, 1992") / 2, 280,
-			"Recompiled for PC   -   Irem, 1992", UI_CREAM, UI_RGBA(230, 210, 170, 255), UI_RGBA(10, 6, 20, 200), 2, 0);
-		ui_menu(c, UI_W / 2 - 260, 318, 520, 46, 4, it, count, lsel, t);
+		if (ui_retro()) {
+			const int sy = art ? 60 + (int)(art->logo.h * (3.0f * art->logo.w > 600 ? 2.0f : 3.0f)) + 30 : 300;
+			ui_text(c, FONT_FANCY, 60, 900 - ui_text_width(FONT_FANCY, 60, "Recompiled for PC") / 2, sy, "Recompiled for PC", UI_GOLD);
+			ui_text(c, FONT_FANCY, 60, 900 - ui_text_width(FONT_FANCY, 60, "Irem, 1992") / 2, sy + 44, "Irem, 1992", UI_CREAM);
+			ui_menu(c, 110, 150, 400, 54, 6, it, count, lsel, t);
+		} else {
+			ui_text_ex(c, FONT_FANCY, 34, UI_W / 2 - ui_text_width(FONT_FANCY, 34, "Recompiled for PC   -   Irem, 1992") / 2, 280,
+				"Recompiled for PC   -   Irem, 1992", UI_CREAM, UI_RGBA(230, 210, 170, 255), UI_RGBA(10, 6, 20, 200), 2, 0);
+			ui_menu(c, UI_W / 2 - 260, 336, 520, 44, 2, it, count, lsel, t);   /* (its card between the words above and the set's line below) */
+		}
 		rom_line(a, c, 836);
 		break;
 	case L_NEED_ROM:
@@ -1019,6 +1047,7 @@ static void draw_page(App *a, UiCanvas *c, double t)
 		ui_page_title(c, "RetroAchievements", t);
 		ui_menu(c, COL_X, 230, COL_W, BTN_H, BTN_GAP + 2, it, count, lsel, t);
 		ui_band(c, INFO_X - 40, 210, INFO_W + 80, 620, UI_RGBA(0, 0, 12, 160));
+		info_begin("ra", 210, 620, t);
 		y = heading(c, INFO_X, 232, ra_logged_in() ? "Logged in" : ra_busy() ? "Logging in" : "Not logged in");
 		y = body(c, INFO_X, y, INFO_W - 20, ra_status(), ra_logged_in() ? UI_RGBA(190, 255, 190, 255) : UI_RGBA(255, 210, 160, 255));
 		y = heading(c, INFO_X, y + 14, "Casual mode");
@@ -1029,6 +1058,7 @@ static void draw_page(App *a, UiCanvas *c, double t)
 		y = heading(c, INFO_X, y + 14, "Your account");
 		y = body(c, INFO_X, y, INFO_W - 20, "Your password is sent once, to log in, and never kept: only the login token is (in hook.ini). "
 			"No account yet? Make one at retroachievements.org.", UI_CREAM);
+		info_end(y);
 		prompts = editing && edit_target >= 6 ? "A:Enter:Keep|X:Ctrl+V:Paste|B:Esc:Cancel" : P_SET;
 		break;
 	case L_RAPOP: {
@@ -1053,6 +1083,7 @@ static void draw_page(App *a, UiCanvas *c, double t)
 		ui_page_title(c, "Arcade", t);
 		ui_menu(c, COL_X, 250, COL_W, BTN_H, BTN_GAP + 6, it, count, lsel, t);
 		ui_band(c, INFO_X - 40, 210, INFO_W + 80, 620, UI_RGBA(0, 0, 12, 160));
+		info_begin("arcade", 210, 620, t);
 		y = heading(c, INFO_X, 232, "With RetroAchievements");
 		y = body(c, INFO_X, y, INFO_W - 20, "The arcade game as the achievements were made for it: 1 Coin 1 Credit, a 2-player "
 			"cabinet, 2 lives, Normal difficulty. No hit boxes, enemy health, inputs, autofire, widescreen or No Slowdown in "
@@ -1060,7 +1091,8 @@ static void draw_page(App *a, UiCanvas *c, double t)
 		y = body(c, INFO_X, y + 6, INFO_W - 20, ra_logged_in() || ra_busy() ? ra_status() : "Not logged in: choosing it takes you to the login page first.",
 			ra_logged_in() ? UI_RGBA(190, 255, 190, 255) : UI_RGBA(255, 210, 160, 255));
 		y = heading(c, INFO_X, y + 14, "Without RetroAchievements");
-		body(c, INFO_X, y, INFO_W - 20, "Your own Arcade Switches, display aids and widescreen. No achievements are earned.", UI_CREAM);
+		y = body(c, INFO_X, y, INFO_W - 20, "Your own Arcade Switches, display aids and widescreen. No achievements are earned.", UI_CREAM);
+		info_end(y);
 		prompts = P_MAIN;
 		break;
 	case L_PLAY:
@@ -1069,6 +1101,7 @@ static void draw_page(App *a, UiCanvas *c, double t)
 		ui_page_title(c, train ? "Training" : "Play", t);
 		ui_menu(c, COL_X, 250, COL_W, BTN_H, BTN_GAP + 6, it, count, lsel, t);
 		ui_band(c, INFO_X - 40, 210, INFO_W + 80, 560, UI_RGBA(0, 0, 12, 160));
+		info_begin(train ? "train" : "play", 210, 560, t);
 		if (train) {
 			y = heading(c, INFO_X, 232, "The practice room");
 			y = body(c, INFO_X, y, INFO_W - 20, "A game where your health, your lives and the clock are held (each can be let go in the pause menu), "
@@ -1083,7 +1116,8 @@ static void draw_page(App *a, UiCanvas *c, double t)
 		}
 		y = heading(c, INFO_X, y + 14, "Plus is set to");
 		{ PlusRules pr; app_plus_rules(a, &pr); plus_summary(&pr, s, sizeof(s)); }
-		body(c, INFO_X, y, INFO_W - 20, s, UI_RGBA(190, 255, 190, 255));
+		y = body(c, INFO_X, y, INFO_W - 20, s, UI_RGBA(190, 255, 190, 255));
+		info_end(y);
 		prompts = train ? P_SET : P_MAIN;
 		break;
 	}
@@ -1170,26 +1204,29 @@ static void draw_page(App *a, UiCanvas *c, double t)
 		ui_page_title(c, "Play Online", t);
 		ui_menu(c, COL_X, 230, COL_W, BTN_H, BTN_GAP + 6, it, count, lsel, t);
 		ui_band(c, INFO_X - 40, 210, INFO_W + 80, 600, UI_RGBA(0, 0, 12, 160));
+		info_begin(lsel == 3 ? "online3" : lsel == 4 ? "online4" : "online", 210, 600, t);
 		y = heading(c, INFO_X, 232, "No accounts, no server");
 		y = body(c, INFO_X, y, INFO_W - 20, "Host: you get a game code to send your friends. Join: paste a friend's code. "
 			"Your router is asked to open the way by itself, and friends on your own network are found too.", UI_CREAM);
 		y = heading(c, INFO_X, y + 14, "Same game for all");
 		y = body(c, INFO_X, y, INFO_W - 20, "Everyone needs the same ROM set. Compare these words:", UI_CREAM);
-		ui_text_ex(c, FONT_ARCADE, 38, INFO_X, y + 2, a->roms.info.words, UI_RGBA(190, 255, 190, 255), UI_RGBA(90, 210, 100, 255),
+		ui_text_ex(c, FONT_ARCADE, 38, INFO_X, y + 2 - info_off, a->roms.info.words, UI_RGBA(190, 255, 190, 255), UI_RGBA(90, 210, 100, 255),
 			UI_RGBA(6, 30, 10, 255), 3, 0);
+		y += ui_retro() ? 34 : 52;
 		if (lsel == 3) {
-			y = heading(c, INFO_X, y + 56, "Input delay");
-			body(c, INFO_X, y, INFO_W - 20, "How many frames your controls wait so that everyone's arrive in time. Auto picks it from the ping "
+			y = heading(c, INFO_X, y + 4, "Input delay");
+			y = body(c, INFO_X, y, INFO_W - 20, "How many frames your controls wait so that everyone's arrive in time. Auto picks it from the ping "
 				"when the game starts: the lowest that keeps the picture steady.", UI_CREAM);
 		} else if (lsel == 4) {
 			const char *what = "your own";
 			for (int i = 0; i < HOST_PORTS; i++) if (host_ports[i].port == a->cfg.net_port) what = host_ports[i].what;
 			snprintf(s, sizeof(s), "Host port %d: %s", a->cfg.net_port, what);
-			y = heading(c, INFO_X, y + 56, s);
-			body(c, INFO_X, y, INFO_W - 20, "Your router is asked to open the port by itself, so most of the time there is nothing to do. "
+			y = heading(c, INFO_X, y + 4, s);
+			y = body(c, INFO_X, y, INFO_W - 20, "Your router is asked to open the port by itself, so most of the time there is nothing to do. "
 				"If it will not, try one it may already let through (left and right), or type your own (Enter). "
 				"If Windows asks about the firewall the first time you host, choose Allow.", UI_CREAM);
 		}
+		info_end(y);
 		if (art) {
 			/* the Lost Boys, as the character select shows them: in a row below the menu, whatever is chosen (they once
 			 * stood over its foot, hiding Back and its cursor, and came and went with the choice) */

@@ -1,5 +1,5 @@
 /*
- * widgets.c - the menu's pieces: gold-trimmed buttons, glass panels, page
+ * widgets.c - the menu's pieces: lists on glass cards with a glowing pill for the chosen line, page
  * titles, the logo with its hook, and a list of buttons that remembers
  * where it was drawn so the mouse can point at it.
  */
@@ -34,8 +34,20 @@ int ui_hit_side(int x, int index)
 void ui_hits_clear(void) { nboxes = 0; }
 
 /* ---- pieces -------------------------------------------------------------------------- */
+/* Modern's card: smooth glass, its corners round, a soft shadow below, a fine gold rim and a fainter line inside it
+ * (Retro's boxes are the game's tiles instead) */
+void ui_card(UiCanvas *c, int x, int y, int w, int h)
+{
+	ui_glow_rect(c, x, y + 10, w, h, 20, 24, UI_RGBA(0, 0, 0, 130));
+	ui_round_rect(c, x, y, w, h, 20, UI_RGBA(34, 22, 52, 228), UI_RGBA(12, 10, 28, 238), UI_RGBA(214, 170, 96, 170), 2);
+	ui_round_rect(c, x + 6, y + 6, w - 12, h - 12, 15, 0, 0, UI_RGBA(255, 226, 160, 34), 1);
+	/* (light along its top) */
+	ui_fill_rect(c, x + 24, y + 3, w - 48, 1, UI_RGBA(255, 236, 190, 60));
+}
+
 void ui_panel(UiCanvas *c, int x, int y, int w, int h)
 {
+	if (ui_retro()) { ui_retro_box(c, x, y, w, h, UI_RGBA(8, 6, 32, 250)); return; }
 	ui_glow_rect(c, x, y + 8, w, h, 18, 26, UI_RGBA(0, 0, 0, 120));
 	ui_round_rect(c, x, y, w, h, 18, UI_RGBA(22, 20, 44, 215), UI_RGBA(10, 9, 24, 225), UI_RGBA(150, 120, 70, 200), 2);
 	ui_round_rect(c, x + 5, y + 5, w - 10, h - 10, 14, 0, 0, UI_RGBA(240, 200, 110, 40), 1);
@@ -43,6 +55,13 @@ void ui_panel(UiCanvas *c, int x, int y, int w, int h)
 
 void ui_band(UiCanvas *c, int x, int y, int w, int h, uint32_t argb)
 {
+	if (ui_retro()) {
+		/* square, as the game's own; a panel of writing in the players' flame frame */
+		if (h >= 70 && w >= 240) ui_retro_box(c, x, y, w, h, UI_RGBA(8, 6, 32, 250));
+		else ui_fill_rect(c, x, y, w, h, argb);
+		return;
+	}
+	if (h >= 200 && w >= 300) { ui_card(c, x, y, w, h); return; }   /* (a panel of writing: a card) */
 	float half = w / 2.0f;
 	for (int xx = 0; xx < w; xx++) {
 		float d = fabsf(xx - half) / half;
@@ -76,21 +95,66 @@ static void upper(char *d, size_t n, const char *s)
 
 #define OUTLINE_DARK UI_RGBA(34, 12, 6, 255)
 
+/* Retro: one line of the list, as a column of the game's letters: the name at the left, a setting's value at the
+ * right between arrows; the chosen one larger, in gold, moved in behind a pointer that blinks */
+static int list_scale;   /* (a list being drawn) */
+
+static void retro_button(UiCanvas *c, int x, int y, int w, int h, const char *label, const char *value, bool selected,
+	bool enabled, double t)
+{
+	/* every line the same size (the arcade never makes its cursor's line bigger); the pointer blinks in a gutter of its
+	 * own at the left, the names after it */
+	const int s = RETRO_GRID;
+	const float size = 20.0f;   /* (any size below a title's: RETRO_GRID) */
+	const int gy = y + h / 2 - (int)(size * 0.56f);   /* (ui_text sets the letters' middle at 0.56 of the size down) */
+	const bool blink = (int)(t * 2.5) % 2 == 0;
+	if (selected) ui_fill_rect(c, x - 16, y + 2 * s, w + 32, h - 4 * s, UI_RGBA(88, 0, 0, 255));
+	const uint32_t lab = !enabled ? UI_RGBA(140, 136, 150, 255) : selected ? UI_GOLD : UI_CREAM;
+	if (selected && enabled && blink) ui_text(c, FONT_ARCADE, size, x, gy, ">", UI_GOLD);
+	ui_text(c, FONT_ARCADE, size, x + 2 * 8 * s, gy, label, lab);
+	if (!value) return;
+	char v[100];
+	snprintf(v, sizeof(v), selected && enabled ? "< %s >" : "%s  ", value);
+	const int vw = ui_text_width(FONT_ARCADE, size, v);
+	ui_text(c, FONT_ARCADE, size, x + w - vw, gy, v,
+		!enabled ? UI_RGBA(140, 136, 150, 255) : selected ? UI_RGBA(120, 230, 255, 255) : UI_RGBA(110, 190, 240, 255));
+}
+
 /* one line of the list: big outlined letters, gold and larger when chosen */
+/* Modern: the letters' size for a line, as large as the row allows (0.62 of its height) but small enough that the
+ * name, a value and the chosen line's arrows all stay inside the pill (w + 48 wide, its round ends h across) */
+static float modern_list_fs;   /* (a list being drawn: every line the size of the one that needs the smallest) */
+static float modern_fit(int w, int h, const char *lab, const char *val)
+{
+	const float avail = w + 48 - h * 0.7f;
+	for (float fs = h * 0.62f; fs > 14.0f; fs -= 1.0f) {
+		const float tri = fs * 0.28f, lw = (float)ui_text_width(FONT_ARCADE, fs, lab);
+		if (!val) { if (lw + 2 * (34 + tri * 1.2f) <= avail) return fs; continue; }
+		const float vw = (float)ui_text_width(FONT_ARCADE, fs * 0.92f, val);
+		/* (the name ends 24 left of the middle; the value starts 24 right of it, after an arrow, another after it) */
+		if (lw + 24 <= avail / 2 && 24 + tri * 2.2f + vw + 12 + tri * 2.4f <= avail / 2) return fs;
+	}
+	return 14.0f;
+}
+
 void ui_button(UiCanvas *c, int x, int y, int w, int h, const char *label, const char *value, bool selected,
 	bool enabled, double t)
 {
 	char lab[96], val[96];
 	upper(lab, sizeof(lab), label);
+	if (ui_retro()) { if (value) upper(val, sizeof(val), value); retro_button(c, x, y, w, h, lab, value ? val : NULL, selected, enabled, t); return; }
 	if (value) upper(val, sizeof(val), value);
 	float pulse = 0.5f + 0.5f * sinf((float)t * 5.0f);
-	float fs = h * 0.62f * (selected ? 1.14f : 1.0f);
+	float fs = modern_list_fs > 0 ? modern_list_fs : modern_fit(w, h, lab, value ? val : NULL);
+	(void)selected;
 	int mid = x + w / 2;
 	int ty = y + (int)((h - fs * 1.05f) / 2);
 	if (selected) {
-		ui_band(c, x - 80, y + 2, w + 160, h - 4, UI_RGBA(120, 30, 14, 175));
-		ui_band(c, x - 80, y, w + 160, 3, UI_RGBA(255, 210, 120, 210));
-		ui_band(c, x - 80, y + h - 3, w + 160, 3, UI_RGBA(255, 210, 120, 210));
+		/* a glowing pill under the chosen one, breathing a little */
+		const int px = x - 24, pw = w + 48, r = (h - 4) / 2;
+		ui_glow_rect(c, px, y + 2, pw, h - 4, r, 14, UI_RGBA(255, 150, 50, (int)(40 + 30 * pulse)));
+		ui_round_rect(c, px, y + 2, pw, h - 4, r, UI_RGBA(150, 52, 18, 225), UI_RGBA(92, 24, 10, 235), UI_RGBA(255, 214, 130, 230), 2);
+		ui_fill_rect(c, px + r, y + 5, pw - 2 * r, 1, UI_RGBA(255, 230, 180, 90));
 	}
 	uint32_t top, bot, line;
 	int ow;
@@ -130,6 +194,25 @@ void ui_button(UiCanvas *c, int x, int y, int w, int h, const char *label, const
 void ui_menu(UiCanvas *c, int x, int y, int w, int item_h, int gap, const UiItem *items, int n, int sel, double t)
 {
 	nboxes = 0;
+	if (ui_retro() && n > 0) {
+		/* the list in a column framed as the players' panels are, all its lines the size of the longest that fits */
+		const int span = n * (item_h + gap) - gap;
+		/* (within the room the page leaves either side of its list: a box beside it is not reached) */
+		ui_retro_frame(c, x - 32, y - 12 * RETRO_GRID, w + 64, span + 22 * RETRO_GRID, RETRO_GRID, UI_RGBA(8, 6, 32, 235), false);
+		list_scale = RETRO_GRID;
+	} else if (n > 0) {
+		/* Modern: the list on a card, the chosen line's pill inside it */
+		const int span = n * (item_h + gap) - gap;
+		ui_card(c, x - 40, y - 20, w + 80, span + 40);
+		modern_list_fs = 99;
+		for (int i = 0; i < n && i < UI_MAX_ITEMS; i++) {
+			char lab[96], val[96];
+			upper(lab, sizeof(lab), items[i].label);
+			if (items[i].value) upper(val, sizeof(val), items[i].value);
+			const float f = modern_fit(w, item_h, lab, items[i].value ? val : NULL);
+			if (f < modern_list_fs) modern_list_fs = f;
+		}   /* (inside the column the page gives it: an info card may be beside it) */
+	}
 	for (int i = 0; i < n && i < UI_MAX_ITEMS; i++) {
 		int yy = y + i * (item_h + gap);
 		boxes[nboxes++] = (Box){ x - 80, yy, w + 160, item_h, items[i].value != NULL };
@@ -138,10 +221,26 @@ void ui_menu(UiCanvas *c, int x, int y, int w, int item_h, int gap, const UiItem
 	/* the chosen one last, over its neighbours */
 	if (sel >= 0 && sel < n)
 		ui_button(c, x, y + sel * (item_h + gap), w, item_h, items[sel].label, items[sel].value, true, items[sel].enabled, t);
+	list_scale = 0;
+	modern_list_fs = 0;
 }
 
 void ui_page_title(UiCanvas *c, const char *title, double t)
 {
+	if (ui_retro()) {
+		/* the title in gold at the top left, on a plaque in the players' flame frame, the flames above its corners */
+		(void)t;
+		char up[64];
+		upper(up, sizeof(up), title);
+		const int s = 2 * RETRO_GRID, T = 8 * RETRO_GRID;
+		const int tw = (int)strlen(up) * 8 * s;
+		const int bw = ((tw + 4 * T) + T - 1) / T * T, bh = 8 * s + 3 * T;   /* (whole tiles) */
+		const int bx = 36, by = 40;
+		ui_retro_frame(c, bx, by, bw, bh, RETRO_GRID, UI_RGBA(8, 6, 32, 250), true);
+		/* (in the middle of the inside: from the top's line, its flames' foot, to the bottom's) */
+		ui_text(c, FONT_TITLE, 60.0f, bx + (bw - tw) / 2, by + (bh + 2 * RETRO_GRID) / 2 - (int)(60.0f * 0.56f), up, UI_GOLD);
+		return;
+	}
 	float size = 118;
 	int tw = ui_text_width(FONT_TITLE, size, title);
 	int x = (UI_W - tw) / 2, y = 22;
@@ -225,6 +324,18 @@ void ui_footer(UiCanvas *c, const char *text)
 /* "A:Enter:Select|B:Esc:Back|+:Arrows:Move": a pad badge, the key, what it does */
 static int prompt_one(UiCanvas *c, int x, int y, const char *badge, const char *key, const char *what, bool draw)
 {
+	if (ui_retro()) {
+		/* Retro: words only, in the game's letters: the key in gold, what it does in lilac */
+		char k[40], up[64];
+		upper(k, sizeof(k), key && *key ? key : badge[0] == '+' ? "Arrows" : badge);
+		upper(up, sizeof(up), what);
+		const int kw = ui_text_width(FONT_ARCADE, 20, k), sp = 8 * RETRO_GRID;
+		if (draw) {
+			ui_text(c, FONT_ARCADE, 20, x, y + 12, k, UI_GOLD);
+			ui_text(c, FONT_ARCADE, 20, x + kw + sp, y + 12, up, UI_CREAM);
+		}
+		return kw + sp + ui_text_width(FONT_ARCADE, 20, up);
+	}
 	int x0 = x;
 	const float r = 19;
 	if (draw) {
@@ -306,6 +417,14 @@ void ui_prompts_right(UiCanvas *c, const char *spec, int alpha)
 
 void ui_toast(UiCanvas *c, const char *text, uint32_t argb)
 {
+	if (ui_retro()) {
+		const float size = ui_text_fit(FONT_TEXT_BOLD, 30, text, UI_W - 160);
+		const int tw = ui_text_width(FONT_TEXT_BOLD, size, text), bw = tw + 2 * 40, bh = 76;
+		const int bx = (UI_W - bw) / 2, by = UI_H - 176;
+		ui_retro_frame(c, bx, by, bw, bh, RETRO_GRID, UI_RGBA(8, 6, 32, 250), false);
+		ui_text(c, FONT_TEXT_BOLD, size, (UI_W - tw) / 2, by + bh / 2 - (int)(size * 0.56f), text, argb);
+		return;
+	}
 	float size = 32;
 	int tw = ui_text_width(FONT_TEXT_BOLD, size, text);
 	int y = UI_H - 160;

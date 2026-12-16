@@ -123,9 +123,56 @@ void ui_clear(UiCanvas *c, uint32_t argb)
 	for (int i = 0; i < c->w * c->h; i++) c->px[i] = argb;
 }
 
+/* rows outside which nothing is drawn (ui_clip_rows): a panel that scrolls */
+static int clip_top = -1 << 30, clip_bottom = 1 << 30;
+void ui_clip_rows(int top, int bottom) { clip_top = top; clip_bottom = bottom; }
+void ui_clip_none(void) { clip_top = -1 << 30; clip_bottom = 1 << 30; }
+
+/* a panel whose writing runs past its foot: the writing drifts up by itself and back, slowly enough to read (a few
+ * seconds at the top, then a reading pace to the end, a few seconds there, then back to the top), only what is in the
+ * panel drawn. How far it runs is what was written the frame before */
+static struct { const void *key; int top, bottom, height; double t0, now; bool on; } scroll;
+bool ui_scrolling(void) { return scroll.on; }
+
+int ui_scroll_begin(const void *key, int top, int bottom, double t)
+{
+	if (key != scroll.key) { scroll.key = key; scroll.height = 0; scroll.t0 = t; }
+	scroll.top = top;
+	scroll.bottom = bottom;
+	scroll.now = t;
+	scroll.on = true;
+	const int over = scroll.height - (bottom - top);
+	int off = 0;
+	if (over > 0) {
+		const double hold = 4.0, back_hold = 3.0, speed = 26.0, back = 1.2;   /* (seconds; canvas pixels a second) */
+		const double run = over / speed, cycle = hold + run + back_hold + back;
+		const double u = fmod(t - scroll.t0, cycle);
+		double k;
+		if (u < hold) k = 0;
+		else if (u < hold + run) k = (u - hold) / run;
+		else if (u < hold + run + back_hold) k = 1;
+		else { const double v = (u - hold - run - back_hold) / back; k = 1 - v * v * (3 - 2 * v); }
+		off = (int)(over * k + 0.5);
+	}
+	ui_clip_rows(top, bottom);
+	return off;
+}
+
+void ui_scroll_end(int content_bottom, int off)
+{
+	const int h = content_bottom + off - scroll.top;
+	if (h != scroll.height) {
+		/* (other writing: from the top again) */
+		if (abs(h - scroll.height) > 4) scroll.t0 = scroll.now;
+		scroll.height = h;
+	}
+	scroll.on = false;
+	ui_clip_none();
+}
+
 void ui_blend(UiCanvas *c, int x, int y, uint32_t argb)
 {
-	if ((unsigned)x >= (unsigned)c->w || (unsigned)y >= (unsigned)c->h) return;
+	if ((unsigned)x >= (unsigned)c->w || (unsigned)y >= (unsigned)c->h || y < clip_top || y >= clip_bottom) return;
 	uint32_t *p = &c->px[y * c->w + x];
 	*p = blend(*p, argb);
 }
@@ -134,6 +181,8 @@ void ui_fill_rect(UiCanvas *c, int x, int y, int w, int h, uint32_t argb)
 {
 	int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
 	int x1 = x + w > c->w ? c->w : x + w, y1 = y + h > c->h ? c->h : y + h;
+	if (y0 < clip_top) y0 = clip_top;
+	if (y1 > clip_bottom) y1 = clip_bottom;
 	for (int yy = y0; yy < y1; yy++)
 		for (int xx = x0; xx < x1; xx++) c->px[yy * c->w + xx] = blend(c->px[yy * c->w + xx], argb);
 }
@@ -162,7 +211,7 @@ void ui_round_rect(UiCanvas *c, int x, int y, int w, int h, int r, uint32_t fill
 	uint32_t border, int border_w)
 {
 	for (int yy = y - 1; yy <= y + h; yy++) {
-		if (yy < 0 || yy >= c->h) continue;
+		if (yy < 0 || yy >= c->h || yy < clip_top || yy >= clip_bottom) continue;
 		uint32_t fill = lerp(fill_top, fill_bottom, h > 1 ? (float)(yy - y) / (float)(h - 1) : 0);
 		for (int xx = x - 1; xx <= x + w; xx++) {
 			if (xx < 0 || xx >= c->w) continue;
@@ -268,6 +317,7 @@ static GlyphSet *glyphs(int font, float size)
 
 int ui_text_width(int font, float size, const char *s)
 {
+	if (ui_retro()) return ui_retro_text_width(size, s);
 	GlyphSet *gs = glyphs(font, size);
 	if (!gs) return 0;
 	float w = 0;
@@ -310,6 +360,8 @@ static size_t mask_cap;
 int ui_text_ex(UiCanvas *c, int font, float size, int x, int y, const char *s, uint32_t top, uint32_t bottom,
 	uint32_t outline, int outline_w, uint32_t shadow)
 {
+	/* Retro: the game's own letters, shaded as it shades them, in the colour of their top */
+	if (ui_retro()) { (void)bottom; (void)shadow; return *s ? ui_retro_text(c, size, x, y, s, top, 0) : 0; }   /* (its own pens shade it) */
 	GlyphSet *gs = glyphs(font, size);
 	if (!gs || !*s) return 0;
 	int tw = ui_text_width(font, size, s);
@@ -375,7 +427,7 @@ int ui_text_ex(UiCanvas *c, int font, float size, int x, int y, const char *s, u
 	}
 	for (int yy = 0; yy < mh; yy++) {
 		int cy = oy + yy;
-		if (cy < 0 || cy >= c->h) continue;
+		if (cy < 0 || cy >= c->h || cy < clip_top || cy >= clip_bottom) continue;
 		float t = (float)(yy - pad) / (float)(gs->px > 1 ? gs->px : 1);
 		uint32_t fill = lerp(top, bottom, t < 0 ? 0 : (t > 1 ? 1 : t));
 		for (int xx = 0; xx < mw; xx++) {
@@ -402,17 +454,79 @@ int ui_text(UiCanvas *c, int font, float size, int x, int y, const char *s, uint
 	return ui_text_ex(c, font, size, x, y, s, argb, argb, 0, 0, UI_RGBA(0, 0, 0, 140));
 }
 
+float ui_text_fit(int font, float size, const char *s, int max_w)
+{
+	float f = size;
+	while (f > size * 0.5f && ui_text_width(font, f, s) > max_w) f -= ui_retro() ? 10.0f : 1.0f;
+	return f < size * 0.5f ? size * 0.5f : f;
+}
+
 void ui_text_center(UiCanvas *c, int font, float size, int cx, int y, const char *s, uint32_t argb)
 {
 	ui_text(c, font, size, cx - ui_text_width(font, size, s) / 2, y, s, argb);
 }
 
+/* the text as much of it as fits in max_w, ended with "..." when cut */
+void ui_text_clip(int font, float size, const char *s, int max_w, char *out, size_t n)
+{
+	snprintf(out, n, "%s", s);
+	if (ui_text_width(font, size, out) <= max_w) return;
+	size_t len = strlen(out);
+	while (len > 0) {
+		out[--len] = 0;
+		while (len > 0 && out[len - 1] == ' ') out[--len] = 0;   /* (no space before the dots) */
+		char tmp[600];
+		snprintf(tmp, sizeof(tmp), "%s...", out);
+		if (ui_text_width(font, size, tmp) <= max_w) {
+			/* (in the middle of a word: that word left out too, unless that loses a third of the line) */
+			if (s[len] && s[len] != ' ') {
+				size_t sp = len;
+				while (sp > 0 && out[sp - 1] != ' ') sp--;
+				if (sp > 0 && sp * 3 > len * 2) { out[sp - 1] = 0; snprintf(tmp, sizeof(tmp), "%s...", out); }
+			}
+			snprintf(out, n, "%s", tmp);
+			return;
+		}
+	}
+	snprintf(out, n, "...");
+}
+
+static int wrap(UiCanvas *c, int font, float size, int x, int y, int width, const char *s, uint32_t argb, int max_lines);
+
 int ui_wrap(UiCanvas *c, int font, float size, int x, int y, int width, const char *s, uint32_t argb)
+{
+	return wrap(c, font, size, x, y, width, s, argb, 0);
+}
+
+int ui_wrap_lines(UiCanvas *c, int font, float size, int x, int y, int width, const char *s, uint32_t argb, int max_lines)
+{
+	return wrap(c, font, size, x, y, width, s, argb, max_lines > 0 ? max_lines : 1);
+}
+
+static int wrap(UiCanvas *c, int font, float size, int x, int y, int width, const char *s, uint32_t argb, int max_lines)
 {
 	char line[512];
 	const char *p = s;
-	int lh = (int)(size * 1.25f);
+	int lh = ui_retro() ? 11 * ui_retro_scale(size) : (int)(size * 1.25f);   /* (Retro: the game's lines, close together) */
+	int lines = 0;
+	if (ui_retro() && c && !max_lines && !scroll.on) {
+		/* (its box made to fit it: the lines counted first) */
+		const int last = ui_wrap(NULL, font, size, x, y, width, s, argb);
+		y = ui_retro_fit_box(c, x, y, last - y);
+	}
 	while (*p) {
+		if (max_lines && ++lines == max_lines) {
+			/* the last line allowed: the rest of the paragraph, cut to fit */
+			char rest[512];
+			size_t k = 0;
+			while (p[k] && p[k] != '\n' && k < sizeof(rest) - 1) { rest[k] = p[k]; k++; }
+			rest[k] = 0;
+			const bool more = p[k] == '\n' && p[k + 1];
+			if (more && k + 4 < sizeof(rest)) { strcat(rest, " ..."); }
+			ui_text_clip(font, size, rest, width, line, sizeof(line));
+			if (c) ui_text(c, font, size, x, y, line, argb);
+			return y + lh;
+		}
 		int n = 0, last_space = -1;
 		while (p[n] && p[n] != '\n') {
 			char tmp[512];
@@ -472,6 +586,8 @@ void ui_blit_scaled(UiCanvas *dst, const UiCanvas *img, float x, float y, float 
 	if (y0 < 0) y0 = 0;
 	if (x1 > dst->w) x1 = dst->w;
 	if (y1 > dst->h) y1 = dst->h;
+	if (y0 < clip_top) y0 = clip_top;
+	if (y1 > clip_bottom) y1 = clip_bottom;
 	const float inv = 1.0f / scale;
 	for (int yy = y0; yy < y1; yy++) {
 		float fy = (yy + 0.5f - y) * inv - (smooth ? 0.5f : 0.0f);

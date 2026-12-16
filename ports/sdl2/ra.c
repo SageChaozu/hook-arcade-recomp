@@ -709,7 +709,12 @@ void ra_popup_test(App *a)
 	}
 	const int was = a->cfg.ra_popups;
 	a->cfg.ra_popups = 1;   /* (a test is a pop-up, whatever the switch) */
-	popup(POP_UNLOCK, "Achievement Unlocked", "Stage 1", "Complete stage 1 by defeating Butcher (a test: nothing is earned)", url, 2);
+	/* (HOOK_RA_TEST_TITLE / HOOK_RA_TEST_TEXT: other words, to see how long ones are shown) */
+	const char *tt = SDL_getenv("HOOK_RA_TEST_TITLE");
+	char title[200];
+	snprintf(title, sizeof(title), "%s", tt ? tt : "Stage 1");
+	const char *tx = SDL_getenv("HOOK_RA_TEST_TEXT");
+	popup(POP_UNLOCK, "Achievement Unlocked", title, tx ? tx : "Complete stage 1 by defeating Butcher (a test: nothing is earned)", url, 2);
 	a->cfg.ra_popups = was;
 }
 
@@ -778,6 +783,26 @@ static void draw_badge(UiCanvas *c, const char *url, int x, int y, int size, int
 	const UiCanvas *b = badge(url);
 	if (b && b->w > 0) { ui_blit_scaled(c, b, (float)x, (float)y, (float)size / b->w, alpha, true); return; }
 	ui_fill_rect(c, x, y, size, size, UI_RGBA(30, 20, 50, alpha * 3 / 4));
+	/* no badge: the game's own hook (Hook's, with its cup and lace cuff, from the attract mode), fitted in */
+	const UiArt *art = ui_get_art();
+	if (art && art->hook.w > 0 && art->hook.h > 0) {
+		/* (the hook and its cup: the top of the picture, as wide as it is tall; the cuff below left out) */
+		static UiCanvas top;
+		static const void *made_from;
+		if (made_from != art->hook.px) {
+			const int side = art->hook.w < art->hook.h ? art->hook.w : art->hook.h;
+			free(top.px);
+			top.w = top.h = side;
+			top.px = (uint32_t *)malloc(sizeof(uint32_t) * (size_t)side * side);
+			if (top.px) for (int r = 0; r < side; r++) memcpy(&top.px[r * side], &art->hook.px[r * art->hook.w + (art->hook.w - side) / 2], sizeof(uint32_t) * (size_t)side);
+			made_from = art->hook.px;
+		}
+		if (top.px) {
+			const float k = (float)(size - 6) / (float)top.w;
+			ui_blit_scaled(c, &top, (float)(x + 3), (float)(y + 3), k, alpha, true);
+			return;
+		}
+	}
 	/* (ui_hook_icon: s = 1 is about 71 px from the hook's top to the cuff's foot, centred 10 px left of x and 9 px
 	 * above y) */
 	const float s = size * 0.7f / 71.0f;
@@ -786,8 +811,12 @@ static void draw_badge(UiCanvas *c, const char *url, int x, int y, int size, int
 
 static void frame_box(UiCanvas *c, int w, int h, int edge_w, bool error)
 {
+	if (ui_retro()) {   /* Menu Style Retro: the game's own box */
+		ui_retro_frame(c, 0, 0, w, h, RETRO_GRID, error ? UI_RGBA(60, 12, 10, 255) : UI_RGBA(10, 8, 40, 255), true);
+		return;
+	}
 	const uint32_t edge = error ? UI_RGBA(255, 130, 110, 230) : UI_RGBA(255, 210, 120, 230);
-	ui_fill_rect(c, 0, 0, w, h, error ? UI_RGBA(60, 12, 10, 232) : UI_RGBA(22, 12, 40, 235));
+	ui_fill_rect(c, 0, 0, w, h, error ? UI_RGBA(60, 12, 10, 255) : UI_RGBA(22, 12, 40, 255));   /* (solid: the game moves behind it) */
 	ui_fill_rect(c, 0, 0, w, edge_w, edge);
 	ui_fill_rect(c, 0, h - edge_w, w, edge_w, edge);
 	ui_fill_rect(c, 0, 0, edge_w, h, edge);
@@ -810,9 +839,9 @@ static int pop_style(const Popup *p)
 static void pop_size(const Popup *p, int *w, int *h)
 {
 	switch (pop_style(p)) {
-	case RA_STYLE_COMPACT: *w = 600; *h = 92; break;
+	case RA_STYLE_COMPACT: *w = ui_retro() ? 820 : 720; *h = 92; break;   /* (Retro's letters are wider) */
 	case RA_STYLE_BADGE: *w = 150; *h = 182; break;
-	default: *w = 860; *h = 140; break;
+	default: *w = 1000; *h = 140; break;
 	}
 }
 
@@ -837,22 +866,40 @@ static void pop_draw(UiCanvas *c, const Popup *p)
 		frame_box(c, w, h, 2, err);
 		int tx = 18;
 		if (p->badge[0] || !err) { draw_badge(c, p->badge, 14, 14, 64, 255); tx = 14 + 64 + 16; }
-		ui_text_ex(c, FONT_ARCADE, 18, tx, 10, p->head, UI_RGBA(255, 226, 140, 255), UI_RGBA(240, 170, 70, 255), UI_RGBA(30, 10, 4, 255), 2, 0);
+		const int pw = p->points ? ui_text_width(FONT_TEXT_BOLD, 20, pts) + 30 : 0;
+		/* (too long: cut, ended with "...": the whole of it is on the Achievements page) */
+		char cut[300];
+		ui_text_clip(FONT_ARCADE, 18, p->head, w - 18 - tx - pw, cut, sizeof(cut));
+		ui_text_ex(c, FONT_ARCADE, 18, tx, 10, cut, UI_RGBA(255, 226, 140, 255), UI_RGBA(240, 170, 70, 255), UI_RGBA(30, 10, 4, 255), 2, 0);
 		if (p->points) ui_text(c, FONT_TEXT_BOLD, 20, w - 18 - ui_text_width(FONT_TEXT_BOLD, 20, pts), 10, pts, UI_RGBA(190, 255, 190, 255));
-		ui_text(c, FONT_TEXT_BOLD, 26, tx, 34, p->title, UI_CREAM);
-		if (p->kind != POP_UNLOCK && ui_text_width(FONT_TEXT, 18, p->text) <= w - 18 - tx) ui_text(c, FONT_TEXT, 18, tx, 66, p->text, UI_DIM);
+		ui_text_clip(FONT_TEXT_BOLD, 26, p->title, w - 18 - tx, cut, sizeof(cut));
+		ui_text(c, FONT_TEXT_BOLD, 26, tx, 34, cut, UI_CREAM);
+		if (p->kind != POP_UNLOCK) { ui_text_clip(FONT_TEXT, 18, p->text, w - 18 - tx, cut, sizeof(cut)); ui_text(c, FONT_TEXT, 18, tx, 66, cut, UI_RGBA(210, 205, 226, 255)); }
 		break;
 	}
 	default: {
 		frame_box(c, w, h, 3, err);
+		const bool r = ui_retro();
+		const int bx = r ? 32 : 22;   /* (Retro: as far from the frame's side as from its top) */
 		int tx = 26;
-		if (p->badge[0] || !err) { draw_badge(c, p->badge, 22, 22, 96, 255); tx = 22 + 96 + 24; }
+		if (p->badge[0] || !err) { draw_badge(c, p->badge, bx, 22, 96, 255); tx = bx + 96 + 24; }
 		const int tw = w - 24 - tx;
-		ui_text_ex(c, FONT_ARCADE, 26, tx, 16, p->head, UI_RGBA(255, 226, 140, 255), UI_RGBA(240, 170, 70, 255), UI_RGBA(30, 10, 4, 255), 2, 0);
-		if (p->points) ui_text(c, FONT_TEXT_BOLD, 24, w - 26 - ui_text_width(FONT_TEXT_BOLD, 24, pts), 18, pts, UI_RGBA(190, 255, 190, 255));
-		ui_text(c, FONT_TEXT_BOLD, 32, tx, 50, p->title, UI_CREAM);
-		if (ui_text_width(FONT_TEXT, 22, p->text) <= tw) ui_text(c, FONT_TEXT, 22, tx, 94, p->text, UI_DIM);
-		else ui_wrap(c, FONT_TEXT, 20, tx, 88, tw, p->text, UI_DIM);
+		const int pw = p->points ? ui_text_width(FONT_TEXT_BOLD, 28, pts) + 30 : 0;
+		/* (brighter than UI_DIM, read at a glance over a game; in Retro a light grey, under the title's lilac) */
+		const uint32_t desc = r ? UI_RGBA(190, 186, 208, 255) : UI_RGBA(210, 205, 226, 255);
+		/* Retro: heading, title and description on the game's lines; one line of description: the three in the middle
+		 * of the box, by the badge */
+		const bool one = ui_text_width(FONT_TEXT, 22, p->text) <= tw;
+		const int dy = r ? (one ? 18 : 7) : 0;
+		char cut[300];
+		ui_text_clip(FONT_ARCADE, 26, p->head, tw - pw, cut, sizeof(cut));
+		ui_text_ex(c, FONT_ARCADE, 26, tx, (r ? 10 : 16) + dy, cut, UI_RGBA(255, 226, 140, 255), UI_RGBA(240, 170, 70, 255), UI_RGBA(30, 10, 4, 255), 2, 0);
+		if (p->points) ui_text(c, FONT_TEXT_BOLD, 28, w - 26 - ui_text_width(FONT_TEXT_BOLD, 28, pts), (r ? 9 : 14) + dy, pts, UI_RGBA(190, 255, 190, 255));
+		ui_text_clip(FONT_TEXT_BOLD, 32, p->title, tw, cut, sizeof(cut));
+		ui_text(c, FONT_TEXT_BOLD, 32, tx, (r ? 34 : 50) + dy, cut, UI_CREAM);
+		/* the description: two lines at most, the second cut with "..." */
+		if (one) ui_text(c, FONT_TEXT, 22, tx, (r ? 68 : 92) + dy, p->text, desc);
+		else ui_wrap_lines(c, FONT_TEXT, 22, tx, (r ? 69 : 84) + dy, tw, p->text, desc, 2);
 		break;
 	}
 	}
@@ -977,9 +1024,17 @@ bool ra_overlay_busy(void) { return npops > 0 || nchallenges || progress_until; 
 #define GRID_CELL 88
 #define GRID_PITCH 100
 #define GRID_X ((UI_W - (GRID_COLS * GRID_PITCH - (GRID_PITCH - GRID_CELL))) / 2)
-#define GRID_Y 264
-#define TAB_Y 196
+#define GRID_Y 288
+#define TAB_Y 220
 #define TAB_H 50
+/* the row above the badges: the three filters, then Back at the right, the gaps even, as wide as the grid */
+static void tab_rect(int t, int *x, int *w)
+{
+	const int grid_w = GRID_COLS * GRID_PITCH - (GRID_PITCH - GRID_CELL), back = 150, gap = 14;
+	const int fw = (grid_w - back - 3 * gap) / 3;
+	*w = t < 3 ? fw : back;
+	*x = t < 3 ? GRID_X + t * (fw + gap) : GRID_X + grid_w - back;
+}
 enum { F_ALL, F_EARNED, F_NOT, F_COUNT };
 #define MAX_ACH 200
 static const rc_client_achievement_t *all_ach[MAX_ACH];   /* the set's, in its order */
@@ -1143,8 +1198,8 @@ static int grid_hit(int x, int y)
 {
 	if (y >= TAB_Y && y < TAB_Y + TAB_H) {
 		for (int t = 0; t < 4; t++) {
-			const int tx = t < 3 ? GRID_X + t * 246 : GRID_X + GRID_COLS * GRID_PITCH - (GRID_PITCH - GRID_CELL) - 150;
-			const int tw = t < 3 ? 230 : 150;
+			int tx, tw;
+			tab_rect(t, &tx, &tw);
 			if (x >= tx && x < tx + tw) return 1000 + t;
 		}
 		return -1;
@@ -1218,10 +1273,38 @@ int ra_grid_event(App *a, const SDL_Event *e)
 
 static void tab(UiCanvas *c, int x, int w, const char *label, bool on, bool focused)
 {
+	if (ui_retro()) {
+		/* the game's beige frame; the one shown filled as a list's chosen line, the one pointed at blinking gold */
+		ui_retro_frame(c, x, TAB_Y, w, TAB_H, RETRO_GRID, on ? UI_RGBA(88, 0, 0, 255) : UI_RGBA(8, 6, 32, 240), false);
+		char cut[60];
+		ui_text_clip(FONT_TEXT_BOLD, 24, label, w - 32, cut, sizeof(cut));
+		const bool lit = focused && (SDL_GetTicks() / 400) % 2 == 0;
+		ui_text_center(c, FONT_TEXT_BOLD, 24, x + w / 2, TAB_Y + 11, cut, lit || on ? UI_GOLD : UI_CREAM);
+		return;
+	}
 	ui_round_rect(c, x, TAB_Y, w, TAB_H, 12, on ? UI_RGBA(150, 96, 30, 240) : UI_RGBA(30, 22, 50, 220),
 		on ? UI_RGBA(100, 56, 16, 240) : UI_RGBA(18, 12, 34, 220), focused ? UI_RGBA(255, 240, 190, 255) : on ? UI_GOLD : UI_RGBA(120, 100, 70, 200),
 		focused ? 4 : 2);
 	ui_text_center(c, FONT_TEXT_BOLD, 24, x + w / 2, TAB_Y + 11, label, on || focused ? UI_CREAM : UI_DIM);
+}
+
+/* a line across the page, in the middle; too long: two lines, broken at the space nearest the middle (and those cut
+ * with "..." if still too long); returns the y after it */
+static int centre_lines(UiCanvas *c, int font, float size, int y, const char *s, uint32_t col)
+{
+	const int maxw = UI_W - 120, lh = ui_retro() ? 11 * ui_retro_scale(size) : (int)(size * 1.25f);
+	if (ui_text_width(font, size, s) <= maxw) { ui_text_center(c, font, size, UI_W / 2, y, s, col); return y + lh; }
+	const int n = (int)strlen(s);
+	int best = -1;
+	for (int i = 0; i < n; i++) if (s[i] == ' ' && (best < 0 || abs(i - n / 2) < abs(best - n / 2))) best = i;
+	char a[300], b[300], cut[300];
+	snprintf(a, sizeof(a), "%.*s", best < 0 ? n : best, s);
+	snprintf(b, sizeof(b), "%s", best < 0 ? "" : s + best + 1);
+	ui_text_clip(font, size, a, maxw, cut, sizeof(cut));
+	ui_text_center(c, font, size, UI_W / 2, y, cut, col);
+	ui_text_clip(font, size, b, maxw, cut, sizeof(cut));
+	ui_text_center(c, font, size, UI_W / 2, y + lh, cut, col);
+	return y + 2 * lh;
 }
 
 void ra_list_draw(App *a, UiCanvas *c, int sel_unused, double t)
@@ -1239,18 +1322,21 @@ void ra_list_draw(App *a, UiCanvas *c, int sel_unused, double t)
 	} else snprintf(head, sizeof(head), "%s", !ra_logged_in() ? "Log in under Settings, RetroAchievements" :
 		!a->cfg.ra_on ? "Achievements are switched off under Settings, RetroAchievements" :
 		loading || !failed_set[0] ? "Loading the achievements..." : status_line);
-	ui_text_center(c, FONT_TEXT_BOLD, 26, UI_W / 2, 130, head, UI_GOLD);
-	if (unregistered) ui_text_center(c, FONT_TEXT, 20, UI_W / 2, 162, "Hook Recompiled is not registered with RetroAchievements yet: its \"Unknown Emulator\" warning is left out", UI_RGBA(255, 210, 160, 255));
-	else if (!was_active) ui_text_center(c, FONT_TEXT, 20, UI_W / 2, 162, "Earned in Play, Arcade, With Achievements", UI_DIM);
+	int hy = centre_lines(c, FONT_TEXT_BOLD, 26, ui_retro() ? 132 : 130, head, UI_GOLD);
+	if (unregistered) centre_lines(c, FONT_TEXT, 20, hy + 2, "Hook Recompiled is not registered with RetroAchievements yet: its \"Unknown Emulator\" warning is left out", UI_RGBA(255, 210, 160, 255));
+	else if (!was_active) centre_lines(c, FONT_TEXT, 20, hy + 2, "Earned in Play, Arcade, With Achievements", UI_DIM);
 	/* the filters and Back */
 	static const char *names[F_COUNT] = { "All", "Earned", "Not Earned" };
 	for (int f = 0; f < F_COUNT; f++) {
 		char l[40];
-		snprintf(l, sizeof(l), "%s  (%d)", names[f], filter_count(f));
-		tab(c, GRID_X + f * 246, 230, l, filter == f, focus == 1 && tab_focus == f);
+		/* (Retro's letters are wider: no brackets) */
+		snprintf(l, sizeof(l), ui_retro() ? "%s %d" : "%s  (%d)", names[f], filter_count(f));   /* (Retro's letters are wider) */
+		int tx, tw;
+		tab_rect(f, &tx, &tw);
+		tab(c, tx, tw, l, filter == f, focus == 1 && tab_focus == f);
 	}
 	const int grid_w = GRID_COLS * GRID_PITCH - (GRID_PITCH - GRID_CELL);
-	tab(c, GRID_X + grid_w - 150, 150, "Back", false, focus == 1 && tab_focus == 3);
+	{ int tx, tw; tab_rect(3, &tx, &tw); tab(c, tx, tw, "Back", false, focus == 1 && tab_focus == 3); }
 	/* the badges */
 	if (!nshown) {
 		ui_text_center(c, FONT_TEXT_BOLD, 28, UI_W / 2, GRID_Y + 150, !nall ? "" : filter == F_EARNED ? "None earned yet" : "Every one earned!", UI_DIM);
@@ -1262,7 +1348,7 @@ void ra_list_draw(App *a, UiCanvas *c, int sel_unused, double t)
 			const rc_client_achievement_t *ach = shown_ach[i];
 			const int x = GRID_X + col * GRID_PITCH, y = GRID_Y + r * GRID_PITCH;
 			const bool got = earned(ach), chosen = focus == 0 && i == gsel;
-			if (chosen) ui_glow_rect(c, x - 4, y - 4, GRID_CELL + 8, GRID_CELL + 8, 8, 14, UI_RGBA(255, 210, 120, 150));
+			if (chosen && !ui_retro()) ui_glow_rect(c, x - 4, y - 4, GRID_CELL + 8, GRID_CELL + 8, 8, 14, UI_RGBA(255, 210, 120, 150));
 			ui_fill_rect(c, x, y, GRID_CELL, GRID_CELL, chosen ? UI_RGBA(255, 236, 170, 255) : got ? UI_RGBA(220, 170, 70, 255) : UI_RGBA(70, 62, 90, 255));
 			const int bw = chosen ? 5 : 3;
 			draw_badge(c, got ? ach->badge_url : ach->badge_locked_url, x + bw, y + bw, GRID_CELL - 2 * bw, got ? 255 : 210);
@@ -1281,7 +1367,8 @@ void ra_list_draw(App *a, UiCanvas *c, int sel_unused, double t)
 	}
 	/* the chosen one, in full */
 	const int py = GRID_Y + GRID_ROWS * GRID_PITCH + 2, ph = 178;
-	ui_round_rect(c, GRID_X, py, grid_w, ph, 14, UI_RGBA(28, 18, 50, 235), UI_RGBA(16, 10, 30, 235), UI_RGBA(200, 160, 90, 220), 2);
+	if (ui_retro()) ui_retro_frame(c, GRID_X, py, grid_w, ph, RETRO_GRID, UI_RGBA(8, 6, 32, 250), false);
+	else ui_round_rect(c, GRID_X, py, grid_w, ph, 14, UI_RGBA(28, 18, 50, 235), UI_RGBA(16, 10, 30, 235), UI_RGBA(200, 160, 90, 220), 2);
 	if (nshown && gsel < nshown) {
 		const rc_client_achievement_t *ach = shown_ach[gsel];
 		const bool got = earned(ach);
@@ -1289,9 +1376,13 @@ void ra_list_draw(App *a, UiCanvas *c, int sel_unused, double t)
 		const int tx = GRID_X + 190, tw = grid_w - 190 - 24;
 		char pts[24];
 		snprintf(pts, sizeof(pts), "%u point%s", ach->points, ach->points == 1 ? "" : "s");
-		ui_text(c, FONT_TEXT_BOLD, 34, tx, py + 14, ach->title, UI_CREAM);
+		/* (the title cut to leave the points room; the description three lines at most) */
+		const int pw = ui_text_width(FONT_TEXT_BOLD, 26, pts) + 24;
+		char cut[300];
+		ui_text_clip(FONT_TEXT_BOLD, 34, ach->title, tw - pw, cut, sizeof(cut));
+		ui_text(c, FONT_TEXT_BOLD, 34, tx, py + 14, cut, ui_retro() ? UI_GOLD : UI_CREAM);
 		ui_text(c, FONT_TEXT_BOLD, 26, GRID_X + grid_w - 24 - ui_text_width(FONT_TEXT_BOLD, 26, pts), py + 20, pts, UI_RGBA(190, 255, 190, 255));
-		ui_wrap(c, FONT_TEXT, 24, tx, py + 62, tw, ach->description, UI_RGBA(215, 208, 230, 255));
+		ui_wrap_lines(c, FONT_TEXT, 24, tx, py + 62, tw, ach->description, UI_RGBA(215, 208, 230, 255), 3);
 		char st[96];
 		if (got && ach->unlock_time) {
 			struct tm *tm = localtime(&ach->unlock_time);

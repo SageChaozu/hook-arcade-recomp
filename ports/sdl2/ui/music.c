@@ -76,7 +76,7 @@ static const int song[] = { SEC_A, SEC_B, SEC_A2, SEC_C };
 #define TEMPO 112.0   /* dotted quarters a minute */
 
 /* ---- instruments ---------------------------------------------------------------------- */
-enum { I_LEAD, I_BASS, I_PAD, I_BELL, I_KICK, I_SHAKER, I_TOM, I_CLUCK };
+enum { I_LEAD, I_BASS, I_PAD, I_BELL, I_KICK, I_SHAKER, I_TOM, I_CLUCK, I_MALLET };
 typedef struct {
 	int inst;
 	bool sfx;
@@ -101,13 +101,17 @@ static double samples_per_eighth;
 static double song_pos;       /* in samples */
 static int next_event;
 #define EIGHTH_SECS (60.0 / (TEMPO * 3.0))
-static int pending_song = -1;      /* a new piece, once the current one has faded: 0 the jig, 1 the remix */
+static int pending_song = -1;      /* a new piece, once the current one has faded: 0 the jig, 1 the remix, 2 the game's tune */
 static int current_song;
 /* the remix (theme.c renders it with the game's own sound chips): the whole
  * piece at the output rate, going round from loop_from once it reaches the end */
 static int16_t *pcm;
 static int pcm_n, pcm_loop;
 static int pcm_pos;
+/* the game's own title tune (game_sounds.c), the same way; and whether it (and the game's menu sounds) are wanted */
+static int16_t *gpcm;
+static int gpcm_n, gpcm_loop, gpcm_pos;
+static bool use_game, want_remix;
 static bool play_sample(int id, float pitch, float vol, int delay);
 static float gain, gain_target;
 static bool playing;
@@ -316,6 +320,16 @@ static bool voice_sample(Voice *v, float *out)
 		if (t > 3.0f) return false;
 		break;
 	}
+	case I_MALLET: {
+		/* the menus' choosing and going back: a soft wooden bar (a quick start, its overtone gone first, a short ring) */
+		env = (t < 0.004f ? t / 0.004f : 1.0f) * expf(-t / 0.16f);
+		const float inc = v->freq / sr;
+		const float x = sine(&v->ph[0], inc) + 0.5f * expf(-t / 0.025f) * sine(&v->ph[1], inc * 3.98f)
+			+ 0.2f * expf(-t / 0.06f) * sine(&v->ph[2], inc * 2.0f);
+		s = x * env * 0.16f * v->vel;
+		if (t > 1.2f) return false;
+		break;
+	}
 	case I_KICK: {
 		env = expf(-t / 0.2f);
 		float f = 52.0f + 90.0f * expf(-t / 0.028f);
@@ -388,12 +402,11 @@ static void restart_song(void)
 
 /* the rendered remix: n samples at src_rate, repeating from loop_from. A copy is
  * kept (at the output rate); music_use_remix then chooses it or the jig */
-bool music_set_remix(const int16_t *src, int n, int loop_from, int src_rate)
+static int16_t *to_rate(const int16_t *src, int n, int src_rate, int *m_out)
 {
-	if (!src || n <= 0 || src_rate <= 0 || loop_from < 0 || loop_from >= n) return false;
 	int m = (int)((double)n * rate / src_rate);
 	int16_t *b = (int16_t *)malloc(sizeof(int16_t) * (size_t)(m + 1));
-	if (!b) return false;
+	if (!b) return NULL;
 	for (int i = 0; i < m; i++) {
 		double x = (double)i * src_rate / rate;
 		int j = (int)x;
@@ -401,6 +414,43 @@ bool music_set_remix(const int16_t *src, int n, int loop_from, int src_rate)
 		int a = src[j], c = j + 1 < n ? src[j + 1] : a;
 		b[i] = (int16_t)(a + (c - a) * f);
 	}
+	*m_out = m;
+	return b;
+}
+
+static void choose_song(void);
+
+bool music_set_game(const int16_t *src, int n, int loop_from, int src_rate)
+{
+	if (!src || n <= 0 || src_rate <= 0 || loop_from < 0 || loop_from >= n) return false;
+	int m;
+	int16_t *b = to_rate(src, n, src_rate, &m);
+	if (!b) return false;
+	if (current_song == 2) { current_song = 0; build_song(); restart_song(); }   /* the old one is going */
+	free(gpcm);
+	gpcm = b;
+	gpcm_n = m;
+	gpcm_loop = (int)((double)loop_from * rate / src_rate);
+	gpcm_pos = 0;
+	choose_song();
+	return true;
+}
+
+bool music_has_game(void) { return gpcm != NULL; }
+
+void music_use_game(bool on)
+{
+	if (use_game == on) return;
+	use_game = on;
+	choose_song();
+}
+
+bool music_set_remix(const int16_t *src, int n, int loop_from, int src_rate)
+{
+	if (!src || n <= 0 || src_rate <= 0 || loop_from < 0 || loop_from >= n) return false;
+	int m;
+	int16_t *b = to_rate(src, n, src_rate, &m);
+	if (!b) return false;
 	if (current_song == 1) { current_song = 0; build_song(); restart_song(); }   /* the old one is going */
 	free(pcm);
 	pcm = b;
@@ -414,14 +464,21 @@ bool music_has_remix(void) { return pcm != NULL; }
 
 void music_use_remix(bool on)
 {
-	int want = on && pcm ? 1 : 0;
+	want_remix = on;
+	choose_song();
+}
+
+/* the piece wanted now: the game's tune (Retro), else the remix if wanted and made, else the jig */
+static void choose_song(void)
+{
+	int want = use_game && gpcm ? 2 : want_remix && pcm ? 1 : 0;
 	if (want == (pending_song >= 0 ? pending_song : current_song)) return;
 	pending_song = want;
 	if (gain <= 0.0f && !playing) {   /* nothing to fade: straight away */
 		current_song = pending_song;
 		pending_song = -1;
 		if (current_song == 0) build_song();
-		pcm_pos = 0;
+		pcm_pos = gpcm_pos = 0;
 		restart_song();
 	}
 }
@@ -478,7 +535,7 @@ void music_start_now(void)
 
 void music_set_playing(bool on)
 {
-	if (on && !playing && gain <= 0.0001f) { restart_song(); ogg_pos = 0; pcm_pos = 0; }
+	if (on && !playing && gain <= 0.0001f) { restart_song(); ogg_pos = 0; pcm_pos = 0; gpcm_pos = 0; }
 	playing = on;
 	gain_target = on ? 1.0f : 0.0f;
 }
@@ -534,10 +591,14 @@ void music_mix(float *mono, int frames, float music_volume, float sfx_volume)
 			current_song = pending_song;
 			pending_song = -1;
 			if (current_song == 0) build_song();
-			pcm_pos = 0;
+			pcm_pos = gpcm_pos = 0;
 			restart_song();
 		}
-		if (gain > 0.0f && current_song == 1 && pcm && !ogg) {
+		if (gain > 0.0f && current_song == 2 && gpcm) {
+			/* the game's own title tune, as its board plays it */
+			out += gpcm[gpcm_pos] * (0.85f / 32768.0f) * gain * gain * music_volume;
+			if (++gpcm_pos >= gpcm_n) gpcm_pos = gpcm_loop;
+		} else if (gain > 0.0f && current_song == 1 && pcm && !ogg) {
 			/* the remix, as rendered */
 			out += pcm[pcm_pos] * (0.85f / 32768.0f) * gain * gain * music_volume;
 			if (++pcm_pos >= pcm_n) pcm_pos = pcm_loop;
@@ -594,24 +655,29 @@ bool music_render_wav(const char *path, int seconds)
 }
 
 /* ---- menu sounds ------------------------------------------------------------------------ */
-void sfx_move(void) { trigger(I_BELL, mtof(91), 1, 0.9f, true, 0); }
+static bool play_sample(int id, float pitch, float vol, int delay);
+static float *smp[SAMPLE_IDS];
+void sfx_move(void)
+{
+	if (use_game && smp[GAME_SFX_MOVE]) { play_sample(GAME_SFX_MOVE, 1.0f, 0.9f, 0); return; }
+	trigger(I_BELL, mtof(91), 1, 0.9f, true, 0);
+}
 void sfx_select(void)
 {
-	trigger(I_BELL, mtof(86), 1, 1.1f, true, 0);
-	trigger(I_BELL, mtof(93), 1, 1.1f, true, rate / 16);
-	trigger(I_BELL, mtof(98), 1, 0.8f, true, rate / 8);
+	if (use_game && smp[GAME_SFX_SELECT]) { play_sample(GAME_SFX_SELECT, 1.0f, 0.9f, 0); return; }
+	trigger(I_MALLET, mtof(76), 1, 1.0f, true, 0);           /* (up a fifth: yes) */
+	trigger(I_MALLET, mtof(83), 1, 1.0f, true, rate / 18);
 }
 /* the chickens' own voices (theme.c takes them out of the ROM set's samples),
  * at the output rate; without them, made-up ones */
-static float *smp[CHICK_SOUNDS];
-static int smp_n[CHICK_SOUNDS];
+static int smp_n[SAMPLE_IDS];
 typedef struct { int id, delay; double pos, step; float vol; bool live; } SamplePlay;
 #define SAMPLE_PLAYS 8
 static SamplePlay splay[SAMPLE_PLAYS];
 
 void music_set_sample(int id, const int16_t *src, int n, int src_rate)
 {
-	if (id < 0 || id >= CHICK_SOUNDS || n <= 0 || src_rate <= 0) return;
+	if (id < 0 || id >= SAMPLE_IDS || n <= 0 || src_rate <= 0) return;
 	int m = (int)((double)n * rate / src_rate);
 	float *b = (float *)malloc(sizeof(float) * (size_t)(m + 1));
 	if (!b) return;
@@ -630,7 +696,7 @@ void music_set_sample(int id, const int16_t *src, int n, int src_rate)
 
 static bool play_sample(int id, float pitch, float vol, int delay)
 {
-	if (id < 0 || id >= CHICK_SOUNDS || !smp[id]) return false;
+	if (id < 0 || id >= SAMPLE_IDS || !smp[id]) return false;
 	int best = 0;
 	for (int k = 0; k < SAMPLE_PLAYS; k++) { if (!splay[k].live) { best = k; break; } if (splay[k].pos > splay[best].pos) best = k; }
 	splay[best] = (SamplePlay){ id, delay, 0.0, pitch, vol, true };
@@ -685,6 +751,7 @@ void sfx_achievement(void)
 
 void sfx_back(void)
 {
-	trigger(I_BELL, mtof(88), 1, 1.0f, true, 0);
-	trigger(I_BELL, mtof(81), 1, 1.0f, true, rate / 16);
+	if (use_game && smp[GAME_SFX_BACK]) { play_sample(GAME_SFX_BACK, 1.0f, 0.9f, 0); return; }
+	trigger(I_MALLET, mtof(69), 1, 0.95f, true, 0);          /* (down a fourth: back) */
+	trigger(I_MALLET, mtof(64), 1, 0.95f, true, rate / 18);
 }

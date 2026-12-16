@@ -7,7 +7,7 @@
 # SDL2 on Windows: the official development package SDL2-devel-2.x.x-VC.zip
 # unpacked as build/downloads/sdl2 (or set SDL2_DIR). Elsewhere: the system's SDL2.
 cmake_minimum_required(VERSION 3.20)
-project(hook_recomp VERSION 0.6.0 LANGUAGES C CXX)
+project(hook_recomp VERSION 0.6.1 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -124,8 +124,10 @@ add_executable(hook WIN32
 	ports/sdl2/hires.c
 	ports/sdl2/demo.c
 	ports/sdl2/theme.c
+	ports/sdl2/game_sounds.c
 	ports/sdl2/art.c
 	ports/sdl2/ui/gfx.c
+	ports/sdl2/ui/retro.c
 	ports/sdl2/ui/scene.c
 	ports/sdl2/ui/widgets.c
 	ports/sdl2/ui/music.c

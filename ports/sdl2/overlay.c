@@ -263,7 +263,7 @@ static void menu_act(App *a, int dir)
 		break;
 	case PAGE_VIDEO:
 		switch (sel) {
-		case 0: s->scale = s->scale + (dir ? dir : 1); if (s->scale < 1) s->scale = 6; if (s->scale > 6) s->scale = 1;
+		case 0: s->scale = window_scale_next(s->scale, dir ? dir : 1);
 			app_window_size(a); break;   /* (the picture's width: wider in widescreen) */
 		case 1: s->fullscreen = !s->fullscreen; SDL_SetWindowFullscreen(a->win, s->fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0); break;
 		case 2: s->integer_scale = !s->integer_scale; SDL_RenderSetIntegerScale(a->ren, s->integer_scale ? SDL_TRUE : SDL_FALSE); break;
@@ -295,7 +295,8 @@ static void menu_act(App *a, int dir)
 		case 9: s->hud_edges = !s->hud_edges; break;
 		case 10: s->hires_text = !s->hires_text; break;
 		case 11: s->show_fps = !s->show_fps; break;
-		case 12: if (!dir) { go_main(a); } break;
+		case 12: s->menu_style = !s->menu_style; break;
+		case 13: if (!dir) { go_main(a); } break;
 		}
 		break;
 	case PAGE_AUDIO:
@@ -578,8 +579,10 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 		ITEM("HUD at the Edges", on_off(s->hud_edges));
 		ITEM("High-Res HUD & Text", s->hires_text && !s->renderer ? "Native Only" : on_off(s->hires_text));
 		ITEM("Show FPS", on_off(s->show_fps));
+		ITEM("Menu Style", s->menu_style ? "Retro" : "Modern");
 		ITEM("Back", NULL);
-		*help = sel == 10 ? "High-Res HUD & Text: the players' panels and the game's writing drawn at the window's resolution, their "
+		*help = sel == 12 ? "Menu Style: Modern, the menus' own lettering and panels; Retro, the game's own font, its select screen's "
+			"frames and its HUD's colours, taken from your ROM set (the achievements' pop-ups too)." : sel == 10 ? "High-Res HUD & Text: the players' panels and the game's writing drawn at the window's resolution, their "
 			"edges made smooth, while the rest keeps the filter's look (with the filter off, the arcade's own pixels)." : sel == 9 ? "Widescreen: the players' panels at the picture's edges (On), or where the arcade has them." : sel == 8 ? "Widescreen: more of each scene to the sides, drawn by the native renderer. Enemies then come in from "
 			"further out (from the next game on: it is kept in the game's replay, and online the host's is played)."
 			: "Renderer: F9 switches between the board's and the native one.   Filter: the native renderer's picture "
@@ -758,6 +761,7 @@ void menu_draw(App *a, UiCanvas *c, double t)
 	ui_page_title(c, title, t);
 	/* as big as the page allows between the title and the help */
 	int top = 190, bottom = help ? 770 : 840;
+	if (ui_retro()) { top = 170; bottom = help ? 720 : 840; }   /* (Retro: closer lines, so the help can have four of them below) */
 	int step = (bottom - top) / (n > 0 ? n : 1);
 	if (step > 84) step = 84;
 	int ih = step - 8;

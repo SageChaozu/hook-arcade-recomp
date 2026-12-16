@@ -518,10 +518,19 @@ static void debug_shot(App *a, bool game, bool ui)
  * frames again after corrections, the game behind it lagged and its sound broke up) */
 static uint32_t ui_events;
 
+/* the menus' style: Retro needs the ROM set's tiles (and the HUD's colours, with the title screen's pictures) */
+static void ui_style(App *a)
+{
+	ui_retro_source(a->have_rom ? a->roms.gfx1 : NULL, a->have_rom ? a->roms.maincpu : NULL, a->roms.info.id);
+	ui_set_retro(a->cfg.menu_style != 0);
+	music_use_game(a->cfg.menu_style != 0 && music_has_game());   /* (the game's menu sounds in the pause menu too) */
+}
+
 static void present(App *a)
 {
 	const double t = SDL_GetTicks() / 1000.0;
 	UiCanvas *c = ui_canvas();
+	ui_style(a);
 	const bool launcher = a->mode == MODE_LAUNCHER;
 	const bool toast = a->message[0] && SDL_GetTicks() < a->message_until;
 	bool ui = false, game_ui = false;
@@ -894,6 +903,12 @@ static void handle_events(App *a)
 			else app_message(a, "GO BACK TO THE MAIN MENU TO CHANGE THE ROM SET");
 			continue;
 		}
+		/* Alt+Enter, as Windows programs do: full screen or back (the same setting as F11 and Settings, Video), on every
+		 * screen; before the menus, which would take the Enter as a choice */
+		if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_RETURN && (e.key.keysym.mod & KMOD_ALT)) {
+			if (!e.key.repeat) { a->cfg.fullscreen = !a->cfg.fullscreen; apply_window_mode(a); }
+			continue;
+		}
 		input_handle_device_event(a, &e);
 		if (a->menu_open && menu_event(a, &e))
 			continue;
@@ -905,14 +920,7 @@ static void handle_events(App *a)
 		 * during an online game) */
 		if (a->mode == MODE_GAME && !a->menu_open && input_button_event(a, &e, BTN_SAVE)) { hotkey(a, SDLK_F5, false); continue; }
 		if (a->mode == MODE_GAME && !a->menu_open && input_button_event(a, &e, BTN_LOAD)) { hotkey(a, SDLK_F7, false); continue; }
-		if (e.type == SDL_KEYDOWN && !e.key.repeat) {
-			if (e.key.keysym.sym == SDLK_RETURN && (e.key.keysym.mod & KMOD_ALT)) {
-				a->cfg.fullscreen = !a->cfg.fullscreen;
-				apply_window_mode(a);
-			} else {
-				hotkey(a, e.key.keysym.sym, (e.key.keysym.mod & KMOD_SHIFT) != 0);
-			}
-		}
+		if (e.type == SDL_KEYDOWN && !e.key.repeat) hotkey(a, e.key.keysym.sym, (e.key.keysym.mod & KMOD_SHIFT) != 0);
 		if (e.type == SDL_CONTROLLERBUTTONDOWN && e.cbutton.button == SDL_CONTROLLER_BUTTON_GUIDE)
 			menu_open(a);
 	}
@@ -1388,16 +1396,21 @@ static const char *export_mame;      /* --export-mame NAME (or all): the replay 
 /* ---- what is taken from the ROM set, before the menus: the pictures, then the title music ---------------------- */
 /* (the title music only when the menus play it: the pirate jig is the program's own, and the title theme's choice
  * is hidden for now) */
-static bool want_title_music(const App *a) { return a->cfg.menu_theme == 0; }
+static bool want_title_music(const App *a) { return a->cfg.menu_theme == 0 && !a->cfg.menu_style; }
+/* (Menu Style Retro: the game's own title tune and menu sounds instead) */
+static bool want_game_sounds(const App *a) { return a->cfg.menu_style != 0; }
 
-bool app_preparing(const App *a) { return a->have_rom && a->m && (!art_done(a) || (want_title_music(a) && !title_music_done(a))); }
+bool app_preparing(const App *a)
+{
+	return a->have_rom && a->m && (!art_done(a) || (want_title_music(a) && !title_music_done(a)) || (want_game_sounds(a) && !game_sounds_done(a)));
+}
 
 float app_prepare_progress(const App *a, const char **what)
 {
 	/* (by about how long each takes) */
-	const float pictures = art_progress(a), music = title_music_progress(a);
-	if (what) *what = pictures < 1.0f ? "The title screen's pictures" : "The title music";
-	return want_title_music(a) ? 0.55f * pictures + 0.45f * music : pictures;
+	const float pictures = art_progress(a), music = want_game_sounds(a) ? game_sounds_progress(a) : title_music_progress(a);
+	if (what) *what = pictures < 1.0f ? "The title screen's pictures" : want_game_sounds(a) ? "The game's title music" : "The title music";
+	return want_title_music(a) || want_game_sounds(a) ? 0.55f * pictures + 0.45f * music : pictures;
 }
 
 /* most of a frame's time to it, the loading screen and the jig going on meanwhile */
@@ -1409,15 +1422,23 @@ static void prepare_step(App *a, double seconds)
 		if (!art_done(a)) return;
 	}
 	const Uint64 used = SDL_GetPerformanceCounter() - t0;
-	if (want_title_music(a) && used < budget) title_music_step(a, (double)(budget - used) / (double)SDL_GetPerformanceFrequency());
+	if (used >= budget) return;
+	const double left = (double)(budget - used) / (double)SDL_GetPerformanceFrequency();
+	if (want_title_music(a)) title_music_step(a, left);
+	else if (want_game_sounds(a)) game_sounds_step(a, left);
 }
 
 static bool menu_theme_update(App *a)
 {
-	bool want = a->have_rom && a->m && a->cfg.menu_theme == 0;
+	bool want = a->have_rom && a->m && want_title_music(a);
 	bool busy = want && title_music_update(a);
 	if (!want) title_music_abort(a);
-	music_use_remix(want);   /* the jig meanwhile */
+	music_use_remix(a->cfg.menu_theme == 0);   /* the jig meanwhile */
+	/* Retro: the game's own tune and menu sounds (made when the board is free, a little a frame) */
+	const bool game = a->have_rom && a->m && want_game_sounds(a);
+	if (game && !busy && !art_busy()) busy = game_sounds_step(a, 0.004);
+	else if (!game) game_sounds_abort(a);
+	music_use_game(game && music_has_game());
 	return busy;
 }
 
@@ -1500,6 +1521,7 @@ static int title_video(App *a, const char *path, double seconds)
 	FILE *ff = dbg_dir[0] ? NULL : _popen(cmd, "wb");
 	if (!ff && !dbg_dir[0]) { fclose(fw); return 1; }
 	UiCanvas *c = ui_canvas();
+	ui_style(a);
 	static float mono[48000];
 	static int16_t pcm[48000];
 	for (int f = 0; f < frames; f++) {
@@ -2187,6 +2209,7 @@ int main(int argc, char **argv)
 				}
 			} else {
 				title_music_abort(a);
+				game_sounds_abort(a);
 				art_abort(a);
 			}
 		} else if (a->mode == MODE_NETGAME) {

@@ -1,5 +1,23 @@
 /* config.c - hook.ini: settings and key bindings */
 #include "app.h"
+
+/* the window's sizes: 4x (1280x960) and up, as the menus are laid out at 1280x960 */
+static const int window_scales[] = { 4, 5, 6, 8 };
+int window_scale_snap(int v)
+{
+	int best = window_scales[0];
+	for (unsigned i = 0; i < sizeof(window_scales) / sizeof(window_scales[0]); i++)
+		if (v >= window_scales[i]) best = window_scales[i];
+	return v == 7 ? 8 : best;
+}
+int window_scale_next(int v, int dir)
+{
+	const int n = (int)(sizeof(window_scales) / sizeof(window_scales[0]));
+	int k = 0;
+	for (int i = 0; i < n; i++) if (window_scales[i] == window_scale_snap(v)) k = i;
+	k = (k + (dir < 0 ? n - 1 : 1)) % n;
+	return window_scales[k];
+}
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,7 +27,8 @@ static const char *btn_names[BTN_COUNT] = { "up", "down", "left", "right", "atta
 void settings_defaults(Settings *s)
 {
 	memset(s, 0, sizeof(*s));
-	s->scale = 3;
+	s->scale = 4;
+	s->menu_style = 1;   /* (Retro) */
 	s->renderer = 1;   /* (M92_RENDER_NATIVE) */
 	s->sound_driver = 1;
 	s->replace_volume = 40;
@@ -75,7 +94,7 @@ void settings_load(Settings *s, const char *path)
 		trim(k);
 		while (*v == ' ') v++;
 		int iv = (int)strtol(v, NULL, 0);
-		if (!strcmp(k, "scale")) s->scale = iv < 1 ? 1 : (iv > 8 ? 8 : iv);
+		if (!strcmp(k, "scale")) s->scale = window_scale_snap(iv);
 		else if (!strcmp(k, "fullscreen")) s->fullscreen = iv;
 		else if (!strcmp(k, "integer_scale")) s->integer_scale = iv;
 		else if (!strcmp(k, "smooth")) s->smooth = iv;
@@ -83,6 +102,7 @@ void settings_load(Settings *s, const char *path)
 		else if (!strcmp(k, "vsync")) s->vsync = iv;
 		else if (!strcmp(k, "volume")) s->volume = iv < 0 ? 0 : (iv > 100 ? 100 : iv);
 		else if (!strcmp(k, "show_fps")) s->show_fps = iv;
+		else if (!strcmp(k, "menu_style")) s->menu_style = iv ? 1 : 0;
 		else if (!strcmp(k, "renderer")) s->renderer = iv ? 1 : 0;
 		else if (!strcmp(k, "sound_driver")) s->sound_driver = iv ? 1 : 0;
 		else if (!strcmp(k, "music_pack")) snprintf(s->music_pack, sizeof(s->music_pack), "%.63s", v);
@@ -164,6 +184,7 @@ void settings_save(const Settings *s, const char *path)
 	FILE *f = fopen(path, "w");
 	if (!f) return;
 	fprintf(f, "# Hook recompiled - settings (written on exit)\n[video]\n");
+	fprintf(f, "# the window, as times the arcade's 320x240: 4, 5, 6 or 8 (smaller would not show the menus whole)\n");
 	fprintf(f, "scale = %d\nfullscreen = %d\ninteger_scale = %d\nsmooth = %d\nscanlines = %d\nvsync = %d\nshow_fps = %d\n",
 		s->scale, s->fullscreen, s->integer_scale, s->smooth, s->scanlines, s->vsync, s->show_fps);
 	fprintf(f, "# 0: the board's sound CPU running its program (the reference); 1: the sound driver in native code (F10 switches)\nsound_driver = %d\n", s->sound_driver);
@@ -174,6 +195,7 @@ void settings_save(const Settings *s, const char *path)
 	fprintf(f, "# widescreen (native renderer): 0 off, the arcade's 4:3; 1 16:10; 2 16:9. Enemies then come from further out:\n"
 		"# a game's own rule, taken when it starts (kept in its replay, and the host's online)\nwidescreen = %d\n", s->widescreen);
 	fprintf(f, "# widescreen: 1 the players' panels at the picture's edges, 0 where the arcade has them\nhud_edges = %d\n", s->hud_edges);
+	fprintf(f, "# the menus: 0 Modern (their own fonts and panels), 1 Retro (the game's own font, frame and colours)\nmenu_style = %d\n", s->menu_style);
 	fprintf(f, "# native renderer: 1 the HUD and the text at a higher resolution, smoothed (the rest as the filter has it)\nhires_text = %d\n", s->hires_text);
 	fprintf(f, "# 1: the game's processor fast enough that it never slows down (a game's own rule, as widescreen's)\nno_slowdown = %d\n", s->no_slowdown);
 	fprintf(f, "[audio]\nvolume = %d\nmusic_volume = %d\nmenu_theme = %d\naudio_latency_ms = %d\n", s->volume, s->music_volume, s->menu_theme, s->audio_latency_ms);

@@ -13,7 +13,7 @@
 #include "game.h"
 #include "practice.h"
 
-#define HOOK_VERSION "0.6.0"   /* keep in step with project() in CMakeLists.txt */
+#define HOOK_VERSION "0.6.1"   /* keep in step with project() in CMakeLists.txt */
 
 /* what the window is showing */
 enum { MODE_LAUNCHER, MODE_GAME, MODE_NETGAME };
@@ -34,6 +34,7 @@ typedef struct Settings {
 	int music_volume;       /* 0-100: the menus' music */
 	int menu_theme;         /* 0: the title theme played by the game's sound chips (instruments from the ROM set), 1: the original jig */
 	int show_fps;
+	int menu_style;         /* 0 Modern: the menus' own fonts and panels; 1 Retro: the game's font, frame and colours (from the ROM set) */
 	int renderer;           /* M92_RENDER_BOARD (the video chips imitated) or M92_RENDER_NATIVE (frames drawn whole) */
 	int sound_driver;       /* 1: the sound driver in native code (runtime/native/ns_sound.c, the default); 0: the board's sound CPU */
 	char music_pack[64];    /* the folder in packs/ the native driver plays in place of the game's music, effects and samples ("": none) */
@@ -148,6 +149,8 @@ void launcher_draw(App *a, struct UiCanvas *c, double t);
 
 /* config.c */
 void settings_defaults(Settings *s);
+int window_scale_snap(int v);           /* the nearest of the window's sizes: 4, 5, 6, 8 */
+int window_scale_next(int v, int dir);  /* the next of them, round */
 void settings_load(Settings *s, const char *path);
 void settings_save(const Settings *s, const char *path);
 

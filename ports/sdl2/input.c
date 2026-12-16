@@ -115,6 +115,10 @@ static void read_player(App *a, int p, int held[BTN_COUNT])
 	if (!a->menu_open && !a->pads[p])
 		for (int b = 0; b < BTN_COUNT; b++)
 			if (a->cfg.keys[p][b] && ks[a->cfg.keys[p][b]]) held[b] = 1;
+	/* (Enter with Alt held is the full screen's, not a button the game sees) */
+	if (!a->menu_open && !a->pads[p] && (SDL_GetModState() & KMOD_ALT) && ks[SDL_SCANCODE_RETURN])
+		for (int b = 0; b < BTN_COUNT; b++)
+			if (a->cfg.keys[p][b] == SDL_SCANCODE_RETURN) held[b] = 0;
 	SDL_GameController *gc = a->pads[p];
 	if (gc && !a->menu_open) {
 		const int dz = 12000;

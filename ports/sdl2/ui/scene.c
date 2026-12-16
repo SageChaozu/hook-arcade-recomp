@@ -3,7 +3,9 @@
  * Neverland night (sky, stars, moon, clouds, an island of rock and palms
  * with moonlit edges, a pirate ship on the swell, the moon's path on the
  * sea, and a fairy trailing gold dust). The still parts are drawn once; the
- * rest moves each frame. A picture in assets/title.png replaces it.
+ * rest moves each frame. It is for while nothing is loaded (no ROM set yet,
+ * or its pictures being made): then the game's own stages take turns. A
+ * picture in assets/title.png replaces both.
  */
 #include "ui.h"
 #include <math.h>
@@ -346,14 +348,11 @@ static void night_scene(UiCanvas *c, double t)
 /* the title screen's backdrop goes round: the drawn night first, then the
  * game's own stages (once art.c has them), each about 13 s, one fading into
  * the next */
+/* the stages that were taken, in turn (slot n: the nth of them) */
 static void draw_slot(UiCanvas *c, int slot, double t, int alpha)
 {
-	if (slot > 0) { stage(c, &g_art->bg[slot - 1], t, slot - 1, alpha); return; }
-	if (alpha >= 255) { night_scene(c, t); return; }
-	static uint32_t tmp_px[UI_W * UI_H];
-	UiCanvas tmp = { tmp_px, UI_W, UI_H };
-	night_scene(&tmp, t);
-	ui_blit_scaled(c, &tmp, 0, 0, 1.0f, alpha, false);
+	for (int i = 0, k = 0; i < ART_BGS; i++)
+		if (g_art->bg[i].px && k++ == slot) { stage(c, &g_art->bg[i], t, i, alpha); return; }
 }
 
 void ui_scene_draw(UiCanvas *c, double t, int darken)
@@ -375,22 +374,14 @@ void ui_scene_draw(UiCanvas *c, double t, int darken)
 		const double hold = 13.0, fade = 2.5;
 		if (art_since < 0) art_since = t;
 		double local = t - art_since;
-		int slots = n + 1;
-		int cur = (int)(local / hold) % slots, nxt = (cur + 1) % slots;
+		int cur = (int)(local / hold) % n, nxt = (cur + 1) % n;
 		double into = fmod(local, hold);
 		draw_slot(c, cur, t, 255);
-		float stage_w = cur ? 1.0f : 0.0f;   /* how much of the picture is a stage (they need darkening) */
-		if (into > hold - fade) {
-			float k = (float)((into - (hold - fade)) / fade);
-			draw_slot(c, nxt, t, (int)(255 * k));
-			stage_w = stage_w * (1 - k) + (nxt ? k : 0.0f);
-		}
-		if (stage_w > 0) {
-			/* the menus need a little darkness over the stages: more at the top and bottom */
-			ui_dim(c, (int)(95 * stage_w));
-			ui_vgradient(c, 0, 0, c->w, 300, UI_RGBA(4, 4, 14, (int)(150 * stage_w)), UI_RGBA(4, 4, 14, 0));
-			ui_vgradient(c, 0, c->h - 320, c->w, 320, UI_RGBA(4, 4, 14, 0), UI_RGBA(4, 4, 14, (int)(190 * stage_w)));
-		}
+		if (n > 1 && into > hold - fade) draw_slot(c, nxt, t, (int)(255 * (into - (hold - fade)) / fade));
+		/* the menus need a little darkness over the stages: more at the top and bottom */
+		ui_dim(c, 95);
+		ui_vgradient(c, 0, 0, c->w, 300, UI_RGBA(4, 4, 14, 150), UI_RGBA(4, 4, 14, 0));
+		ui_vgradient(c, 0, c->h - 320, c->w, 320, UI_RGBA(4, 4, 14, 0), UI_RGBA(4, 4, 14, 190));
 	}
 	if (darken > 0) ui_dim(c, darken);
 }

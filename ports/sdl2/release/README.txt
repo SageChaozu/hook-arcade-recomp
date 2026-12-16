@@ -4,6 +4,14 @@ HOOK RECOMPILED
 Irem's 1992 arcade game Hook, translated to run natively on Windows, with
 online play for up to 4, a remixed Plus mode, training tools and a colour editor.
 
+NEW IN 0.6.1: MENU STYLE (SETTINGS > VIDEO). RETRO, the new default, dresses
+the menus in the arcade game's own font, frames and stage backgrounds, with
+the game's own sounds and title tune, all taken from your ROM set. MODERN
+has glass cards and a glowing pointer. Achievement pop-ups follow the style,
+are wider and end long text with "..." instead of squeezing it. Long panels
+scroll by themselves. Window scale is now 4x, 5x, 6x or 8x. Alt+Enter
+switches full screen on every screen.
+
 NEW IN 0.6.0: RetroAchievements (casual mode). Log in under SETTINGS >
 RETROACHIEVEMENTS, then PLAY > ARCADE > WITH ACHIEVEMENTS: the arcade game as
 the set was made for it. ACHIEVEMENTS on the main menu and in the pause menu
