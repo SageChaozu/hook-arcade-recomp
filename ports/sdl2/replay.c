@@ -44,8 +44,10 @@ static uint8_t rec_four;
 static uint8_t rec_hi[240];
 static uint8_t rec_has_hi;
 static PlusRules rec_plus;
-static bool playing;
+static bool playing, ended;
 static uint32_t play_frames;
+static unsigned generation;
+static bool taken;            /* this game was a replay until the player took it over: its high score tables were the replay's */   /* (one more each time a replay begins to play: replay_bar.c keeps its places by it) */
 
 static void push(uint32_t frame, const M92Inputs *in)
 {
@@ -66,6 +68,7 @@ static void push(uint32_t frame, const M92Inputs *in)
 void replay_begin(App *a)
 {
 	if (playing) return;
+	taken = false;
 	nev = 0;
 	recording_valid = true;
 	rec_dsw = a->sess.ra ? (uint16_t)RA_DSW : (uint16_t)a->cfg.dsw;
@@ -83,6 +86,7 @@ bool replay_playing(void) { return playing; }
 /* rewound to an earlier frame: what came after it is gone */
 void replay_trim(uint32_t frame)
 {
+	if (playing) return;   /* (rewinding a replay: what comes after is still to be played) */
 	while (nev && ev[nev - 1].frame > frame) nev--;
 }
 
@@ -91,17 +95,25 @@ void replay_frame(App *a)
 {
 	uint32_t frame = (uint32_t)a->m->frame_number;
 	if (playing) {
-		while (pos < nev && ev[pos].frame <= frame) {
-			a->m->in.p1_p2 = ev[pos].p1_p2;
-			a->m->in.coins = ev[pos].coins;
-			a->m->in.p3_p4 = ev[pos].p3_p4;
-			pos++;
+		/* The inputs as they were at this frame, given again every frame: a recording holds only the frames
+		 * they changed on, and between those what the board was given must be what it was given when the game
+		 * was played, not what was left from the frame before (Plus hides the jump button for a frame while a
+		 * roll waits: kept on, the game played back went another way). Found from the frame, so that a
+		 * rewind while playing back finds its place too. */
+		while (pos > 0 && ev[pos - 1].frame > frame) pos--;
+		while (pos < nev && ev[pos].frame <= frame) pos++;
+		if (pos > 0) {
+			a->m->in.p1_p2 = ev[pos - 1].p1_p2;
+			a->m->in.coins = ev[pos - 1].coins;
+			a->m->in.p3_p4 = ev[pos - 1].p3_p4;
 		}
+		/* (at its end it waits there, paused: it can be rewound or played again from the controls, or stopped from
+		 * the menu) */
 		if (frame >= play_frames) {
-			playing = false;
-			app_message(a, "REPLAY ENDED");
+			if (!ended) app_message(a, "REPLAY ENDED");
+			ended = true;
 			a->paused = true;
-		}
+		} else ended = false;
 		return;
 	}
 	if (recording_valid) push(frame, &a->m->in);
@@ -272,11 +284,38 @@ bool replay_play(App *a, const char *name)
 	hiscore_reset(a);
 	rewind_clear(a);
 	playing = true;
+	ended = false;
+	taken = false;
+	generation++;
 	recording_valid = false;
 	pos = 0;
 	play_frames = frames;
 	return true;
 }
+
+/* The player takes the game over where the replay has got to: what was played until now is the replay's, what
+ * follows is theirs, and it is all one recording (from the same reset, the same rules and tables), saved as any. */
+bool replay_take_over(App *a)
+{
+	if (!playing) return false;
+	const uint32_t frame = (uint32_t)a->m->frame_number;   /* (the next to run: from it, the player's) */
+	while (pos > 0 && ev[pos - 1].frame >= frame) pos--;
+	while (pos < nev && ev[pos].frame < frame) pos++;
+	nev = pos;
+	colors_replay_trim(frame);
+	playing = false;
+	ended = false;
+	taken = true;
+	recording_valid = true;
+	a->paused = false;
+	app_message(a, "YOUR GAME FROM HERE");
+	return true;
+}
+bool replay_taken(void) { return taken; }
+
+uint32_t replay_length(void) { return play_frames; }
+bool replay_ended(void) { return playing && ended; }
+unsigned replay_generation(void) { return generation; }
 
 void replay_stop(App *a)
 {

@@ -128,6 +128,8 @@ void rewind_push(App *a)
 	if (ring_count < ring_cap) ring_count++;
 }
 
+int rewind_count(void) { return ring ? ring_count : -1; }   /* (-1: rewinding is off, Settings) */
+
 bool rewind_pop(App *a)
 {
 	if (!ring || ring_count == 0) return false;

@@ -125,6 +125,7 @@ void ui_hook_icon(UiCanvas *c, float x, float y, float s, double t, uint32_t arg
 void ui_logo(UiCanvas *c, int cx, int y, float size, double t);
 void ui_footer(UiCanvas *c, const char *text);
 void ui_toast(UiCanvas *c, const char *text, uint32_t argb);
+void ui_toast_bottom(int y);   /* where messages' boxes end (0: the usual place, near the bottom) */
 void ui_chickens(UiCanvas *c, double t);   /* now and then the chickens get loose */
 void ui_triangle(UiCanvas *c, float x, float y, float size, int dir, uint32_t argb);   /* dir -1 points left, +1 right */
 /* button prompts along the bottom: "A:Select|B:Back|Y:Copy" with round pad badges */

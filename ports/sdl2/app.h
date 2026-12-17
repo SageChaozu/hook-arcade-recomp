@@ -185,6 +185,7 @@ const char *state_load_error(void);   /* why the last load failed, for the messa
 void rewind_init(App *a);
 void rewind_push(App *a);
 bool rewind_pop(App *a);
+int rewind_count(void);   /* states kept to rewind to; -1: rewinding is off */
 void rewind_clear(App *a);
 
 /* overlay.c */
@@ -247,6 +248,18 @@ int replay_list(App *a, char names[][64], int max);
 bool replay_play(App *a, const char *name);
 const char *replay_play_error(void);  /* why the last replay_play failed */
 void replay_stop(App *a);
+bool replay_take_over(App *a);        /* the player plays on from here: the replay stops, the recording goes on */
+bool replay_taken(void);              /* this game was taken over from a replay (its high scores are not the player's) */
+uint32_t replay_length(void);         /* the replay playing: its frames */
+bool replay_ended(void);              /* ...and it has come to its end (it waits there, paused) */
+unsigned replay_generation(void);     /* one more each time a replay starts */
+/* replay_bar.c: the controls over a replay */
+bool replay_bar_event(App *a, const SDL_Event *e);   /* true: it was the controls' */
+void replay_bar_tick(App *a);         /* before the frames of a window frame: its modes, a jump under way */
+void replay_bar_after_frame(App *a);  /* after each frame of the game played back */
+bool replay_bar_visible(void);
+#define REPLAY_BAR_TOP 744                   /* (its top, in the menus' 1280 x 960: messages go above it) */
+void replay_bar_draw(App *a, struct UiCanvas *c, double t);
 typedef struct { uint32_t frame; uint16_t p1_p2, coins, p3_p4; } ReplayEvent;   /* the inputs from this frame on */
 typedef struct ReplayFile {
 	uint32_t frames;

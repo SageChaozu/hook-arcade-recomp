@@ -313,6 +313,12 @@ bool colors_player_get(int seat, int *ch, uint16_t c[16])
 }
 
 void colors_replay_clear(void) { nlog = 0; log_pos = 0; }
+/* (a replay taken over at a frame: its colours until then are kept, the player's are recorded after them) */
+void colors_replay_trim(uint32_t frame)
+{
+	while (nlog && log_[nlog - 1].frame >= frame) nlog--;
+	if (log_pos > nlog) log_pos = nlog;
+}
 void colors_replay_write(FILE *f)
 {
 	const uint32_t n = (uint32_t)nlog;
@@ -436,6 +442,15 @@ uint8_t colors_controls(struct App *a, int seat, uint8_t pressed)
 		pk[seat].hold++;
 		return (pk[seat].hold & 15) < 6 ? 0x80 : 0;
 	}
+}
+
+/* (a replay gone back to an earlier frame: its colours put on again from the start, up to there, at the next frame) */
+void colors_replay_back(void)
+{
+	memset(worn, 0, sizeof(worn));
+	memset(pk, 0, sizeof(pk));
+	memset(before, 0, sizeof(before));
+	log_pos = 0;
 }
 
 void colors_session(struct App *a)

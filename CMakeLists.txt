@@ -111,6 +111,7 @@ add_executable(hook WIN32
 	ports/sdl2/crash.c
 	ports/sdl2/hiscore.c
 	ports/sdl2/replay.c
+	ports/sdl2/replay_bar.c
 	ports/sdl2/mame_export.c
 	ports/sdl2/launcher.c
 	ports/sdl2/game.c

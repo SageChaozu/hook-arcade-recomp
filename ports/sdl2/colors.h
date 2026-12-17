@@ -71,6 +71,8 @@ bool colors_choosing(int seat);
 void colors_replay_write(FILE *f);
 void colors_replay_read(FILE *f);            /* (at the end of the file: nothing there is no colours) */
 void colors_replay_clear(void);
+void colors_replay_trim(uint32_t frame);     /* a replay taken over: its colours from that frame on dropped */
+void colors_replay_back(void);               /* a replay went back: its colours again from the start */
 
 /* ---- for the editor ---- */
 /* a character's picture `pose` (0 standing ...) in a set's colours, drawn `scale` times its size with its feet at

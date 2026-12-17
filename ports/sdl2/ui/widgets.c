@@ -415,19 +415,22 @@ void ui_prompts_right(UiCanvas *c, const char *spec, int alpha)
 	ui_blit_scaled(c, &part, (float)(UI_W - w - 24), (float)(UI_H - 56 - 24), 1.0f, alpha, false);
 }
 
+static int toast_bottom = UI_H - 100;   /* (where a message's box ends: higher while something is under it) */
+void ui_toast_bottom(int y) { toast_bottom = y > 0 ? y : UI_H - 100; }
+
 void ui_toast(UiCanvas *c, const char *text, uint32_t argb)
 {
 	if (ui_retro()) {
 		const float size = ui_text_fit(FONT_TEXT_BOLD, 30, text, UI_W - 160);
 		const int tw = ui_text_width(FONT_TEXT_BOLD, size, text), bw = tw + 2 * 40, bh = 76;
-		const int bx = (UI_W - bw) / 2, by = UI_H - 176;
+		const int bx = (UI_W - bw) / 2, by = toast_bottom - bh;
 		ui_retro_frame(c, bx, by, bw, bh, RETRO_GRID, UI_RGBA(8, 6, 32, 250), false);
 		ui_text(c, FONT_TEXT_BOLD, size, (UI_W - tw) / 2, by + bh / 2 - (int)(size * 0.56f), text, argb);
 		return;
 	}
 	float size = 32;
 	int tw = ui_text_width(FONT_TEXT_BOLD, size, text);
-	int y = UI_H - 160;
+	int y = toast_bottom - 60;
 	ui_band(c, UI_W / 2 - tw / 2 - 160, y, tw + 320, 58, UI_RGBA(90, 26, 10, 225));
 	ui_band(c, UI_W / 2 - tw / 2 - 160, y, tw + 320, 3, UI_RGBA(255, 210, 120, 220));
 	ui_band(c, UI_W / 2 - tw / 2 - 160, y + 55, tw + 320, 3, UI_RGBA(255, 210, 120, 220));

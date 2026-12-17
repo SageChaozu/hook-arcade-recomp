@@ -232,9 +232,9 @@ static void save_screenshot(App *a)
 
 void app_reset(App *a)
 {
-	if (replay_playing()) {
+	if (replay_playing() || replay_taken()) {
 		replay_stop(a);
-		hiscore_init(a);   /* the player's own tables again */
+		hiscore_init(a);   /* the player's own tables again (also after a replay taken over) */
 	}
 	plus_install(a->m, a->roms.maincpu, &a->sess.plus);
 	m92_reset(a->m);
@@ -541,14 +541,17 @@ static void present(App *a)
 		else launcher_draw(a, c, t);
 		if (toast && a->menu_open) ui_toast(c, a->message, UI_RGBA(255, 226, 140, 255));
 		ui = true;
-	} else if (a->menu_open || toast) {
+	} else if (a->menu_open || toast || replay_bar_visible()) {
 		/* (what the picture depends on: when it is the same as last time, last time's picture is shown again) */
 		static uint32_t drawn_key;
 		const uint32_t key = ui_events * 2654435761u ^ (a->menu_open ? 1u : 0u) ^ (toast ? 2u ^ rom_crc32((const uint8_t *)a->message, strlen(a->message)) : 0u);
 		if (a->mode != MODE_NETGAME || !ui_drawn || key != drawn_key) {
 			ui_clear(c, 0);
 			if (a->menu_open) menu_draw(a, c, t);
+			else replay_bar_draw(a, c, t);
+			ui_toast_bottom(!a->menu_open && replay_bar_visible() ? REPLAY_BAR_TOP - 16 : 0);   /* (above the replay's controls) */
 			if (toast) ui_toast(c, a->message, UI_RGBA(255, 226, 140, 255));
+			ui_toast_bottom(0);
 			SDL_UpdateTexture(a->ui_tex, NULL, c->px, UI_W * 4);
 			drawn_key = key;
 		}
@@ -915,6 +918,7 @@ static void handle_events(App *a)
 		if (a->mode == MODE_LAUNCHER && !a->menu_open && launcher_event(a, &e))
 			continue;
 		if (a->mode != MODE_LAUNCHER && !a->menu_open && input_menu_event(a, &e)) { menu_open(a); continue; }
+		if (replay_bar_event(a, &e)) continue;   /* (a replay playing: its controls) */
 		if (a->mode == MODE_GAME && !a->menu_open && practice_on() && input_button_event(a, &e, BTN_RESET)) { practice_reset(a); continue; }
 		/* Save State and Load State as bound on the controls page: the same as F5 and F7 (the slot F6 picks; not
 		 * during an online game) */
@@ -2311,6 +2315,7 @@ int main(int argc, char **argv)
 				fps_frames++;
 			}
 		} else {
+			replay_bar_tick(a);
 			int runs = 0;
 			if (a->rewinding) {
 				if (rewind_pop(a)) { runs = 1; replay_trim((uint32_t)a->m->frame_number); }
@@ -2323,8 +2328,9 @@ int main(int argc, char **argv)
 				replay_frame(a);   /* after a rewind the recording was trimmed to this frame */
 				app_game_frame(a);
 				if (!a->rewinding) {
-					hiscore_update(a, !replay_playing() && !a->sess.training);
+					hiscore_update(a, !replay_playing() && !replay_taken() && !a->sess.training);   /* (a replay taken over: its tables were the replay's) */
 					rewind_push(a);
+					replay_bar_after_frame(a);
 				}
 				a->frames_run++;
 				fps_frames++;
@@ -2345,7 +2351,7 @@ int main(int argc, char **argv)
 		}
 		/* the pointer where it is useful */
 		static int cursor = -1;
-		int want_cursor = a->mode == MODE_LAUNCHER || a->menu_open;
+		int want_cursor = a->mode == MODE_LAUNCHER || a->menu_open || replay_bar_visible();
 		if (want_cursor != cursor) { SDL_ShowCursor(want_cursor ? SDL_ENABLE : SDL_DISABLE); cursor = want_cursor; }
 		/* (the loading screen: drawn ten times a second, the time between given to the unpacking) */
 		if (!(a->mode == MODE_LAUNCHER && app_preparing(a) && loop_count % 6)) present(a);
