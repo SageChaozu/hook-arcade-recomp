@@ -658,6 +658,16 @@ int plus_rally(const M92 *m, int *players)
 	return m->mod[MOD_RALLY];
 }
 
+/* The board's frame ends where the time for it runs out, and when the game is slow that is often in the middle
+ * of its work on the objects. Is it half way through this one (its data segment is the object's)? Then a script
+ * begun now is not safe: the game goes on from where it was, and its interpreter, between a command and the
+ * next, adds the command's length to the place in the script, ours by then, which then begins a few bytes in.
+ * (The board is the same on every machine: online and in replays everyone sees the same.) */
+static bool obj_busy(const M92 *m, uint32_t obj)
+{
+	return m->main.sr[3] == (uint16_t)(0xe000u + ((obj & 0xffffu) >> 4));
+}
+
 static void start_script(M92 *m, uint32_t obj, uint16_t script)
 {
 	m->ram[obj + 0x30] = (uint8_t)script;
@@ -668,12 +678,25 @@ static void start_script(M92 *m, uint32_t obj, uint16_t script)
 	 * scroll and floor movement are not applied twice; between frames they are still to come, and with the
 	 * bit set a shaking floor would leave the player above it: falling, and the move lost) */
 	m->ram[obj + 0x79] &= (uint8_t)~1;
+	/* (and bit 3 of +0x78: the game's own note that a native routine has changed the script. One of the script's
+	 * calls of a native routine (commands FC and F8) can leave the object waiting inside it, to go on the next
+	 * frame where the interpreter steps over the call: it adds the call's length, 5 or 7, to the script's place,
+	 * unless this bit is set. Without it, a script begun between frames while the object was waiting so (the
+	 * lunge, some of the enemies' moves) began 5 bytes in, in the middle of a record: wrong pictures, a hit box
+	 * that is no box, and the game's own trap for that (0040:A5F3) stopped it for good. The interpreter clears
+	 * the bit as it begins, so when nothing was waiting it does nothing) */
+	m->ram[obj + 0x78] |= 8;
 	memset(&m->ram[obj + 0x3a], 0, 6);   /* standing still */
 }
 /* an enemy thrown, as if `by` (a player's object) had picked it up and thrown it; false: not one that can be.
  * now: from where it is and at once (the script from where its flight begins), going up at `vz` */
 static bool launch(M92 *m, uint32_t obj, uint32_t by, bool now, int vz)
 {
+	/* (never a boss: the game never lets one be picked up. A thrown script is found by being near the enemy's
+	 * own, and the stage 3 bosses' scripts are near one of the pirates': thrown so, a boss went on into the
+	 * pirate's getting up, in its own colours, to a blow (attack 10) its own list of attacks does not have, and
+	 * the game stopped for good at its trap for a box that is no box) */
+	if (m->ram[obj + 0x5a] >= FIRST_BOSS || obj_busy(m, obj)) return false;
 	const uint16_t seg = (uint16_t)(m->ram[obj + 0x32] | (m->ram[obj + 0x33] << 8)), off = (uint16_t)(m->ram[obj + 0x30] | (m->ram[obj + 0x31] << 8));
 	int best = -1, nearest = 0x2000;
 	for (int i = 0; i < n_thrown; i++) {
@@ -698,11 +721,38 @@ static bool launch(M92 *m, uint32_t obj, uint32_t by, bool now, int vz)
 	return true;
 }
 #define MOD_ENEMY 0x100
+#define M92_MAIN_ROM_SIZE 0x100000u   /* (the main program region m->rom points at: 1 MB) */
 #define ACTOR_CODE_OFF game_routine(m->rom, GAME_ACTOR_CODE)
 #define ACTOR_CODE_SEG 0x0040
 
 static inline uint16_t r16(const M92 *m, uint32_t a) { return (uint16_t)(m->ram[a & 0xffff] | (m->ram[(a + 1) & 0xffff] << 8)); }
 static inline void w16(M92 *m, uint32_t a, uint16_t v) { m->ram[a & 0xffff] = (uint8_t)v; m->ram[(a + 1) & 0xffff] = (uint8_t)(v >> 8); }
+
+/* An enemy: an object that runs the actors' code with an enemy's kind, and with a script of the enemies'. The kind
+ * alone is not enough: the players' afterimages, rings and the like run the actors' code too, with kind 0, and
+ * their scripts are the players' (segment 3040, or Plus's copy of it) */
+static bool is_enemy(const M92 *m, uint32_t obj)
+{
+	if (r16(m, obj) != ACTOR_CODE_OFF || r16(m, obj + 2) != ACTOR_CODE_SEG || m->ram[(obj + 0x5a) & 0xffff] >= ENEMY_KINDS) return false;
+	const uint16_t seg = r16(m, obj + 0x32);
+	return seg != 0x3040 && seg != PLUS_ART_SEG && seg != 0x2040;
+}
+
+/* Is hurt box `h` one the game can use for this enemy? As the game finds it (0040:DE72): a list for its kind (far
+ * pointers at 2040:7B4C, by +0x7a), the box's place at the list's word h*4, the box in the enemy's script segment;
+ * a box with no width or depth stops the game for good (its own trap at 0040:A5F3) */
+static bool hurt_ok(const M92 *m, uint32_t obj, int h)
+{
+	const uint8_t *rom = m->rom;
+	const uint32_t at = 0x20400u + 0x7b4cu + 4u * m->ram[(obj + 0x7a) & 0xffff];
+	if (at + 4 > M92_MAIN_ROM_SIZE) return false;
+	const uint32_t list = ((uint32_t)(rom[at + 2] | rom[at + 3] << 8) << 4) + (uint32_t)(rom[at] | rom[at + 1] << 8) + 4u * (unsigned)h;
+	if (list + 2 > M92_MAIN_ROM_SIZE) return false;
+	const uint32_t box = ((uint32_t)r16(m, obj + 0x32) << 4) + (uint32_t)(rom[list] | rom[list + 1] << 8);
+	if (box + 12 > M92_MAIN_ROM_SIZE) return false;
+	const int16_t w = (int16_t)(rom[box + 2] | rom[box + 3] << 8), d = (int16_t)(rom[box + 6] | rom[box + 7] << 8);
+	return w >= 0 && d > 0;
+}
 
 /* those in the air by our doing (see MOD_FLY): the entry of an enemy's slot, or one for it; -1: none */
 static int jug_of(const M92 *m, int s)
@@ -909,9 +959,10 @@ void plus_frame(M92 *m, const PlusRules *r)
 			}
 			if (both && fresh && !(pad & 3)) m->mod[MOD_PRESS + p] = RALLY_WINDOW;
 			int move = -1;
+			const bool safe = !obj_busy(m, obj);   /* (else the move waits a frame: what was pressed is kept) */
 			if (m->mod[MOD_BUF + p]) {
 				m->mod[MOD_BUF + p]--;
-				if (can && health > MOVE_FLOOR && (hit_of_ours || (fresh && !m->mod[MOD_WAIT + p]))) {
+				if (safe && can && health > MOVE_FLOOR && (hit_of_ours || (fresh && !m->mod[MOD_WAIT + p]))) {
 					if (!hit_of_ours) m->mod[MOD_WAIT + p] = HEAVY_WAIT;   /* (standing: a short wait before the next) */
 					move = NEWMOVE_ROLL;
 					m->mod[MOD_BUF + p] = 0;
@@ -919,7 +970,7 @@ void plus_frame(M92 *m, const PlusRules *r)
 			}
 			if (move < 0 && m->mod[MOD_CBUF + p]) {
 				m->mod[MOD_CBUF + p]--;
-				if (can && weak && landed && m->mod[MOD_CHAIN + p] >= need && m->mod[MOD_ROUTE + p] < 3 && plus_art_script(ch, 3 * m->mod[MOD_ROUTE + p])) {
+				if (safe && can && weak && landed && m->mod[MOD_CHAIN + p] >= need && m->mod[MOD_ROUTE + p] < 3 && plus_art_script(ch, 3 * m->mod[MOD_ROUTE + p])) {
 					move = 3 * m->mod[MOD_ROUTE + p];
 					m->mod[MOD_USED + p] = (uint8_t)(1u << m->mod[MOD_ROUTE + p]);
 					m->mod[MOD_CBUF + p] = 0;
@@ -927,7 +978,7 @@ void plus_frame(M92 *m, const PlusRules *r)
 			}
 			if (move < 0 && m->mod[MOD_ABUF + p]) {
 				m->mod[MOD_ABUF + p]--;
-				if (can && (ours ? seen && landed && m->mod[MOD_MINE + p] <= when->until : last >= 0)) {
+				if (safe && can && (ours ? seen && landed && m->mod[MOD_MINE + p] <= when->until : last >= 0)) {
 					/* The next hit: the route's next step; or, with the stick another way, the first step of a route
 					 * the chain has not been through yet. (Once in the air it is the aerial route to its end.) */
 					const int now_on = last / 3, step = last % 3;
@@ -958,7 +1009,7 @@ void plus_frame(M92 *m, const PlusRules *r)
 				int best = 9999, bdy = 0;
 				for (int s = 0; s < 0x80; s++) {
 					const uint32_t e = 0x0300u + 0x100u * (unsigned)s;
-					if (r16(m, e) != ACTOR_CODE_OFF || r16(m, e + 2) != ACTOR_CODE_SEG || m->ram[e + 0x5a] >= ENEMY_KINDS || (int16_t)r16(m, e + 0x6e) <= 0) continue;
+					if (!is_enemy(m, e) || (int16_t)r16(m, e + 0x6e) <= 0) continue;
 					const int dx = (int16_t)r16(m, e + 0x22) - px, dy = (int16_t)r16(m, e + 0x26) - py;
 					const int ahead = left ? -dx : dx;
 					if (ahead <= 0 || ahead > 130 || abs(dy) > 24) continue;
@@ -1017,7 +1068,7 @@ void plus_frame(M92 *m, const PlusRules *r)
 					const int ch = m->ram[obj + 0x5a];
 					m->mod[MOD_PRESS + p] = 0;
 					const uint16_t spin = ch <= 4 ? plus_art_script(ch, NEWMOVE_CLEAR) : 0;
-					if (ch <= 4 && (spin || flurry_script[ch]) && (int8_t)st[0x39] > 0) start_script(m, obj, spin ? spin : flurry_script[ch]);
+					if (ch <= 4 && (spin || flurry_script[ch]) && (int8_t)st[0x39] > 0 && !obj_busy(m, obj)) start_script(m, obj, spin ? spin : flurry_script[ch]);
 					int hp = (int8_t)st[0x39] + 4 * (n - 1);
 					if ((int8_t)st[0x39] > 0) st[0x39] = (uint8_t)(hp > 0x32 ? 0x32 : hp);
 					m->mod[MOD_PLAYER + p] = st[0x39];   /* (not a hit: nothing more is taken for it below) */
@@ -1034,7 +1085,11 @@ void plus_frame(M92 *m, const PlusRules *r)
 	for (int s = 0; s < 0x80; s++) {
 		const uint32_t obj = 0x0300u + 0x100u * (unsigned)s;
 		uint8_t *slot = &m->mod[MOD_ENEMY + 2 * s];
-		if (r16(m, obj) != ACTOR_CODE_OFF || r16(m, obj + 2) != ACTOR_CODE_SEG || m->ram[obj + 0x5a] >= ENEMY_KINDS) { slot[0] = slot[1] = 0; continue; }
+		if (!is_enemy(m, obj)) {
+			slot[0] = slot[1] = 0;
+			if (s < 96) m->mod[MOD_HURT + s] = 0;   /* (what the slot's next one has is its own) */
+			continue;
+		}
 		int now = (int16_t)r16(m, obj + 0x6e), before = (int16_t)(slot[0] | (slot[1] << 8));
 		const bool hit = ready && now < before;
 		if (hit && power != 100 && now > 0) {
@@ -1061,7 +1116,11 @@ void plus_frame(M92 *m, const PlusRules *r)
 			 * way are given back the hurt box they had: the blow lands, and they reel afresh. So are those we
 			 * have put in the air or on the floor (the game's thrown have no hurt box, and lying they are marked
 			 * as not to be hit): that is what makes them something to fight. */
-			uint8_t *own = &m->mod[MOD_HURT + s % 96];
+			/* (remembered for the first 96 slots only: there is no room for more, and one slot's must never be
+			 * taken for another's: a hurt box of another kind's list can stop the game; see hurt_ok) */
+			static uint8_t none;
+			none = 0;
+			uint8_t *own = s < 96 ? &m->mod[MOD_HURT + s] : &none;
 			const bool ours_up = how == JUG_UP || how == JUG_DOWN;
 			/* (one the game's own hits have knocked into the air: falling, with no hurt box, in a script of its own) */
 			const bool falling = !how && jug < 0 && hurt == 0xff && (m->ram[obj + 0x39] & 0x20) && (int16_t)r16(m, obj + 0x2a) > (int16_t)r16(m, 0x74) + 2;
@@ -1081,7 +1140,11 @@ void plus_frame(M92 *m, const PlusRules *r)
 						break;
 					}
 					if (falling) continue;
-					if (hurt >= 0xfe) m->ram[obj + 0x1c] = *own ? (uint8_t)(*own - 1) : 0;
+					if (hurt >= 0xfe) {
+						const int h = *own && hurt_ok(m, obj, *own - 1) ? *own - 1 : 0;
+						if (!hurt_ok(m, obj, h)) break;   /* (none it can use: it is not hit) */
+						m->ram[obj + 0x1c] = (uint8_t)h;
+					}
 					if (how) {
 						/* (lying, it is marked as not to be hit; and for a moment after a hit in the air the game
 						 * counts it as out of reach: +0x96, and +0x2e the blinking kind) */

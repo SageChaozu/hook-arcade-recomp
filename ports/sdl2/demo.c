@@ -25,6 +25,10 @@
  *   join             the second player walks up beside the first
  *   both KEYS N      both players hold KEYS for N frames
  *   sweep N          for N frames: on through the stage, beating whoever comes (they are left one point of health)
+ *   brawl N SEED     for N frames: on through the stage fighting as a player would, with every Plus move (combo
+ *                    routes, Special, roll, super, jump attacks, grabs, mashing) picked at random from SEED; the
+ *                    enemies keep their health (with `four`, the others fight the same way)
+ *   delay N          everything N frames later (the Japanese set's select screen comes about 200 later); first lines
  *   bar              the first player's super bar is full (Plus)
  *   tough N          every enemy on the screen has N of health from now
  *   calm 0|1         the enemies' hits pass through the players, or not
@@ -43,7 +47,14 @@ typedef struct { char op[8]; char text[96]; int n, p; } Step;
 static Step steps[512];
 static int nsteps, at, step_frame, character, two_players, four_players, color_set = -1, cont_color = -1;
 static bool recording, calm, dummies;
-static int first_scene = -1;   /* the game begins at this scene (of 0 to 14) instead of its first */
+static int first_scene = -1;
+static int start_delay;   /* (delay N) */
+/* brawl: its dice, and the moves queued (keys as F/B toward or away from the enemy, U/D, A, J, S) */
+static uint32_t brawl_rng = 1;
+static int brawl_on;
+static uint32_t brawl_rand(void) { brawl_rng = brawl_rng * 1103515245u + 12345u; return brawl_rng >> 16; }
+static char brawl_keys[48][6];
+static int brawl_len[48], brawl_n, brawl_i, brawl_left;   /* the game begins at this scene (of 0 to 14) instead of its first */
 static int rec_frames;
 static int near_reach = 27;
 static int side = 1;   /* the enemy is to the right (1) or left (-1) of the player */
@@ -63,6 +74,7 @@ bool demo_load(const char *path)
 		else if (!strcmp(s->op, "color")) { color_set = atoi(rest); continue; }
 		else if (!strcmp(s->op, "ccolor")) { cont_color = atoi(rest); continue; }   /* at a continue: a coin, start, and these colours */
 		else if (!strcmp(s->op, "scene")) { first_scene = atoi(rest); continue; }
+		else if (!strcmp(s->op, "delay")) { start_delay = atoi(rest); continue; }
 		else if (!strcmp(s->op, "film")) { recording = true; continue; }   /* recorded from the first frame: the select screen too */   /* the colours to take after the character: that many to the right */
 		else if (!strcmp(s->op, "two")) { two_players = 1; continue; }
 		else if (!strcmp(s->op, "four")) { two_players = 1; four_players = 1; continue; }   
@@ -115,8 +127,60 @@ static const GameActor *target(const GameActor *act, int n, const GameActor *me)
 }
 
 /* the controls for this frame (frame counts from 1 at the board's reset) */
+static void brawl_add(const char *k, int len)
+{
+	if (brawl_n >= 48) return;
+	snprintf(brawl_keys[brawl_n], sizeof(brawl_keys[0]), "%s", k);
+	brawl_len[brawl_n++] = len;
+}
+
+/* a move, or a run of them, for the brawl: as a player tries things */
+static void brawl_pick(void)
+{
+	static const char *dirs[4] = { "F", "U", "D", "" };
+	brawl_n = brawl_i = 0;
+	brawl_left = 0;
+	switch (brawl_rand() % 11) {
+	case 0: case 1: case 2: {   /* the combo, then a route (rush, air, ground) or two */
+		const int hits = 3 + (int)(brawl_rand() % 3);
+		for (int h = 0; h < hits; h++) { brawl_add("A", 2); brawl_add("-", 7 + (int)(brawl_rand() % 6)); }
+		const int route = (int)(brawl_rand() % 4), steps = 1 + (int)(brawl_rand() % 3);
+		for (int h = 0; h < steps; h++) {
+			char k[6];
+			snprintf(k, sizeof(k), "%sA", dirs[(brawl_rand() % 4) ? route : brawl_rand() % 4]);
+			brawl_add(k, 2);
+			brawl_add("-", 14 + (int)(brawl_rand() % 8));
+		}
+		if (brawl_rand() % 3 == 0) { brawl_add("S", 2); brawl_add("-", 20); }   /* (an ender) */
+		break;
+	}
+	case 3: brawl_add("S", 2); brawl_add("-", 30); break;   /* Special Attack */
+	case 4: brawl_add("FS", 3); brawl_add("-", 30); break;   /* the roll */
+	case 5: brawl_add("S", 24); brawl_add("-", 30); break;   /* held: the EX Special Attack, with a full bar */
+	case 6: {   /* a jump, and in the air: attack, down and attack, or both */
+		static const char *air[4] = { "A", "DA", "S", "FS" };
+		brawl_add(brawl_rand() % 2 ? "J" : "FJ", 2);
+		brawl_add("-", 4 + (int)(brawl_rand() % 16));
+		brawl_add(air[brawl_rand() % 4], 2);
+		brawl_add("-", 30);
+		break;
+	}
+	case 7: {   /* mashing whatever */
+		static const char *any[10] = { "A", "J", "S", "FA", "UA", "DA", "BA", "FS", "UJ", "-" };
+		const int m = 8 + (int)(brawl_rand() % 16);
+		for (int h = 0; h < m; h++) brawl_add(any[brawl_rand() % 10], 2 + (int)(brawl_rand() % 3));
+		brawl_add("-", 10);
+		break;
+	}
+	case 8: brawl_add("F", 4); brawl_add("FA", 2); brawl_add("-", 24); break;   /* the lunge */
+	case 9: brawl_add("F", 30); brawl_add("A", 2); brawl_add("-", 6); brawl_add("FA", 2); brawl_add("-", 20); break;   /* into it: a grab, then a throw */
+	default: brawl_add("BA", 2); brawl_add("-", 8); brawl_add("A", 2); brawl_add("-", 8); brawl_add("UA", 2); brawl_add("-", 20); break;
+	}
+}
+
 void demo_frame(App *a, int frame)
 {
+	frame -= start_delay;   /* (delay N: the board is that much later) */
 	uint8_t p[4] = { 0, 0, 0, 0 };
 	uint8_t sys34 = 0;   /* (players three and four: bit 0 start 3, 1 coin 3, 2 start 4, 3 coin 4) */
 	uint16_t coins = 0x7f, third = 0;
@@ -269,10 +333,22 @@ void demo_frame(App *a, int frame)
 				}
 				if (held || step_frame > 420) next = true;
 			}
-		} else if (!strcmp(s->op, "sweep")) {
-			/* through the stage: whoever comes is left one point of health, walked up to and hit; nobody: on to the right */
-			for (int i = 0; i < n; i++)
-				if (act[i].player < 0 && act[i].health > 1) { a->m->ram[(act[i].obj + 0x6e) & 0xffff] = 1; a->m->ram[(act[i].obj + 0x6f) & 0xffff] = 0; }
+		} else if (!strcmp(s->op, "sweep") || !strcmp(s->op, "brawl")) {
+			/* through the stage: whoever comes is left one point of health, walked up to and hit; nobody: on to the right.
+			 * brawl: they keep their health, and the hits are the moves brawl_pick queues */
+			const bool brawl = s->op[0] == 'b';
+			if (brawl && !brawl_on) { brawl_on = 1; brawl_rng = (uint32_t)s->n * 2654435761u + 1u; }
+			if (!brawl)
+				for (int i = 0; i < n; i++)
+					if (act[i].player < 0 && act[i].health > 1) { a->m->ram[(act[i].obj + 0x6e) & 0xffff] = 1; a->m->ram[(act[i].obj + 0x6f) & 0xffff] = 0; }
+			if (brawl && me && brawl_i < brawl_n) {
+				/* a move under way: its keys, whatever else is about */
+				if (brawl_left <= 0) brawl_left = brawl_len[brawl_i];
+				p[0] = key_bits(brawl_keys[brawl_i], side, face, &third, 0);
+				if (--brawl_left <= 0) brawl_i++;
+				me = NULL; en = NULL;   /* (and the walking below left out) */
+				goto brawl_held;
+			}
 			if (!me || !en) {
 				/* nobody in reach. The screen is held for a fight: back to its middle, so that who hangs about its edge
 				 * comes in; else on to the right */
@@ -297,7 +373,8 @@ void demo_frame(App *a, int frame)
 				if (dy > 2) p[0] |= 0x08; else if (dy < -2) p[0] |= 0x04;
 				if (abs(dx) < 12 && abs(dy) < 6) {
 					if (me->left != (side < 0) && !(p[0] & 0x03)) p[0] |= side > 0 ? 0x01 : 0x02;
-					if (step_frame % 12 < 2) p[0] |= 0x80;
+					else if (brawl) brawl_pick();
+					if (!brawl && step_frame % 12 < 2) p[0] |= 0x80;
 				} else {
 					/* (it cannot be got to: something to break stands between, crates or barrels) */
 					static int at_x, at_y, held_up, breaking;
@@ -307,8 +384,9 @@ void demo_frame(App *a, int frame)
 					if (breaking > 0) { breaking--; if (breaking % 12 < 2) p[0] |= 0x80; }
 				}
 			}
+			brawl_held:
 			/* held fast (a pirate's grab): struggle, as a player would, left and right with Attack */
-			{
+			if (!brawl || p[0] == 0 || brawl_i >= brawl_n) {
 				static int hx, hy, held_for, struggle;
 				if (me && me->x == hx && me->y == hy) held_for++; else held_for = 0;
 				if (me) { hx = me->x; hy = me->y; }
@@ -414,7 +492,13 @@ void demo_frame(App *a, int frame)
 				if (dy > 2) k |= 0x08; else if (dy < -2) k |= 0x04;
 				if (abs(dx) < 14 && abs(dy) < 6) {
 					if (pl->left != (sd < 0) && !(k & 3)) k |= sd > 0 ? 0x01 : 0x02;
-					if ((frame + 5 * q) % 12 < 2) k |= 0x80;
+					if ((frame + 5 * q) % 12 < 2) {
+						/* (brawl: now and then another move) */
+						static const uint8_t pick[10] = { 0x80, 0x80, 0x80, 0x80, 0x88, 0x84, 0xc0, 0xc0, 0x40, 0x80 };
+						uint8_t b = brawl_on ? pick[brawl_rand() % 10] : 0x80;
+						if (b == 0xc0 && brawl_rand() % 2) b |= sd > 0 ? 0x01 : 0x02;   /* (the roll) */
+						k |= b;
+					}
 				}
 			}
 			p[q] = k;

@@ -1233,6 +1233,88 @@ static void wav_header(FILE *f, uint32_t samples)
 }
 
 static int headless_record;          /* --record: save a replay at the end */
+
+/* tests (HOOK_DEBUG_FREEZE=N): during a stage, a picture that has not changed for N frames is the game stuck. Says
+ * what was about (every task and actor), writes the picture (freeze_FRAME.ppm in --dump-dir, or here), and stops
+ * the run, so that --record still saves the replay */
+static bool freeze_check(App *a, int frame, const char *dir)
+{
+	static int limit = -1, same;
+	static uint32_t last;
+	if (limit < 0) limit = getenv("HOOK_DEBUG_FREEZE") ? atoi(getenv("HOOK_DEBUG_FREEZE")) : 0;
+	if (limit <= 0) return false;
+	uint32_t h = 2166136261u;
+	const uint8_t *px = (const uint8_t *)a->m->frame_rgb;
+	for (size_t k = 0; k < sizeof(a->m->frame_rgb); k += 4) h = (h ^ (uint32_t)(px[k] | px[k + 1] << 8 | px[k + 2] << 16)) * 16777619u;
+	const uint8_t *r = a->m->ram;
+	const bool stage = game_running(a->m) && !memcmp(&r[0x0a], "TSEG", 4);
+	same = stage && h == last ? same + 1 : 0;
+	last = h;
+	/* (every object's script, attack and hurt box and kind, the last 512 frames) */
+	static uint8_t ohist[512][0x88][10];
+	for (unsigned sl = 0; sl < 0x88; sl++) {
+		const unsigned o = 0x0300u + 0x100u * sl;
+		uint8_t *q = ohist[frame % 512][sl];
+		q[0] = r[o + 0x30]; q[1] = r[o + 0x31]; q[2] = r[o + 0x32]; q[3] = r[o + 0x33]; q[4] = r[o + 0x1d]; q[5] = r[o + 0x1c]; q[6] = r[o + 0x5a]; q[7] = r[o + 0x0b]; q[8] = r[o]; q[9] = r[o + 1];
+	}
+	/* (the players' scripts, the last 512 frames: what led to it) */
+	static char hist[512][4][24];
+	for (int p = 0; p < 4; p++) {
+		const unsigned o = 0x8500u + 0x100u * (unsigned)p;
+		char st[7];
+		for (int k = 0; k < 6; k++) { const uint8_t c = r[o + 0xa + (k ^ 1)]; st[k] = c >= 32 && c < 127 ? (char)c : '.'; }
+		st[6] = 0;
+		snprintf(hist[frame % 512][p], sizeof(hist[0][0]), "%04x:%04x %s %02x", r[o + 0x32] | r[o + 0x33] << 8, r[o + 0x30] | r[o + 0x31] << 8, st, r[o + 0x1c]);
+	}
+	if (frame % 6000 == 0) { printf("debug alive at %d scene %d\n", frame, r[0x2e]); fflush(stdout); }
+	if (same < limit) return false;
+	printf("debug FREEZE at frame %d (picture unchanged %d frames) scene %d root %.6s\n", frame, same, r[0x2e], (const char *)&r[0x0a]);
+	{
+		/* (the object the game stopped over, ds0: its last 60 frames before the picture stopped) */
+		const unsigned ds0 = a->m->main.sr[3];
+		if (ds0 >= 0xe030 && ds0 < 0xe8b0) {
+			const unsigned sl = (ds0 - 0xe030) / 0x10;
+			for (int k = frame - same - 400; k <= frame - same + 1; k++) {
+				const uint8_t *q = ohist[(k + 512) % 512][sl];
+				printf("  ds0 obj %04x at %d: scr %02x%02x:%02x%02x attack %02x hurt %02x kind %02x code %02x%02x\n", 0x300 + 0x100 * sl, k, q[3], q[2], q[1], q[0], q[4], q[5], q[6], q[9], q[8]);
+			}
+		}
+	}
+	for (int k = frame - same - 40; k <= frame - same + 2; k++)
+		printf("  players at %d: %s | %s | %s | %s\n", k, hist[(k + 512) % 512][0], hist[(k + 512) % 512][1], hist[(k + 512) % 512][2], hist[(k + 512) % 512][3]);
+	for (unsigned o = 0; o < 0xa000; o += 0x100) {
+		const uint32_t code = r[o] | r[o + 1] << 8 | r[o + 2] << 16 | (uint32_t)r[o + 3] << 24;
+		if (code == 0x10400f03u || !code) continue;
+		char st[7];
+		for (int k = 0; k < 6; k++) { const uint8_t c = r[o + 0xa + (k ^ 1)]; st[k] = c >= 32 && c < 127 ? (char)c : '.'; }
+		st[6] = 0;
+		printf("  task %04x code %04x:%04x %-6s kind %02x scr %04x:%04x x %d y %d z %d hp %d st %02x f39 %02x hurt %02x\n", o, code >> 16, code & 0xffff, st,
+			r[o + 0x5a], r[o + 0x32] | r[o + 0x33] << 8, r[o + 0x30] | r[o + 0x31] << 8, (int16_t)(r[o + 0x22] | r[o + 0x23] << 8) - 96,
+			(int16_t)(r[o + 0x26] | r[o + 0x27] << 8), (int16_t)(r[o + 0x2a] | r[o + 0x2b] << 8), r[o + 0x6e] | r[o + 0x6f] << 8, r[o + 0x4e], r[o + 0x39], r[o + 0x1c]);
+	}
+	{
+		const uint16_t *rw = a->m->main.rw, *sr = a->m->main.sr;
+		printf("  main cpu %04x:%04x  aw %04x cw %04x dw %04x bw %04x sp %04x bp %04x ix %04x iy %04x  ds1 %04x ss %04x ds0 %04x\n",
+			sr[1], a->m->main.ip, rw[0], rw[1], rw[2], rw[3], rw[4], rw[5], rw[6], rw[7], sr[0], sr[2], sr[3]);
+		/* (the stack: who called) */
+		printf("  stack");
+		for (int k = 0; k < 16; k++) printf(" %04x", r[(rw[4] + 2 * k) & 0xffff] | r[(rw[4] + 2 * k + 1) & 0xffff] << 8);
+		printf("\n");
+	}
+	/* (what the board reads where each player's script is: the bytes from its start) */
+	for (int p = 0; p < 4; p++) {
+		const unsigned o = 0x8500u + 0x100u * (unsigned)p;
+		const uint32_t lin = ((uint32_t)(r[o + 0x32] | r[o + 0x33] << 8) << 4) + (uint32_t)(r[o + 0x30] | r[o + 0x31] << 8);
+		printf("  player %d script at %05x:", p, (unsigned)lin);
+		for (int k = -8; k < 16; k++) { const uint32_t x = (lin + (uint32_t)k) & 0xfffff; const uint8_t *pg = a->m->bus.rpage[x >> 12]; printf(" %02x", pg ? pg[x & 0xfff] : 0); }
+		printf("\n");
+	}
+	char path[1100];
+	snprintf(path, sizeof(path), "%s/freeze_%d.ppm", dir ? dir : ".", frame);
+	write_ppm(path, a->m->frame_rgb, M92_SCREEN_W, M92_SCREEN_H);
+	fflush(stdout);
+	return true;
+}
 static const char *demo_path;        /* --demo FILE: the game played from a list of steps (demo.c) */
 static int headless_no_music;
 
@@ -1749,6 +1831,7 @@ static int run_headless(App *a, int frames, const char *dump)
 		if (widescreen_arg >= 0) app_wide_apply(a, widescreen_arg);
 		app_game_frame(a);
 		hiscore_update(a, false);
+		if (freeze_check(a, i + 1, dump_dir)) break;
 		if (getenv("HOOK_TILE_LOG") && a->m->nv && a->m->nv->drawn_bands) {   /* debug: where on screen each changed tile is */
 			static uint8_t prevv[0x10000];
 			static int have;
