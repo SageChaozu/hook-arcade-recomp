@@ -4,6 +4,17 @@ HOOK RECOMPILED
 Irem's 1992 arcade game Hook, translated to run natively on Windows, with
 online play for up to 4, a remixed Plus mode, training tools and a colour editor.
 
+NEW IN 0.6.2: PLUS MODE NO LONGER FREEZES. With the extra moves on, the game
+could stop dead, often with an enemy in the wrong colours (the stage 3 bosses
+most of all). Fixed on all three ROM sets.
+REPLAY CONTROLS: while watching a replay, press any key, button or the mouse
+for a bar with restart, back/forward 10 seconds, rewind, pause, next frame,
+fast forward and stop, and a bar of the whole game to click on. It hides by
+itself. PLAY FROM HERE takes over the game at that moment and plays on; the
+whole game saves as one replay.
+Replays now play back exactly as they were played. Plus replays with the
+extra moves made before 0.6.2 may not play back right; all others do.
+
 NEW IN 0.6.1: MENU STYLE (SETTINGS > VIDEO). RETRO, the new default, dresses
 the menus in the arcade game's own font, frames and stage backgrounds, with
 the game's own sounds and title tune, all taken from your ROM set. MODERN

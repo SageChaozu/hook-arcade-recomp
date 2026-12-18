@@ -284,7 +284,7 @@ games.
 | **Practice** | A training room: pick your fighter and the background, then work on combos against a training dummy (see [Guide 6](#guide-6-practice-a-training-room-for-combos)) |
 | **High Scores** | The top three of each character, kept separately for Arcade and Plus |
 | **Achievements** | Your RetroAchievements for Hook as a grid of badges, filtered by earned or not (see [Guide 8](#guide-8-retroachievements)) |
-| **Replays** | Watch saved replays. Every game is recorded; save one from the in-game menu. **Export for MAME** turns your arcade replays into files MAME can play (see the FAQ) |
+| **Replays** | Watch saved replays. Every game is recorded; save one from the in-game menu. While one plays, any key, button or the mouse brings up its controls (restart, skip 10 seconds, rewind, pause, next frame, fast forward), and **Play From Here** takes over the game at that moment. **Export for MAME** turns your arcade replays into files MAME can play (see the FAQ) |
 | **Colors** | Make colour sets for each character (see [Guide 5](#guide-5-making-your-own-colours)) |
 | **Settings** | **Video** (window scale 4x, 5x, 6x or 8x, fullscreen, integer scaling, smooth filter, scanlines, renderer, filter, widescreen, HUD at the edges, high-res HUD & text, menu style), **Audio & Music** (volume, menu music, latency, sound driver, music pack), **Arcade Switches** (lives, difficulty, coinage and free play, 2- or 4-player cabinet, autofire, no slowdown), **Controls**, **RetroAchievements** (log in, pop-up options), **Change ROM Set** |
 
