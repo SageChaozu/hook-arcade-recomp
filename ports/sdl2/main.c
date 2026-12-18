@@ -1823,9 +1823,12 @@ static int run_headless(App *a, int frames, const char *dump)
 		if (vwav) wav_header(vwav, 0);
 	}
 	if (demo_path && !demo_load(demo_path)) { fprintf(stderr, "cannot read %s\n", demo_path); return 1; }
+	/* (tests, HOOK_DEBUG_TAKEOVER=N: Play From Here at the replay's frame N; the --demo bot plays on from there) */
+	const long takeover_at = getenv("HOOK_DEBUG_TAKEOVER") ? atol(getenv("HOOK_DEBUG_TAKEOVER")) : -1;
 	for (int i = 0; i < frames; i++) {
 		if (demo_path && demo_done()) break;
-		if (headless_play) { /* inputs from the replay */ }
+		if (headless_play && replay_playing() && (long)a->m->frame_number == takeover_at) replay_take_over(a);
+		if (headless_play && replay_playing()) { /* inputs from the replay */ }
 		else if (demo_path) demo_frame(a, i + 1);
 		else if (script) script_apply(a, i + 1);
 		else input_apply(a);

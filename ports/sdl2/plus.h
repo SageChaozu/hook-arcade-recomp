@@ -74,6 +74,7 @@ void plus_random_summary(const PlusRules *r, char *out, size_t n);   /* "Off", o
 void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r);
 /* before each frame of the game */
 void plus_frame(M92 *m, const PlusRules *r);
+void plus_set_legacy(bool on);   /* the extra moves as before 0.6.2 (their freezes too): for replays made then (replay.c) */
 /* how many frames of the game to run on this tick of the display (1, sometimes 2: turbo) */
 int plus_frames(const PlusRules *r, uint32_t tick);
 double plus_speed(const PlusRules *r);                       /* 1.0, or the turbo's rate */

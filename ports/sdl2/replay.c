@@ -12,6 +12,9 @@
  * randomizer, whose rules byte meant the longer levels, now gone.)
  * After that, if the players took colours of their own: "COLR", u32 count, count x { u32 frame, u8 seat,
  * u8 character, u8 on, 16 x u16 } (colors.c). An older file ends before it and plays in the game's colours.
+ * Then (from 0.6.3) "FIXD", u32: the frame from which the extra moves of Plus play as they do since 0.6.2 (0; or where
+ * a replay from before was taken over with Play From Here). A Plus file without it from before 0.6.2 (by the date in
+ * its name) plays the extra moves as they were then, freezes and all, so that it plays back as it was played.
  * Then "VERS" and the version's set name, 12 bytes ("hook", "hooku", "hookj"); a file without it is World's.
  */
 #include "app.h"
@@ -47,6 +50,8 @@ static PlusRules rec_plus;
 static bool playing, ended;
 static uint32_t play_frames;
 static unsigned generation;
+static uint32_t fixed_from;      /* recording: the frame from which the extra moves were today's (see the top) */
+static uint32_t play_fixed_from; /* playing back: the same, from the file (UINT32_MAX: all the old way) */
 static bool taken;            /* this game was a replay until the player took it over: its high score tables were the replay's */   /* (one more each time a replay begins to play: replay_bar.c keeps its places by it) */
 
 static void push(uint32_t frame, const M92Inputs *in)
@@ -69,6 +74,8 @@ void replay_begin(App *a)
 {
 	if (playing) return;
 	taken = false;
+	fixed_from = 0;
+	plus_set_legacy(false);
 	nev = 0;
 	recording_valid = true;
 	rec_dsw = a->sess.ra ? (uint16_t)RA_DSW : (uint16_t)a->cfg.dsw;
@@ -88,6 +95,7 @@ void replay_trim(uint32_t frame)
 {
 	if (playing) return;   /* (rewinding a replay: what comes after is still to be played) */
 	while (nev && ev[nev - 1].frame > frame) nev--;
+	if (fixed_from > frame) fixed_from = frame;   /* (taken over, then rewound to before it: today's way from here) */
 }
 
 /* before each frame: record the inputs, or set them from the replay */
@@ -100,6 +108,7 @@ void replay_frame(App *a)
 		 * was played, not what was left from the frame before (Plus hides the jump button for a frame while a
 		 * roll waits: kept on, the game played back went another way). Found from the frame, so that a
 		 * rewind while playing back finds its place too. */
+		plus_set_legacy(frame < play_fixed_from);   /* (the extra moves of the time it was made) */
 		while (pos > 0 && ev[pos - 1].frame > frame) pos--;
 		while (pos < nev && ev[pos].frame <= frame) pos++;
 		if (pos > 0) {
@@ -116,6 +125,7 @@ void replay_frame(App *a)
 		} else ended = false;
 		return;
 	}
+	plus_set_legacy(false);   /* (a game being played: always today's way) */
 	if (recording_valid) push(frame, &a->m->in);
 }
 
@@ -149,6 +159,8 @@ bool replay_save(App *a, char *name_out, size_t n)
 		fwrite(&ev[i].p3_p4, 2, 1, f);
 	}
 	colors_replay_write(f);
+	fwrite("FIXD", 1, 4, f);
+	fwrite(&fixed_from, 4, 1, f);
 	char set[12] = { 0 };
 	snprintf(set, sizeof(set), "%s", a->roms.info.set);
 	fwrite("VERS", 1, 4, f);
@@ -256,11 +268,24 @@ bool replay_play(App *a, const char *name)
 	}
 	colors_session(a);
 	if (ok) colors_replay_read(f);
-	/* the version it was played on: the file's last 16 bytes (none: World's) */
-	char tail[16], set[13] = "hook";
+	/* the version it was played on: the file's last 16 bytes (none: World's); before them, the extra moves' way */
+	char tail[24], set[13] = "hook";
+	bool marked = false;
 	if (ok && fseek(f, -16, SEEK_END) == 0 && fread(tail, 1, 16, f) == 16 && !memcmp(tail, "VERS", 4)) {
 		memcpy(set, tail + 4, 12);
 		set[12] = 0;
+		uint32_t from = 0;
+		if (fseek(f, -24, SEEK_END) == 0 && fread(tail, 1, 8, f) == 8 && !memcmp(tail, "FIXD", 4)) {
+			memcpy(&from, tail + 4, 4);
+			marked = true;
+			play_fixed_from = from;
+		}
+	}
+	if (!marked) {
+		/* (no mark: 0.6.2's own files have none either, so it goes by the date in the name: made before 0.6.2 came
+		 * out, the old way; a name with no date: today's) */
+		unsigned long date = 0;
+		play_fixed_from = sscanf(name, "hook_%8lu", &date) == 1 && date < 20261218ul && rec_plus.on ? UINT32_MAX : 0;
 	}
 	fclose(f);
 	if (ok && strcmp(set, a->roms.info.set)) {
@@ -303,6 +328,7 @@ bool replay_take_over(App *a)
 	while (pos < nev && ev[pos].frame < frame) pos++;
 	nev = pos;
 	colors_replay_trim(frame);
+	fixed_from = play_fixed_from < frame ? play_fixed_from : frame;   /* (from here the player's: today's way) */
 	playing = false;
 	ended = false;
 	taken = true;
@@ -322,5 +348,6 @@ void replay_stop(App *a)
 	if (!playing) return;
 	playing = false;
 	recording_valid = false;
+	plus_set_legacy(false);
 	app_message(a, "REPLAY STOPPED");
 }
