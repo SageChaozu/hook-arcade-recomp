@@ -185,7 +185,8 @@ const char *state_load_error(void);   /* why the last load failed, for the messa
 void rewind_init(App *a);
 void rewind_push(App *a);
 bool rewind_pop(App *a);
-int rewind_count(void);   /* states kept to rewind to; -1: rewinding is off */
+int rewind_count(void);
+bool app_bot_on(void);   /* --demo: the test bot of demo.c was given (no achievements in that run) */   /* states kept to rewind to; -1: rewinding is off */
 void rewind_clear(App *a);
 
 /* overlay.c */

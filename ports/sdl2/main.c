@@ -1320,6 +1320,7 @@ static bool freeze_check(App *a, int frame, const char *dir)
 	return true;
 }
 static const char *demo_path;        /* --demo FILE: the game played from a list of steps (demo.c) */
+bool app_bot_on(void) { return demo_path != NULL; }   /* (a test bot was given: no achievements in this run at all) */
 static int headless_no_music;
 
 /* a sprite definition of the game's drawn over the picture (read as the board's own drawing reads one: see
@@ -2267,6 +2268,13 @@ int main(int argc, char **argv)
 	a->mode = MODE_LAUNCHER;
 	launcher_open(a, NULL);
 	ra_init(a);
+	if (demo_path) {
+		/* (tests: the bot of demo.c plays in the window, from the board's reset, under the --plus rules, to be watched) */
+		if (!a->m || !demo_load(demo_path)) { fprintf(stderr, "--demo: no ROM set, or cannot read %s\n", demo_path); return 1; }
+		a->sess.training = false;
+		a->sess.ra = false;
+		app_start_local(a);
+	}
 
 	const double frame_secs = (double)m92_frame_attos() / 1e18;
 	const double freq = (double)SDL_GetPerformanceFrequency();
@@ -2324,9 +2332,11 @@ int main(int argc, char **argv)
 			}
 			a->step_frame = false;
 			for (int i = 0; i < runs; i++) {
-				if (!replay_playing()) input_apply(a);
+				if (demo_path && !a->sess.ra && !replay_playing() && !demo_done()) demo_frame(a, (int)a->m->frame_number + 1);   /* (tests: the bot) */
+				else if (!replay_playing()) input_apply(a);
 				replay_frame(a);   /* after a rewind the recording was trimmed to this frame */
 				app_game_frame(a);
+				if (demo_path) freeze_check(a, (int)a->m->frame_number, a->base_dir);   /* (HOOK_DEBUG_FREEZE: logged; the window goes on) */
 				if (!a->rewinding) {
 					hiscore_update(a, !replay_playing() && !replay_taken() && !a->sess.training);   /* (a replay taken over: its tables were the replay's) */
 					rewind_push(a);

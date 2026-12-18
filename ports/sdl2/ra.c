@@ -292,6 +292,7 @@ const char *ra_why_off(const App *a)
 	if (!client || !a->cfg.ra_on || !ra_logged_in() || a->mode == MODE_LAUNCHER) return NULL;
 	if (a->mode == MODE_NETGAME) return "Achievements are earned in offline games only";
 	if (replay_playing()) return "Replays earn no achievements";
+	if (app_bot_on()) return "No achievements with the test bot (--demo)";
 	if (practice_on()) return "Practice earns no achievements";
 	if (a->sess.training) return "Training earns no achievements";
 	if (!a->sess.ra) return "Choose Play > Arcade > With RetroAchievements to earn achievements";
