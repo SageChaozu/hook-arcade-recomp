@@ -41,6 +41,12 @@
 #define B(r) (cpu->rb[(r)])
 #define S(r) (cpu->sr[(r)])
 
+/* a number of an instruction read from the program in place (tools/recompile.py, SOFT_LIMITS: numbers a session's rules
+ * may change). The instruction's cycles are what they were: the fetch is not counted again. */
+static inline uint8_t nec_prog8(const NecCpu *cpu, uint32_t a) { return cpu->bus->rpage[a >> 12][a & 0xfff]; }
+#define NEC_PROG8S(a) ((uint16_t)(int16_t)(int8_t)nec_prog8(cpu, (a)))
+#define NEC_PROG16(a) ((uint16_t)(nec_prog8(cpu, (a)) | nec_prog8(cpu, (a) + 1) << 8))
+
 /* ModRM register tables (MAME Mod_RM): reg field and r/m field (mod == 3) */
 static const uint8_t nec_wreg_of[8] = { AW, CW, DW, BW, SP, BP, IX, IY };
 static const uint8_t nec_breg_of[8] = { AL, CL, DL, BL, AH, CH, DH, BH };

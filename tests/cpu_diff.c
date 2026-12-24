@@ -104,6 +104,8 @@ int main(int argc, char **argv)
 	static NecBus bus;
 	memset(&bus, 0, sizeof(bus));
 	bus.read16 = t_read16; bus.write16 = t_write16; bus.in16 = t_in16; bus.out16 = t_out16; bus.irq_ack = t_ack;
+	/* (the program's code: the numbers in it that the translation reads in place, see SOFT_LIMITS in tools/recompile.py) */
+	for (uint32_t p = 0; p < 0x20; p++) bus.rpage[p] = (uint8_t *)rom + (p << 12);
 	static NecCpu ca, cb;
 	v33_init(&ca, &bus);
 	if (!hook_register_main_program(&ca, rs.maincpu)) { fprintf(stderr, "no translation of this program was built%c", 10); return 2; }

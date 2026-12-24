@@ -777,7 +777,7 @@ int NEC_FN(_run)(NecCpu *cpu, int cycles)
 			if (cpu->rep_params) {
 				NEC_FN(_step)(cpu);
 			} else {
-				if (cpu->on_hook && NEC_PC(cpu) == cpu->hook_pc) cpu->on_hook(cpu);
+				if (cpu->on_hook && (NEC_PC(cpu) == cpu->hook_pc || (NEC_PC(cpu) == cpu->hook_pc2 && cpu->hook_pc2))) cpu->on_hook(cpu);
 				NecUnitFn fn = NEC_FN(_use_recompiled) ? i_lookup(cpu, NEC_PC(cpu)) : 0;
 				uint32_t lin = NEC_PC(cpu);
 				if (fn) {

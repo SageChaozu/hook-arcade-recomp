@@ -99,7 +99,7 @@ struct NecCpu {
 
 	/* a native hook: called each time execution arrives at hook_pc (from the dispatcher, before the unit or
 	 * instruction there runs; layer 3's game hooks). Not saved: the frontend sets it with the session's rules */
-	uint32_t hook_pc;
+	uint32_t hook_pc, hook_pc2;   /* (either of two places: on_hook sees which by the PC; hook_pc2 0: one only) */
 	void (*on_hook)(NecCpu *cpu);
 	void *hook_ctx;
 
@@ -114,7 +114,7 @@ static inline void nec_scrub_saved(NecCpu *c)
 {
 	c->rw = 0; c->rb = 0; c->sr = 0; c->bus = 0; c->dispatch = 0; c->ext = 0; c->decrypt = 0;
 	c->on_interp_miss = 0; c->code_lo = c->code_hi = 0; c->interp_steps = 0;
-	c->hook_pc = 0; c->on_hook = 0; c->hook_ctx = 0;
+	c->hook_pc = c->hook_pc2 = 0; c->on_hook = 0; c->hook_ctx = 0;
 }
 
 /* parity of a byte (1 = even), as MAME's parity_table */

@@ -25,6 +25,8 @@ class Unsupported(Exception):
 class Emitter:
     def __init__(self, v25: bool):
         self.v25 = v25
+        self.soft = set()        # addresses of numbers read from the program as it runs (see soft_imm)
+        self.soft_used = set()
 
     # cycle column: V33, or V30 for the V35 (MAME)
     def col(self, v20, v30, v33, v25):
@@ -93,6 +95,15 @@ class Emitter:
         if ins.modrm >= 0xC0:
             return f"CLK({vall});"
         return self.clkw(ao, bo, co, do, ae, be, ce, de, "ea")
+
+    def soft_imm(self, ins: Insn, text: str, sign8: bool = False) -> str:
+        """the instruction's number as C: `text`, or, for one of self.soft (addresses of numbers that may be changed in
+        the program in place), read from there (it is the instruction's last one or two bytes)"""
+        at = ins.next - (1 if sign8 else 2)
+        if at not in self.soft:
+            return text
+        self.soft_used.add(at)
+        return f"NEC_PROG8S(0x{at:05x})" if sign8 else f"NEC_PROG16(0x{at:05x})"
 
     # ---------------------------------------------------------------- main
     def emit(self, ins: Insn, ctx) -> list:
@@ -177,7 +188,7 @@ class Emitter:
             elif form == 5:
                 fn = ALU_W[alu]
                 if alu == 7:
-                    o.append(f"{fn}(cpu, W(AW), 0x{ins.imm:04x});")
+                    o.append(f"{fn}(cpu, W(AW), {self.soft_imm(ins, f'0x{ins.imm:04x}')});")
                 else:
                     o.append(f"W(AW) = (uint16_t){fn}(cpu, W(AW), 0x{ins.imm:04x});")
                 o.append(f"CLK({col(4, 4, 2, 6)});")
@@ -304,7 +315,7 @@ class Emitter:
             else:
                 o.append(f"CLK({col(18, 18, 7, 12)});" if not word else self.clkw(26, 26, 11, 17, 26, 18, 7, 17, "ea"))
             o.append(f"uint32_t d = {rmr};")
-            imm = f"0x{src:04x}" if word else f"0x{src:02x}"
+            imm = self.soft_imm(ins, f"0x{src:04x}", op == 0x83) if word else f"0x{src:02x}"
             if alu == 7:
                 o.append(f"{fn}(cpu, d, {imm});")
             else:
@@ -497,7 +508,7 @@ class Emitter:
             if ins.has_mem:
                 self.ea_setup(ins, o)
             _, rmw = self.rm(ins, word)
-            o.append(rmw(f"0x{ins.imm:04x}" if word else f"0x{ins.imm:02x}"))
+            o.append(rmw(self.soft_imm(ins, f"0x{ins.imm:04x}") if word else f"0x{ins.imm:02x}"))
             if ins.modrm >= 0xC0:
                 o.append(f"CLK({col(4, 4, 4, 5) if not word else col(4, 4, 4, 6)});")
             else:

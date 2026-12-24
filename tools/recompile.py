@@ -104,6 +104,55 @@ def sound_program(rom: bytes, name: str = "sound") -> Program:
     return p
 
 
+# The places where the main program checks an X against the screen's edges, by their bytes (the three versions have them
+# at different addresses): the numbers there are read from the program in place as it runs, not built into the C, so that
+# widescreen can move them out (runtime/native/ng_wide.c, `limits`, has the same list). (bytes, offsets of the numbers,
+# how many times it is there)
+SOFT_LIMITS = [
+    ("833e2200107c0b813e2200f0017f03", (4, 11), 1),    # the actors' script player: no further out than these
+    ("833e2200687f0ef7063a000080", (4,), 1),           # the players, while the camera is held
+    ("813e220098017c0ef7063a000080", (4,), 1),
+    ("833e2200787f06c70622007800", (4, 11), 1),   # the players, always: 24 dots inside the picture
+    ("813e220088017c06c70622008801", (4, 12), 1),
+    ("833e2200787c", (4,), 2),   # ... and in their throws
+    ("813e220088017f", (4,), 2),
+    ("833e22007874", (4,), 1),   # ... and stopped there
+    ("813e2200880174", (4,), 1),
+    ("833e2200207f06c70622002000", (4, 11), 1),   # the enemies' steps
+    ("813e2200e0017c06c7062200e001", (4, 12), 1),
+    ("813e2200c0017309833e22004072", (4, 12), 1),   # things that are over once out of sight
+    ("813e2200c001730bf8cb833e22004072", (4, 14), 1),
+    ("833e2200407303", (4,), 1),
+    ("833e2200507c", (4,), 1),
+    ("813e2200b0017e", (4,), 1),
+    ("813e2200b001730b", (4,), 1),
+    ("833e22005072", (4,), 1),
+    ("833e22006872", (4,), 2),                         # the enemies' looking for someone to hit
+    ("813e2200980177", (4,), 2),
+    ("3d80007c0d3d80017f08", (1, 6), 1),               # ... and the place to stand they pick beside one
+    ("817e2280007f02f9c3", (3,), 1),                   # the camera waits for a player this far behind
+    ("817e2280017c02f9c3", (3,), 1),
+    ("813e220080017609c70622008001", (4, 12), 3),      # the bosses' steps
+    ("813e220080007306c70622008000", (4, 12), 3),
+    ("813e220080017c15", (4,), 1), ("813e220080007f05", (4,), 1),
+    ("813e220080017313", (4,), 1), ("813e220080007208", (4,), 1),
+    ("3d600072e03da00173db", (1, 6), 1),
+]
+
+
+def soft_limits(p: Program, rom: bytes):
+    """the addresses (in the program) of the numbers to be read as it runs"""
+    for text, offs, times in SOFT_LIMITS:
+        pat = bytes.fromhex(text)
+        at, n = rom.find(pat, 0, 0x20000), 0
+        while at >= 0:
+            n += 1
+            p.emitter.soft.update(at + o for o in offs)
+            at = rom.find(pat, at + 1, 0x20000)
+        if n != times:
+            raise SystemExit(f"[{p.name}] {text}: found {n} times, not {times}")
+
+
 def build(p: Program, header: str, out_dir: str, check: bool, rom: bytes, aggressive: bool = True, crc_size: int = 0):
     t0 = time.time()
     # 1. trusted discovery: direct flow, jump tables, far pointers built by code, seeds
@@ -139,6 +188,9 @@ def build(p: Program, header: str, out_dir: str, check: bool, rom: bytes, aggres
     if check:
         return
     files = p.emit_c(out_dir, header, rom_crc=zlib.crc32(rom[:crc_size]) & 0xFFFFFFFF)
+    left = sorted(p.emitter.soft - p.emitter.soft_used)
+    if left:   # (the interpreter reads them from the program too)
+        print(f"[{p.name}] limits in code left to the interpreter: " + ", ".join(f"{a:05x}" for a in left))
     print(f"[{p.name}] wrote {len(files)} files to {out_dir}")
 
 
@@ -160,7 +212,9 @@ def main():
     regions = load_regions(rom, set_name)
     main_name, sound_name = NAMES[set_name]
     if a.cpu in ("main", "all"):
-        build(main_program(regions["maincpu"], main_name), HEADER_MAIN, os.path.join(a.out, main_name), a.check,
+        prog = main_program(regions["maincpu"], main_name)
+        soft_limits(prog, bytes(regions["maincpu"]))
+        build(prog, HEADER_MAIN, os.path.join(a.out, main_name), a.check,
               regions["maincpu"], crc_size=MAIN_ROM_SIZE)
     if a.cpu in ("sound", "all") and sound_name:
         build(sound_program(regions["soundcpu"], sound_name), HEADER_SOUND, os.path.join(a.out, sound_name), a.check,

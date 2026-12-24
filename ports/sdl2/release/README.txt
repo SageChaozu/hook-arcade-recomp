@@ -4,6 +4,17 @@ HOOK RECOMPILED
 Irem's 1992 arcade game Hook, translated to run natively on Windows, with
 online play for up to 4, a remixed Plus mode, training tools and a colour editor.
 
+NEW IN 0.7.0: WIDESCREEN AND PRACTICE FIXES. In widescreen, enemies come in
+from outside the picture instead of popping up in it, and when the screen
+stops for a fight (bosses too) you can walk all of it: no more invisible wall
+in front of that health item. Practice's displays fit the wide picture.
+The EX Special Attack's effects go right across it.
+PLUS COMBOS come out when you press them again: since 0.6.2 some presses were
+taken late or lost, in any picture shape.
+PRACTICE has the arcade's grab combos (two hits into a throw, grab and throw,
+grab, hit, throw) and only the backgrounds with an open floor.
+Replays from older versions play back as they were played.
+
 NEW IN 0.6.3: OLD REPLAYS PLAY BACK RIGHT. Plus replays with the extra moves
 made before 0.6.2 play back exactly as they were played again, freeze and
 all, so you can watch where a game froze. Take one over with PLAY FROM HERE

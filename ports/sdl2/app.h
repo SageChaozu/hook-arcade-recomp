@@ -13,7 +13,7 @@
 #include "game.h"
 #include "practice.h"
 
-#define HOOK_VERSION "0.6.3"   /* keep in step with project() in CMakeLists.txt */
+#define HOOK_VERSION "0.7.0"   /* keep in step with project() in CMakeLists.txt */
 
 /* what the window is showing */
 enum { MODE_LAUNCHER, MODE_GAME, MODE_NETGAME };
@@ -216,6 +216,14 @@ void app_wide_picture(App *a, const uint32_t *shown, uint32_t *rgb);
 /* where a dot the frontend drew over the board's picture at (x, y) goes in the wider picture: x + margin, or, in the HUD's
  * rows while it is spread to the edges, with its half of the HUD (the super bar under its player's health bar) */
 int app_wide_x(const App *a, int x, int y);
+/* a dot drawn over the board's picture, on a wider one: as the board's own there (0), out with its half of the HUD, in the
+ * middle whatever the row, at the left edge. (Marked ones are drawn even where they are the colour the board's picture had:
+ * the wider one's HUD has moved from behind them.) */
+enum { HUD_SPREAD = 1, HUD_MIDDLE, HUD_LEFT };
+bool app_wide_marked(int x, int y);
+/* the hit boxes, over the wider picture (`scale` dots to one) */
+void app_wide_boxes(App *a, uint32_t *rgb, int scale);
+void app_wide_effects(App *a, uint32_t *rgb, int scale);   /* the EX Special Attack's, on the wide picture, before what is drawn over it */
 
 /* the picture at a higher resolution (hires.c), from the native renderer's planes */
 enum { HIRES_OFF, HIRES_SHARP, HIRES_SOFT, HIRES_COUNT };

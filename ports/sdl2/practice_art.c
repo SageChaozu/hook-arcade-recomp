@@ -23,7 +23,7 @@
  *    under the one to do next; under them (row 56) that step's name, or "COMBO!" (twice as big, rows 56-71) and
  *    the combo the game goes on to (row 74), or "DROPPED" and the step;
  *  - the inputs: a column at the left, x 1-48, from row 39 (12 rows of 9), lower by a row of letters under the
- *    "DEMO" / "REC" tags (row 41).
+ *    "DEMO" / "REC" tags (row 41); all of it 10 rows lower when Plus's EX bar is under the 1P box.
  * (With the top taken by a game for four's boxes, the name and the bar go under the HUD, and the steps under them.)
  */
 #include "practice.h"
@@ -52,7 +52,13 @@ static const Ramp RED = RAMP(0x100000, 0x210000, 0x310000, 0x420000, 0xc60000, 0
 #define NAVY2 0x29295a
 
 static uint32_t *fbuf;
-static void put(int x, int y, uint32_t c) { if (x >= 0 && x < W && y >= 0 && y < H) fbuf[y * W + x] = c; }
+static uint8_t *mbuf, side;   /* on a wider picture: in its middle, or (the inputs) at its left edge */
+static void put(int x, int y, uint32_t c)
+{
+	if (x < 0 || x >= W || y < 0 || y >= H) return;
+	fbuf[y * W + x] = c;
+	if (mbuf) mbuf[y * W + x] = side;
+}
 static void fill(int x, int y, int w, int h, uint32_t c) { for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) put(x + i, y + j, c); }
 /* half the dots darkened (the board has no see-through colours: a dither) */
 static void shade(int x, int y, int w, int h, uint32_t c) { for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) if (((x + i) ^ (y + j)) & 1) put(x + i, y + j, c); }
@@ -415,12 +421,13 @@ static bool top_free(const M92 *m)
 
 
 /* ---- all of it ---------------------------------------------------------------------------------------------- */
-void practice_art_draw(const struct App *a, uint32_t *fb)
+void practice_art_draw(const struct App *a, uint32_t *fb, uint8_t *mask)
 {
 	PracticeView v;
 	practice_view(a, &v);
 	if (!v.active || !a->m) return;
 	fbuf = fb;
+	mbuf = mask;
 	gm = a->m;
 	/* the font is there (a letter with its light and shadow pens) */
 	font_ok = false;
@@ -434,11 +441,14 @@ void practice_art_draw(const struct App *a, uint32_t *fb)
 	const bool top = font_ok && top_free(gm);   /* (no font where it should be: no box tiles either) */
 
 	/* the tags: the game playing the combo itself, or the player recording one */
-	int ly = 41;
+	side = HUD_LEFT;
+	const bool bar = a->sess.plus.on && a->sess.plus.moves;   /* (the EX bar is there, under the 1P box: what follows goes below it) */
+	int ly = bar ? 51 : 41;
 	if (v.demo) { if (frame & 16) draw_text(3, ly, "DEMO", &GOLD, 0); ly += 10; }
 	if (v.recording) { if (frame & 16) draw_icon(3, ly, IC_DOT, &RED); draw_text(12, ly, "REC", &RED, 0); ly += 10; }
 	if (v.demo || v.recording) ly++;
 	if (v.show_inputs) draw_inputs(&v, 3, ly, 12);
+	side = HUD_MIDDLE;
 
 	/* before a demo: 3, 2, 1, four times the size of the letters, on the floor in front of them (clear of both) */
 	if (v.countdown > 0) {

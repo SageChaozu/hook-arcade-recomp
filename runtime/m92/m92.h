@@ -110,6 +110,8 @@ typedef struct M92 {
 	/* --- end of saved state --- */
 
 	M92Inputs in;
+	bool (*line_call)(struct M92 *m);   /* called at the board's next events (each line, at the least) within a frame until it returns true
+	                                 * or takes itself away; set before a frame, done with by its end (so never part of a state) */
 	const uint8_t *rom;             /* main program region, 1 MB */
 	const uint8_t *gfx1;            /* tiles, 1 MB */
 	const uint8_t *gfx2;            /* sprites, 4 MB */

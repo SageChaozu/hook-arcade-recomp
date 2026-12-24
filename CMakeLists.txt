@@ -7,7 +7,7 @@
 # SDL2 on Windows: the official development package SDL2-devel-2.x.x-VC.zip
 # unpacked as build/downloads/sdl2 (or set SDL2_DIR). Elsewhere: the system's SDL2.
 cmake_minimum_required(VERSION 3.20)
-project(hook_recomp VERSION 0.6.3 LANGUAGES C CXX)
+project(hook_recomp VERSION 0.7.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -71,6 +71,11 @@ file(GLOB HOOK_MAIN_C CONFIGURE_DEPENDS ${HOOK_SRC_DIR}/main/*.c)
 file(GLOB HOOK_SOUND_C CONFIGURE_DEPENDS ${HOOK_SRC_DIR}/sound/*.c)
 if(NOT HOOK_MAIN_C OR NOT HOOK_SOUND_C)
 	message(FATAL_ERROR "No recompiled program in ${HOOK_SRC_DIR}: run  python tools/recompile.py  first")
+endif()
+# (made before 0.7.0: the edges' limits built in, where widescreen could not move them)
+file(STRINGS ${HOOK_SRC_DIR}/main/main_002.c HOOK_SOFT REGEX "NEC_PROG16" LIMIT_COUNT 1)
+if(NOT HOOK_SOFT)
+	message(FATAL_ERROR "The recompiled programs in ${HOOK_SRC_DIR} are from an older version: run  python tools/recompile.py  again (for each set)")
 endif()
 # the US and Japanese versions (python tools/recompile.py --rom hooku.zip / hookj.zip): optional;
 # without them those versions run in the interpreter

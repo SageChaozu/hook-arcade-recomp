@@ -92,7 +92,7 @@ editor, save states, rewind and replays. Since 0.6.0 you can earn the arcade gam
 | **Native renderer** | Settings → Video → **Renderer** (`F9`) | Draws each frame whole from the video chips' state. **Native** is the default; **Board** imitates the chips, as versions before 0.5.0 did. Identical pictures at the arcade's size |
 | **Filter** | Settings → Video → **Filter**, **Filter Scale** | The picture at 2×, 3× or 4× with smoothed pixel-art edges: **Sharp Edges** or **Soft Edges**. No new colours are made up. **Off** (the default) is the arcade's own pixels |
 | **High-Res HUD & Text** | Settings → Video | The players' panels and the game's writing get smooth edges at high resolution, even with the filter off |
-| **Widescreen** | Settings → Video → **Widescreen** | **16:10** or **16:9**: more of each scene to the sides. Enemies come in from further out so they don't appear in view. Menus stay 4:3 |
+| **Widescreen** | Settings → Video → **Widescreen** | **16:10** or **16:9**: more of each scene to the sides. Enemies come in from outside the wider picture, and you can walk all of it, boss fights included |
 | **HUD at the Edges** | Settings → Video | In widescreen, the players' panels move out to the picture's edges (on by default) |
 | **Native sound driver** | Settings → Audio & Music → **Sound Driver** (`F10`) | The game's sound program rewritten in C, playing the same sound chips. **Native** is the default; **Board** runs the arcade's sound processor |
 | **Music packs** | Settings → Audio & Music → **Music Pack** | Your own music, effects or voice samples in place of the game's; anything a pack leaves out plays as the original (see [Guide 7](#guide-7-widescreen-filters-and-music-packs)) |
@@ -530,7 +530,7 @@ thrown). Before you start, choose:
 | Setting | Choices |
 |---|---|
 | **Fighter** | Any of the five |
-| **Background** | Any of the game's 16 places |
+| **Background** | Ten of the game's places: those with an open floor, no walls in the way |
 | **Moves** | **Arcade**, or **Plus** with the combo routes, the roll and the EX Special Attack |
 | **Show Inputs** | Your last inputs down the left, with how many frames each was held |
 | **Super Bar** | Normal, or kept full (Plus) |
@@ -554,8 +554,11 @@ you why and at which step: **Missed** (the hit didn't connect), **Too Late**
 (the dummy recovered first) or **Wrong Button**. Check marks last for the session: they're
 cleared when you leave Practice. A combo with an EX Special Attack in it gives
 you a full super bar again after you spend it; other combos leave the bar alone.
-There are ready-made combos of at least three hits for each fighter, both
-Arcade and Plus:
+There are ready-made combos for each fighter, both Arcade and Plus, and the
+arcade's grabs are among them: two hits into a throw (**Up or Down + Attack**
+after the second hit), and walking into the dummy to take hold of him, then
+**Attack** to hit or **a direction + Attack** to throw.
+
 
 - **Demo the Combo:** the game counts down 3, 2, 1 with both fighters back at
   the start, then plays the combo for you.
@@ -574,11 +577,13 @@ the game's own tiles (and some new tiles in the same style): walls close off
 streets, piers and decks end properly, rooms get their corners. The one change in
 the middle: the last deck's crocodile clock tower is moved out to the picture's
 right edge. Enemies that would have appeared in the new
-side areas start further out, so they still walk in from off screen.
+side areas start further out, so they still walk in from off screen, and the
+game's own invisible limits move out with the picture: when the screen stops for
+a fight you can walk all of it, right up to the scenery's own walls, and pick up
+what was dropped there.
 **HUD at the Edges** moves the players' panels out to the corners. The change
 applies from the next game you start. Your fullscreen or window shape decides how
-it fits: use fullscreen on a wide monitor. A few scenes show a sliver of an enemy
-waiting at the very edge at 16:9; 16:10 avoids it.
+it fits: use fullscreen on a wide monitor.
 
 **Filters.** Settings → Video → **Filter**: **Sharp Edges** or **Soft Edges**
 redraws the pixel art at 2×, 3× or 4× (**Filter Scale**, or **Auto** for your

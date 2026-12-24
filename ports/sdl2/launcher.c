@@ -794,6 +794,7 @@ void launcher_update(App *a)
 			pr.on = a->cfg.play_plus ? 1 : 0;
 			pr.wide = (uint8_t)app_wide_margin(a->cfg.widescreen);
 			pr.no_slowdown = a->cfg.no_slowdown ? 1 : 0;
+			plus_today(&pr);
 			memcpy(n->set.plus, &pr, sizeof(n->set.plus));
 		}
 		np_tick(n, 0);

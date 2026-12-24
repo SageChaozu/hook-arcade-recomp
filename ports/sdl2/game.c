@@ -212,13 +212,19 @@ bool game_attack_box(const M92 *m, const GameActor *a, GameBox *body, GameBox *f
 }
 
 /* ---- drawing over the picture ---------------------------------------------------------------- */
+static int to_w = W, to_off, to_scale = 1;   /* the picture drawn over (game_draw_boxes) */
 static void put(uint32_t *fb, int x, int y, uint32_t rgb, int a)   /* a of 256 */
 {
-	if ((unsigned)x >= W || (unsigned)y >= H) return;
-	uint32_t p = fb[y * W + x];
-	uint32_t rb = (((p & 0xff00ff) * (256 - a) + (rgb & 0xff00ff) * a) >> 8) & 0xff00ff;
-	uint32_t g = (((p & 0x00ff00) * (256 - a) + (rgb & 0x00ff00) * a) >> 8) & 0x00ff00;
-	fb[y * W + x] = rb | g;
+	x += to_off;
+	if ((unsigned)x >= (unsigned)to_w || (unsigned)y >= H) return;
+	for (int j = 0; j < to_scale; j++)
+		for (int i = 0; i < to_scale; i++) {
+			uint32_t *d = &fb[(size_t)(y * to_scale + j) * (size_t)(to_w * to_scale) + (size_t)(x * to_scale + i)];
+			const uint32_t p = *d;
+			const uint32_t rb = (((p & 0xff00ff) * (256 - a) + (rgb & 0xff00ff) * a) >> 8) & 0xff00ff;
+			const uint32_t g = (((p & 0x00ff00) * (256 - a) + (rgb & 0x00ff00) * a) >> 8) & 0x00ff00;
+			*d = rb | g;
+		}
 }
 
 static void rect(uint32_t *fb, const GameBox *b, uint32_t rgb, int fill, int edge)
@@ -230,26 +236,39 @@ static void rect(uint32_t *fb, const GameBox *b, uint32_t rgb, int fill, int edg
 		}
 }
 
+static void draw_boxes(const M92 *m, uint32_t *fb, const GameActor *act, int n)
+{
+	/* where they stand, then where they can be hit, then (on top) what they hit with */
+	for (int i = 0; i < n; i++) {
+		GameBox body, floor;
+		if (game_hurt_box(m, &act[i], &body, &floor)) rect(fb, &floor, act[i].player >= 0 ? 0x40a0ff : 0x40ff80, 40, 110);
+	}
+	for (int i = 0; i < n; i++) {
+		GameBox body, floor;
+		if (game_hurt_box(m, &act[i], &body, &floor)) rect(fb, &body, act[i].player >= 0 ? 0x40a0ff : 0x40ff80, 56, 230);
+	}
+	for (int i = 0; i < n; i++) {
+		GameBox body, floor;
+		if (game_attack_box(m, &act[i], &body, &floor, NULL)) { rect(fb, &floor, 0xff3030, 60, 140); rect(fb, &body, 0xff3030, 90, 256); }
+	}
+}
+
+void game_draw_boxes(const M92 *m, uint32_t *fb, int w, int xoff, int scale)
+{
+	static GameActor act[GAME_MAX_ACTORS];
+	if (!game_in_stage(m)) return;
+	const int n = game_actors(m, act, GAME_MAX_ACTORS);
+	to_w = w; to_off = xoff; to_scale = scale;
+	draw_boxes(m, fb, act, n);
+	to_w = W; to_off = 0; to_scale = 1;
+}
+
 void game_draw_overlay(const M92 *m, uint32_t *fb, int show)
 {
 	if (!show || !game_in_stage(m)) return;   /* (not on the map between stages, nor the other screens: their actors are not the fight's) */
 	static GameActor act[GAME_MAX_ACTORS];
 	const int n = game_actors(m, act, GAME_MAX_ACTORS);
-	if (show & GSHOW_BOXES) {
-		/* where they stand, then where they can be hit, then (on top) what they hit with */
-		for (int i = 0; i < n; i++) {
-			GameBox body, floor;
-			if (game_hurt_box(m, &act[i], &body, &floor)) rect(fb, &floor, act[i].player >= 0 ? 0x40a0ff : 0x40ff80, 40, 110);
-		}
-		for (int i = 0; i < n; i++) {
-			GameBox body, floor;
-			if (game_hurt_box(m, &act[i], &body, &floor)) rect(fb, &body, act[i].player >= 0 ? 0x40a0ff : 0x40ff80, 56, 230);
-		}
-		for (int i = 0; i < n; i++) {
-			GameBox body, floor;
-			if (game_attack_box(m, &act[i], &body, &floor, NULL)) { rect(fb, &floor, 0xff3030, 60, 140); rect(fb, &body, 0xff3030, 90, 256); }
-		}
-	}
+	if (show & GSHOW_BOXES) draw_boxes(m, fb, act, n);
 	for (int i = 0; i < n; i++) {
 		const GameActor *a = &act[i];
 		const int tx = SCR_X(a->x), ty = SCR_Y(a->y + a->z) - 82;

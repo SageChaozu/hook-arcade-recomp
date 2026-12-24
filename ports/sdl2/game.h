@@ -53,6 +53,9 @@ bool game_attack_box(const M92 *m, const GameActor *a, GameBox *body, GameBox *f
 /* what the training options show, over the picture (320x240, 0x00RRGGBB) */
 enum { GSHOW_BOXES = 1, GSHOW_HEALTH = 2, GSHOW_INPUTS = 4, GSHOW_STATE = 8 };
 void game_draw_overlay(const M92 *m, uint32_t *fb, int show);
+/* the hit boxes alone, over a picture of another width: `w` dots wide, the board's picture `xoff` dots in, each dot `scale` big
+ * (widescreen: they go on into the margins, where the 320 dots above end) */
+void game_draw_boxes(const M92 *m, uint32_t *fb, int w, int xoff, int scale);
 
 /* training: held before every frame while someone plays */
 typedef struct GameTraining {

@@ -37,7 +37,9 @@
 #include <sys/stat.h>
 #define make_dir(d) mkdir(d, 0755)
 #endif
-static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int cx, int cy, bool at_hud);   /* (below) */
+static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int cx, int cy, bool at_hud, bool wide_after);   /* (below) */
+static int overlay_flags(const App *a, int show);
+static void mark_middle(const App *a, const uint32_t *shown);
 static void debug_shown(App *a, uint32_t *shown, int show);   /* (below) */
 
 static App app;
@@ -313,9 +315,11 @@ static void debug_shown(App *a, uint32_t *shown, int show)
 {
 	memset(hud_mask, 0, sizeof(hud_mask));
 	memcpy(shown, a->m->frame_rgb, sizeof(uint32_t) * M92_SCREEN_W * M92_SCREEN_H);
-	if (show) game_draw_overlay(a->m, shown, show);
+	show = a->m->nv ? overlay_flags(a, show) : show;
+	if (show) { game_draw_overlay(a->m, shown, show); mark_middle(a, shown); }
 	if (show & GSHOW_HEALTH) foe_bar_draw(a, shown, hud_mask);
-	plus_marks(a, shown, 25, PLUS_BAR_Y, 80, M92_SCREEN_W / 2, 52, true);
+	if (practice_on()) practice_art_draw(a, shown, hud_mask);
+	plus_marks(a, shown, 25, PLUS_BAR_Y, 80, M92_SCREEN_W / 2, practice_on() ? 88 : 52, true, true);   /* (in Practice, under its combo) */
 	colors_draw(a, shown);   /* (the choice of colours, and the faces in them) */
 }
 
@@ -366,9 +370,35 @@ int app_wide_x(const App *a, int x, int y)
 	const int m = (v->pw - M92_SCREEN_W) / 2;
 	if (!v->hud_spread || !m) return x + m;
 	const bool bottom = y >= M92_SCREEN_H - NV_HUD_BOTTOM;
-	if (y >= NV_HUD_ROWS && !bottom && !hud_mask[y * M92_SCREEN_W + x]) return x + m;
+	const uint8_t kind = hud_mask[y * M92_SCREEN_W + x];
+	if (kind == HUD_LEFT) return x;
+	if (kind == HUD_MIDDLE || (y >= NV_HUD_ROWS && !bottom && kind != HUD_SPREAD)) return x + m;
 	const int s = bottom ? m & ~1 : m;   /* (as hud_spread_row moves the HUD's halves) */
 	return x + (x < M92_SCREEN_W / 2 ? m - s : m + s);
+}
+
+bool app_wide_marked(int x, int y) { return hud_mask[y * M92_SCREEN_W + x] != 0; }
+
+/* the hit boxes in widescreen: drawn on the wide picture itself, so that they go on into the margins (and are not cut in two
+ * with the HUD's halves under the top). shown_boxes: they are on for the picture being made */
+static bool shown_boxes;
+static bool shown_super;   /* the EX Special Attack's effects are still to be drawn, on the wide picture */
+static int overlay_flags(const App *a, int show)
+{
+	shown_boxes = (show & GSHOW_BOXES) && a->m->nv && a->m->nv->pw > M92_SCREEN_W && a->m->renderer != M92_RENDER_BOARD;
+	return shown_boxes ? show & ~GSHOW_BOXES : show;
+}
+
+void app_wide_boxes(App *a, uint32_t *rgb, int scale)
+{
+	const int pw = a->m->nv->pw;
+	if (shown_boxes && pw > M92_SCREEN_W) game_draw_boxes(a->m, rgb, pw, (pw - M92_SCREEN_W) / 2, scale);
+}
+
+/* what was just drawn over `shown` (since the board's picture was put there) belongs in the middle of a wider picture */
+static void mark_middle(const App *a, const uint32_t *shown)
+{
+	for (int i = 0; i < M92_SCREEN_W * M92_SCREEN_H; i++) if (!hud_mask[i] && shown[i] != a->m->frame_rgb[i]) hud_mask[i] = HUD_MIDDLE;
 }
 
 void app_wide_picture(App *a, const uint32_t *shown, uint32_t *rgb)
@@ -382,10 +412,15 @@ void app_wide_picture(App *a, const uint32_t *shown, uint32_t *rgb)
 		const uint16_t *wi = &v->wide_index[y * pw];
 		uint32_t *d = &rgb[y * pw];
 		for (int x = 0; x < pw; x++) d[x] = lut[wi[x] & 0x1fff];
+	}
+	app_wide_effects(a, rgb, 1);
+	for (int y = 0; y < M92_SCREEN_H; y++) {
+		uint32_t *d = &rgb[y * pw];
 		/* what the frontend drew over the board's picture (its own colours are in the table) */
 		const uint32_t *s = &shown[y * M92_SCREEN_W], *f = &a->m->frame_rgb[y * M92_SCREEN_W];
-		for (int x = 0; x < M92_SCREEN_W; x++) if (s[x] != f[x]) d[app_wide_x(a, x, y)] = s[x];
+		for (int x = 0; x < M92_SCREEN_W; x++) if (s[x] != f[x] || app_wide_marked(x, y)) d[app_wide_x(a, x, y)] = s[x];
 	}
+	app_wide_boxes(a, rgb, 1);
 }
 
 /* widescreen as it is shown now: the native renderer draws the margins, for a game being played (the launcher stays 4:3) */
@@ -575,12 +610,16 @@ static void present(App *a)
 	memset(hud_mask, 0, sizeof(hud_mask));
 	if (a->m) memcpy(screen_buf, a->m->frame_rgb, sizeof(screen_buf));
 	else memset(screen_buf, 0, sizeof(screen_buf));
+	/* first what stays in the middle of a wider picture, then what goes out with the HUD */
+	if (a->m && app_show(a)) game_draw_overlay(a->m, screen_buf, overlay_flags(a, app_show(a)));
+	else shown_boxes = false;
+	if (a->mode == MODE_NETGAME && a->np->desynced)
+		overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, 2, 12, "OUT OF SYNC WITH THE OTHERS: LEAVE AND HOST AGAIN", 0xff6060);
+	if (a->m) mark_middle(a, screen_buf);
 	if (a->mode == MODE_NETGAME) {
 		char t2[48];
 		snprintf(t2, sizeof(t2), "%dP  %dMS", a->np->my_slot + 1, np_ping(a->np));
 		overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, M92_SCREEN_W - 6 * (int)strlen(t2) - 2, M92_SCREEN_H - 10, t2, 0x80ff80);
-		if (a->np->desynced)
-			overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, 2, 12, "OUT OF SYNC WITH THE OTHERS: LEAVE AND HOST AGAIN", 0xff6060);
 	}
 	if (a->cfg.show_fps) {
 		char t2[32];
@@ -591,7 +630,6 @@ static void present(App *a)
 	if (a->rewinding) overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, M92_SCREEN_W - 26, 2, "<<", 0x40ffff);
 	if (replay_playing() && ((SDL_GetTicks() / 500) & 1)) overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, 2, M92_SCREEN_H - 20, "REPLAY", 0xff6060);
 	if (a->paused && !a->menu_open) overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, 136, 112, "PAUSED", 0xffffff);
-	if (a->m && app_show(a)) game_draw_overlay(a->m, screen_buf, app_show(a));
 	if (a->m && (app_show(a) & GSHOW_HEALTH)) foe_bar_draw(a, screen_buf, hud_mask);
 	if (a->m && a->sess.plus.on) {
 		int n = 0, left = plus_rally(a->m, &n);
@@ -600,9 +638,9 @@ static void present(App *a)
 			snprintf(t, sizeof(t), "TEAM RALLY X%d", n);
 			overlay_text(screen_buf, M92_SCREEN_W, M92_SCREEN_H, (M92_SCREEN_W - 6 * (int)strlen(t)) / 2, 40, t, 0xffe040);
 		}
-		plus_marks(a, screen_buf, 25, PLUS_BAR_Y, 80, M92_SCREEN_W / 2, 52, true);
+		plus_marks(a, screen_buf, 25, PLUS_BAR_Y, 80, M92_SCREEN_W / 2, practice_on() ? 88 : 52, true, true);   /* (in Practice, under its combo) */
 	}
-	if (a->m && practice_on() && a->mode == MODE_GAME) practice_art_draw(a, screen_buf);   /* (Practice's panels, in the game's own picture) */
+	if (a->m && practice_on() && a->mode == MODE_GAME) practice_art_draw(a, screen_buf, hud_mask);   /* (Practice's panels, in the game's own picture) */
 	if (a->m && a->mode != MODE_LAUNCHER) colors_draw(a, screen_buf);
 	const uint32_t *src = screen_buf;
 	int h = M92_SCREEN_H, w = M92_SCREEN_W;
@@ -1169,7 +1207,7 @@ static void start_session(App *a, bool plus, bool training, bool ra)
 	a->sess.ra = ra;
 	if (ra) {
 		/* the arcade's game, as the set was made on: none of the port's rules */
-		a->sess.plus.wide = 0;
+		a->sess.plus.wide = a->sess.plus.wide_full = 0;
 		a->sess.plus.no_slowdown = 0;
 		a->sess.plus.random &= (uint8_t)~RND_ANY;
 	}
@@ -1178,6 +1216,7 @@ static void start_session(App *a, bool plus, bool training, bool ra)
 		plus_begin_game(&a->sess.plus);
 		memcpy(a->cfg.plus.seed, a->sess.plus.seed, sizeof(a->cfg.plus.seed));
 	}
+	plus_today(&a->sess.plus);
 	a->sess.training = training;
 	app_start_local(a);
 }
@@ -1326,7 +1365,9 @@ static int headless_no_music;
 /* a sprite definition of the game's drawn over the picture (read as the board's own drawing reads one: see
  * plus_art.c): its feet at the object's place (x across, y deep, z up), mirrored if `left`, in a palette
  * slot's colours, or as fire (each dot by how bright it is) */
-static void draw_def(M92 *m, uint32_t *fb, unsigned defp, int x, int y, int z, bool left, unsigned slot, bool fire)
+typedef struct Canvas { uint32_t *px; int w, x0, scale; } Canvas;   /* a picture: how wide (at 1x), where the board's begins in it, and how large each dot */
+
+static void draw_def(M92 *m, const Canvas *cv, unsigned defp, int x, int y, int z, bool left, unsigned slot, bool fire)
 {
 	const uint8_t *rom = m->rom;
 	const uint32_t seg = (defp & 1) ? 0x70400u : 0x60400u;
@@ -1347,7 +1388,7 @@ static void draw_def(M92 *m, uint32_t *fb, unsigned defp, int x, int y, int z, b
 						const uint8_t pen = t[(fy ? 15 - py : py) * 16 + (fx ? 15 - px : px)];
 						if (!pen) continue;
 						const int X = left ? sx - 1 - (tx + px) : sx + tx + px, Y = sy - 1 - (base + 15 - py);
-						if (X < 0 || X >= M92_SCREEN_W || Y < 0 || Y >= M92_SCREEN_H) continue;
+						if (X < -cv->x0 || X >= cv->w - cv->x0 || Y < 0 || Y >= M92_SCREEN_H) continue;
 						const unsigned v = m->palette[(slot * 16 + pen) & 0x1fff];
 						unsigned cr = (v & 31) << 3, cg = ((v >> 5) & 31) << 3, cb = ((v >> 10) & 31) << 3;
 						if (fire) {
@@ -1358,24 +1399,19 @@ static void draw_def(M92 *m, uint32_t *fb, unsigned defp, int x, int y, int z, b
 							else if (lum > 60) { cr = 240; cg = 96; cb = 16; }
 							else { cr = 150; cg = 30; cb = 8; }
 						}
-						fb[Y * M92_SCREEN_W + X] = cr << 16 | cg << 8 | cb;
+						for (int yy = 0; yy < cv->scale; yy++)
+							for (int xx = 0; xx < cv->scale; xx++)
+								cv->px[(Y * cv->scale + yy) * cv->w * cv->scale + (X + cv->x0) * cv->scale + xx] = cr << 16 | cg << 8 | cb;
 					}
 			}
 		if (cols > 1) { i += cols - 1; e += 8u * (unsigned)(cols - 1); }
 	}
 }
 
-/* Plus's own marks on the picture: each player's super bar (in the manner of the game's health bar, under
- * the player's panel, below its score: (ox + step * player, oy) is its left end), and the EX special attack: the
- * picture white for a moment as it begins, shaken, its name (about (cx, cy)), and more of whatever the
- * character's special attack brings on: each beaver, penguin or cart of the game's is drawn again to the
- * other side of the player and further out, and Rufio's cart trails fire. (All of it is drawn over the
- * finished picture: the game itself knows nothing of it. Its blows are Plus's, in plus.c.) */
-static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int cx, int cy, bool at_hud)
+/* what the EX special attack puts on the picture (see plus_marks) */
+static void super_effects(const App *a, const Canvas *cv)
 {
-	if (!a->m || !a->sess.plus.on || !a->sess.plus.moves) return;
 	M92 *m = a->m;
-	const int in = game_active_players(m);
 	const int super = plus_super(m);
 	static uint8_t was[0x100];   /* the objects there were before the super began (what comes after is its own) */
 	static int16_t first_x[0x100];   /* where each of the super's own was first seen: those that never move (the after-images some leave) are left alone */
@@ -1413,13 +1449,13 @@ static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int
 					if (pch == 1) {
 						/* Rufio's: fire behind the cart, the way it has come, and a second cart of fire the other way */
 						for (int k = 3; k >= 1; k--)
-							draw_def(m, fb, def, x + (left ? 11 * k : -11 * k), y, z + ((k * 5 + super) & 3), left, o[0x11], true);
-						draw_def(m, fb, def, px - dx, y - 10, z, !left, o[0x11], true);
+							draw_def(m, cv, def, x + (left ? 11 * k : -11 * k), y, z + ((k * 5 + super) & 3), left, o[0x11], true);
+						draw_def(m, cv, def, px - dx, y - 10, z, !left, o[0x11], true);
 						continue;
 					}
-					draw_def(m, fb, def, px - dx, y - 10, z, !left, o[0x11], false);
-					draw_def(m, fb, def, x + dx * 6 / 10 + out, y + 12, z, left, o[0x11], false);
-					draw_def(m, fb, def, px - dx * 16 / 10 - out, y + 12, z, !left, o[0x11], false);
+					draw_def(m, cv, def, px - dx, y - 10, z, !left, o[0x11], false);
+					draw_def(m, cv, def, x + dx * 6 / 10 + out, y + 12, z, left, o[0x11], false);
+					draw_def(m, cv, def, px - dx * 16 / 10 - out, y + 12, z, !left, o[0x11], false);
 				}
 				q += 1 + 2u * (unsigned)count;
 			}
@@ -1427,9 +1463,44 @@ static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int
 		/* the picture shaken, as the blow falls */
 		if (super < PLUS_SUPER_FRAMES - 10 && super > PLUS_SUPER_FRAMES - 44) {
 			const int by = (super & 2) ? 2 : -2;
-			if (by > 0) memmove(fb + by * M92_SCREEN_W, fb, sizeof(uint32_t) * (size_t)(M92_SCREEN_W * (M92_SCREEN_H - by)));
-			else memmove(fb, fb - by * M92_SCREEN_W, sizeof(uint32_t) * (size_t)(M92_SCREEN_W * (M92_SCREEN_H + by)));
+			const size_t row = (size_t)(cv->w * cv->scale), off = row * 2 * (size_t)cv->scale, n = row * (size_t)(M92_SCREEN_H * cv->scale) - off;
+			if (by > 0) memmove(cv->px + off, cv->px, sizeof(uint32_t) * n);
+			else memmove(cv->px, cv->px + off, sizeof(uint32_t) * n);
 		}
+	}
+	if (super > PLUS_SUPER_FRAMES - 10)   /* as it begins: the picture goes white for a moment */
+		for (int q = 0; q < cv->w * cv->scale * M92_SCREEN_H * cv->scale; q++) {
+			const uint32_t c = cv->px[q];
+			cv->px[q] = (((c >> 16) & 0xff) + 0xff) / 2 << 16 | (((c >> 8) & 0xff) + 0xff) / 2 << 8 | ((c & 0xff) + 0xff) / 2;
+		}
+}
+
+void app_wide_effects(App *a, uint32_t *rgb, int scale)
+{
+	if (!shown_super) return;
+	shown_super = false;
+	const int pw = a->m->nv->pw;
+	const Canvas cv = { rgb, pw, (pw - M92_SCREEN_W) / 2, scale };
+	super_effects(a, &cv);
+}
+
+/* Plus's own marks on the picture: each player's super bar (in the manner of the game's health bar, under
+ * the player's panel, below its score: (ox + step * player, oy) is its left end), and the EX special attack: the
+ * picture white for a moment as it begins, shaken, its name (about (cx, cy)), and more of whatever the
+ * character's special attack brings on: each beaver, penguin or cart of the game's is drawn again to the
+ * other side of the player and further out, and Rufio's cart trails fire. (All of it is drawn over the
+ * finished picture: the game itself knows nothing of it. Its blows are Plus's, in plus.c.) */
+static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int cx, int cy, bool at_hud, bool wide_after)
+{
+	if (!a->m || !a->sess.plus.on || !a->sess.plus.moves) return;
+	M92 *m = a->m;
+	const int in = game_active_players(m);
+	const int super = plus_super(m);
+	/* the move's effects on the picture: on a wider picture they go right across it (app_wide_effects, once it is made) */
+	shown_super = wide_after && m->nv && m->nv->pw > M92_SCREEN_W && m->renderer != M92_RENDER_BOARD;
+	if (!shown_super) {
+		const Canvas cv = { fb, M92_SCREEN_W, 0, 1 };
+		super_effects(a, &cv);
 	}
 	/* the bars: as the health bar above them is drawn (a light edge, the fill dark, bright, white, bright, dark, a
 	 * light edge, a shadow), in gold; full, it flashes */
@@ -1458,11 +1529,6 @@ static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int
 				if (at_hud) hud_mask[Y * M92_SCREEN_W + X] = 1;   /* (with its player's half of the HUD, spread to the edges) */
 			}
 	}
-	if (super > PLUS_SUPER_FRAMES - 10)   /* as it begins: the picture goes white for a moment */
-		for (int q = 0; q < M92_SCREEN_W * M92_SCREEN_H; q++) {
-			const uint32_t c = fb[q];
-			fb[q] = (((c >> 16) & 0xff) + 0xff) / 2 << 16 | (((c >> 8) & 0xff) + 0xff) / 2 << 8 | ((c & 0xff) + 0xff) / 2;
-		}
 	if (super && (super > 40 || (super & 4))) {
 		const char *t = "EX SPECIAL ATTACK";
 		overlay_text(fb, M92_SCREEN_W, M92_SCREEN_H, cx - 3 * (int)strlen(t), cy, t, 0xffffff);
@@ -1776,6 +1842,63 @@ static void dump_sprites(App *a)
 }
 
 static bool headless_practice;
+/* HOOK_DEBUG_GROUND: each time the camera comes to rest somewhere new, the wide picture to a file (ground_SCENE_CAMERA.ppm) with
+ * the game's map of the ground over it: where a player cannot stand, red; where only the enemies cannot, yellow */
+static void debug_ground(App *a, int frame)
+{
+	static int was = -1, still;
+	static bool done[16][256];
+	const M92 *m = a->m;
+	const int cam = (int16_t)(m->ram[0x64] | m->ram[0x65] << 8), scene = m->ram[0x2e] & 15;
+	if (!game_in_stage(m) || !m->nv || !m->nv->margin) return;
+	if (cam != was) { was = cam; still = 0; return; }
+	if (++still != 90 || done[scene][(cam >> 4) & 255]) return;
+	done[scene][(cam >> 4) & 255] = true;
+	static uint32_t wide[NV_MAX_W * M92_SCREEN_H], shown[M92_SCREEN_W * M92_SCREEN_H];
+	debug_shown(a, shown, 0);
+	app_wide_picture(a, shown, wide);
+	const int pw = m->nv->pw, mg = (pw - M92_SCREEN_W) / 2;
+	const uint32_t seg = (uint32_t)(m->ram[0x3e] | m->ram[0x3f] << 8) << 4;
+	for (int y = 64; y < 224; y++)
+		for (int x = 0; x < pw; x++) {
+			const int X = ng_wide_ground_x(scene, cam, x - mg + 96), Y = 376 - y;
+			const unsigned bx = ((unsigned)(cam + X) >> 1 & 0xfc) + ((((unsigned)~Y >> 3) & 0x3f) << 8);
+			const uint8_t *vp = &m->vram[(seg + bx + 2) & 0xfffe];   /* (kept in the playfield's attributes) */
+			const unsigned v = vp[0] | vp[1] << 8;
+			const uint32_t c = v & 0x2000 ? (v & 0x1000 ? 0 : 0xffff00) : 0xff0000;
+			uint32_t *d = &wide[y * pw + x];
+			if (c && ((x ^ y) & 1)) *d = c;
+		}
+	char path[1100];
+	snprintf(path, sizeof(path), "%s/ground_%02d_%04d.ppm", dump_dir, scene, cam);
+	write_ppm(path, wide, pw, M92_SCREEN_H);
+	printf("ground %d scene %d cam %d lock %d back %d\n", frame, scene, cam, (int16_t)(m->ram[0xa5da] | m->ram[0xa5db] << 8), (int16_t)(m->ram[0x7e] | m->ram[0x7f] << 8));
+}
+
+/* HOOK_DEBUG_COMINGS: each enemy's first and last frame, and where it was then (its X; the arcade's picture is 96 to 415), and
+ * the farthest each player has been: does anyone come or go in sight of a wider picture? */
+static void debug_comings(const M92 *m, int frame)
+{
+	static struct { bool here; int x, type; } was[0x100];
+	static GameActor act[GAME_MAX_ACTORS];
+	bool now[0x100] = { false };
+	const int n = game_in_stage(m) ? game_actors(m, act, GAME_MAX_ACTORS) : 0;
+	const int cam = (int16_t)(m->ram[0x64] | m->ram[0x65] << 8);
+	for (int i = 0; i < n; i++) {
+		if (act[i].player >= 0) continue;
+		const int s = (int)(act[i].obj >> 8) & 0xff;
+		now[s] = true;
+		if (!was[s].here) printf("in %d scene %d cam %d slot %d type %d x %d y %d z %d %s\n", frame, m->ram[0x2e], cam, s, act[i].type, act[i].x, act[i].y, act[i].z, act[i].state);
+		else if (was[s].x - act[i].x > 40 || act[i].x - was[s].x > 40) printf("jump %d scene %d cam %d slot %d type %d x %d to %d %s\n", frame, m->ram[0x2e], cam, s, act[i].type, was[s].x, act[i].x, act[i].state);
+		was[s].x = act[i].x;
+		was[s].type = act[i].type;
+	}
+	for (int s = 0; s < 0x100; s++) {
+		if (was[s].here && !now[s] && n) printf("out %d scene %d cam %d slot %d type %d x %d\n", frame, m->ram[0x2e], cam, s, was[s].type, was[s].x);
+		was[s].here = now[s];
+	}
+}
+
 static int run_headless(App *a, int frames, const char *dump)
 {
 	colors_keep_file();
@@ -1783,13 +1906,14 @@ static int run_headless(App *a, int frames, const char *dump)
 	if (watch_hi) m92_watch(a->m, watch_lo, watch_hi, watch_reads, on_watch);
 	a->m->no_tunes = headless_no_music != 0;
 	if (headless_practice) {
+		if (widescreen_arg > 0) a->cfg.widescreen = widescreen_arg >= app_wide_margin(WIDE_16_9) ? WIDE_16_9 : WIDE_16_10;
 		if (!practice_begin(a)) { fprintf(stderr, "practice: could not set up\n"); return 1; }
 		if (getenv("HOOK_PRACTICE_VALIDATE")) { practice_validate(a); return 0; }
 		if (getenv("HOOK_PRACTICE_COMBO")) practice_combo_select(a, atoi(getenv("HOOK_PRACTICE_COMBO")));   /* (tests: the combo tried) */
 		if (getenv("HOOK_PRACTICE_RECTEST")) practice_record_toggle(a);   /* (tests: the demo below, recorded) */
 		if (getenv("HOOK_PRACTICE_DEMO")) { practice_combo_select(a, atoi(getenv("HOOK_PRACTICE_DEMO"))); practice_demo_start(a); }
 	} else {
-		if (widescreen_arg > 0) { a->sess.plus.wide = (uint8_t)widescreen_arg; plus_clamp(&a->sess.plus); }   /* (and the game's rule with it) */
+		if (widescreen_arg > 0) { a->sess.plus.wide = (uint8_t)widescreen_arg; plus_today(&a->sess.plus); plus_clamp(&a->sess.plus); }   /* (and the game's rule with it) */
 		if (no_slowdown_arg) a->sess.plus.no_slowdown = 1;
 		if (a->sess.plus.on || a->sess.training || a->sess.plus.wide || a->sess.plus.no_slowdown) { plus_install(a->m, a->roms.maincpu, &a->sess.plus); m92_reset(a->m); }
 	}
@@ -1839,6 +1963,8 @@ static int run_headless(App *a, int frames, const char *dump)
 		if (widescreen_arg >= 0) app_wide_apply(a, widescreen_arg);
 		app_game_frame(a);
 		hiscore_update(a, false);
+		if (getenv("HOOK_DEBUG_COMINGS")) debug_comings(a->m, i + 1);
+		if (getenv("HOOK_DEBUG_GROUND")) debug_ground(a, i + 1);
 		if (freeze_check(a, i + 1, dump_dir)) break;
 		if (getenv("HOOK_TILE_LOG") && a->m->nv && a->m->nv->drawn_bands) {   /* debug: where on screen each changed tile is */
 			static uint8_t prevv[0x10000];
@@ -1890,7 +2016,7 @@ static int run_headless(App *a, int frames, const char *dump)
 					static uint32_t shown[M92_SCREEN_W * M92_SCREEN_H];
 					memcpy(shown, a->m->frame_rgb, sizeof(shown));
 					if (app_show(a)) game_draw_overlay(a->m, shown, app_show(a));
-					practice_art_draw(a, shown);
+					practice_art_draw(a, shown, NULL);
 					write_ppm(path, shown, M92_SCREEN_W, M92_SCREEN_H);
 				} else if (getenv("HOOK_DEBUG_SHOW")) {   /* debug: with the training overlay (its flags, as a number) */
 					static uint32_t shown[M92_SCREEN_W * M92_SCREEN_H];
@@ -1983,8 +2109,8 @@ static int run_headless(App *a, int frames, const char *dump)
 				if (video_follow) overlay_text(shown, M92_SCREEN_W, M92_SCREEN_H, (int)follow_x + (FOLLOW_W - 6 * (int)strlen(t)) / 2, FOLLOW_Y + 6, t, 0xffe040);
 				else overlay_text(shown, M92_SCREEN_W, M92_SCREEN_H, (M92_SCREEN_W - 6 * (int)strlen(t)) / 2, 40, t, 0xffe040);
 			}
-			if (video_follow) plus_marks(a, shown, (int)follow_x + 6, FOLLOW_Y + 150, 70, (int)follow_x + FOLLOW_W / 2, FOLLOW_Y + 18, false);
-			else plus_marks(a, shown, 25, PLUS_BAR_Y, 80, M92_SCREEN_W / 2, 52, true);
+			if (video_follow) plus_marks(a, shown, (int)follow_x + 6, FOLLOW_Y + 150, 70, (int)follow_x + FOLLOW_W / 2, FOLLOW_Y + 18, false, false);
+			else plus_marks(a, shown, 25, PLUS_BAR_Y, 80, M92_SCREEN_W / 2, practice_on() ? 88 : 52, true, false);   /* (a video is 4:3 always) */
 			colors_draw(a, shown);
 			for (int q = 0; q < M92_SCREEN_W * M92_SCREEN_H; q++) shown[q] |= 0xff000000u;
 			if (video_follow) {
@@ -2162,6 +2288,7 @@ int main(int argc, char **argv)
 			uint64_t seed = 0;
 			if (seed_text[0] && !plus_seed_parse(seed_text, &seed)) { fprintf(stderr, "not a seed: %s\n", seed_text); return 1; }
 			plus_set_seed(r, seed);
+			plus_today(r);
 			plus_clamp(r);
 		}
 		else if (!strcmp(argv[i], "--practice") && i + 1 < argc) {

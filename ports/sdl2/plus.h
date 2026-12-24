@@ -19,7 +19,9 @@ typedef struct PlusRules {
 	uint8_t enemy_damage;   /* what their hits take: 0 as in the arcade, 1-2 more */
 	uint8_t enemy_haste;    /* how soon they make up their minds: 0 as in the arcade, 1-2 sooner */
 	uint8_t player_power;   /* what the players' hits take: 0 as in the arcade, 1-2 more, 3 less */
-	uint8_t moves;          /* 1: the new moves and longer combos */
+	uint8_t moves : 4;      /* 1: the new moves and longer combos */
+	uint8_t prompt : 4;     /* 1 (0.7.0): a new move begins in the frame it is due, however busy the board is (0: it waits for a frame
+	                         * that ends elsewhere than in the player's own work, for the replays made so) */
 	uint8_t team;           /* 1: team moves */
 	uint8_t boss_rush;      /* 1: the boss rush instead of the game's stages */
 	uint8_t random;         /* the randomizer: RND_* bits (none: off; see plus_random.h) */
@@ -28,7 +30,8 @@ typedef struct PlusRules {
 	                         * puts them; up to NG_WIDE_MOST). Kept even when `on` is 0: it is not one of Plus's rules */
 	uint8_t no_slowdown : 1;   /* 1: the main CPU fast enough that the game never drops a frame (PLUS_NO_SLOWDOWN_SPEED
 	                         * times the board's). Kept even when `on` is 0, as `wide` (the same byte: old replays have it 0) */
-	uint8_t spare : 1;
+	uint8_t wide_full : 1;     /* 1 (0.7.0): the game's own limits at the edges are moved out with the picture, so the arrivals come from
+	                         * wholly outside it and the players can walk all of it (0: as before, for the replays made then) */
 } PlusRules;
 /* (16 bytes in replays and in the online settings) */
 typedef char plus_rules_size_check[sizeof(PlusRules) == 16 ? 1 : -1];
@@ -56,6 +59,7 @@ extern void (*plus_install_hook)(uint8_t *program, const uint8_t *rom);
 
 uint64_t plus_seed(const PlusRules *r);
 void plus_set_seed(PlusRules *r, uint64_t seed);
+void plus_today(PlusRules *r);                               /* a game begun now: by today's ways of the port, not those old replays keep */
 void plus_new_seed(PlusRules *r);                            /* a seed nobody chose */
 void plus_seed_text(uint64_t seed, char out[10]);            /* "K7Q2-XM9": what to tell a friend */
 bool plus_seed_parse(const char *text, uint64_t *seed);      /* the same back (any case; O for 0, I and L for 1; the dash optional) */

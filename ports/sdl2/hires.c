@@ -61,17 +61,19 @@ const uint32_t *hires_picture(App *a, const uint32_t *shown, int scale, int *w, 
 	for (int i = 0; i < W * H; i++) hi_rgb[i] = lut[hi_index[i]];
 	uint32_t *pic = hi_rgb;
 	if (a->cfg.filter == HIRES_SOFT) { soften(hi_rgb, W, H, hi_soft); pic = hi_soft; }
+	if (shown) app_wide_effects(a, pic, scale);
 	/* what was drawn over the picture at 1x */
 	if (shown)
 		for (int y = 0; y < M92_SCREEN_H; y++)
 			for (int x = 0; x < M92_SCREEN_W; x++) {
 				const int i = y * M92_SCREEN_W + x;
-				if (shown[i] == m->frame_rgb[i]) continue;
+				if (shown[i] == m->frame_rgb[i] && !app_wide_marked(x, y)) continue;
 				for (int yy = 0; yy < scale; yy++) {
 					uint32_t *d = pic + (y * scale + yy) * W + app_wide_x(a, x, y) * scale;
 					for (int xx = 0; xx < scale; xx++) d[xx] = shown[i];
 				}
 			}
+	if (shown) app_wide_boxes(a, pic, scale);
 	*w = W;
 	*h = H;
 	return pic;

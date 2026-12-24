@@ -62,6 +62,18 @@ static const char *scene_names[SCENES] = {
 	"Pirate Town", "The Tavern", "The Harbour", "The Jungle", "The Cave", "The Ship's Deck", "The Mast",
 	"The Palm Forest", "The Frozen Sea", "The Grand Hall", "The Gallery", "Hook's Cabin", "The Crocodile Clock",
 	"The Waterfront", "The Shipyard", "The Hold" };
+/* The scenes to practise in: those whose floor is open from one side of the picture to the other where practice stops, at any
+ * width. (Left out: the Harbour, its fence in front of the fighters; the Cave, a ledge; the Mast, the Grand Hall, Hook's
+ * Cabin and the Crocodile Clock, which begin at a wall.) */
+static const uint8_t open_scenes[] = { 0, 1, 3, 5, 7, 8, 10, 13, 14, 15 };
+#define OPEN_SCENES ((int)sizeof(open_scenes))
+static int open_index(int scene)
+{
+	for (int i = 0; i < OPEN_SCENES; i++) if (open_scenes[i] == scene) return i;
+	return -1;
+}
+int practice_scene(int scene) { return open_index(scene) >= 0 ? scene : 5; }
+
 /* The training dummy: a robed pirate (the third sort's first rank). He waits standing, where the first sort
  * crouches now and then, and can be thrown, where the fourth cannot; every preset combo lands on him. */
 #define DUMMY_KIND 6
@@ -97,7 +109,7 @@ const char *practice_item_help(int item)
 {
 	static const char *help[PR_SETUP_ITEMS] = {
 		"Who you play as.",
-		"Where you practise: any scene of the game. You face a training dummy who stands still, never attacks and cannot be beaten.",
+		"Where you practise: the game's scenes with an open floor. You face a training dummy who stands still, never attacks and cannot be beaten.",
 		"The arcade's moves, or Plus's (the combo routes, the roll, the EX Special Attack).",
 		"The buttons you press, newest at the top, with how many frames each was held.",
 		"With Plus's moves: the super bar is kept full, for the EX Special Attack.",
@@ -110,7 +122,7 @@ void practice_item_step(PracticeSetup *s, int item, int dir)
 	const int d = dir < 0 ? -1 : 1;
 	switch (item) {
 	case PR_CHARACTER: s->character = (s->character + 5 + d) % 5; s->combo = 0; break;
-	case PR_SCENE: s->scene = (s->scene + SCENES + d) % SCENES; break;
+	case PR_SCENE: s->scene = open_scenes[(open_index(practice_scene(s->scene)) + OPEN_SCENES + d) % OPEN_SCENES]; break;
 	case PR_MOVES: s->moves = !s->moves; s->combo = 0; break;
 	case PR_INPUTS: s->inputs = !s->inputs; break;
 	case PR_BAR: s->bar = !s->bar; break;
@@ -236,8 +248,9 @@ static uint16_t still_hit;
 
 static bool player_resting(const M92 *m);
 
-static void bring_back(M92 *m)
+static void bring_back(const App *a)
 {
+	M92 *m = a->m;
 	GameActor op[LIST_MAX];
 	if (opponents(m, op, LIST_MAX) < 1) return;
 	const uint32_t o = op[0].obj & 0xffff;
@@ -247,11 +260,12 @@ static void bring_back(M92 *m)
 	still_x = op[0].x; still_y = op[0].y; still_hit = hit;
 	const int px = (int16_t)r16(m, 0x8500 + 0x22), py = (int16_t)r16(m, 0x8500 + 0x26);
 	const int dx = op[0].x - px, dy = op[0].y - py;
-	const bool off = op[0].x < 112 || op[0].x > 400, moved = op[0].x != put_x || op[0].y != put_y;
+	const int edge = app_wide_margin(a->cfg.widescreen);   /* (the picture wider by this at either side) */
+	const bool off = op[0].x < 112 - edge || op[0].x > 400 + edge, moved = op[0].x != put_x || op[0].y != put_y;
 	const bool away = off || (moved && (dx > 110 || dx < -110 || dy > 48 || dy < -48));
 	if (still_for < BACK_AFTER || !away || !player_resting(m)) return;
 	int side = (m->ram[0x8500 + 0x16] & 2) ? -1 : 1;   /* (where the player faces, if there is room) */
-	if (px + side * 46 < 112 || px + side * 46 > 400) side = -side;
+	if (px + side * 46 < 112 - edge || px + side * 46 > 400 + edge) side = -side;
 	const int x = px + side * 46;
 	w16(m, o + 0x22, (uint16_t)x);
 	w16(m, o + 0x26, (uint16_t)py);
@@ -275,7 +289,7 @@ static void hold(App *a)
 		 * won first); both are the place practice began at, so the scene never moves on. */
 		w16(m, 0xa5da, lock_scroll);
 		w16(m, 0x7e, lock_scroll);
-		bring_back(m);
+		bring_back(a);
 	}
 	if (cur.moves && cur.bar) plus_bar_fill(m, 0);
 	/* a combo with the EX Special Attack in it: the super bar full again once it has been spent (the bar is the
@@ -356,6 +370,7 @@ static bool set_up(App *a)
 
 bool practice_begin(App *a)
 {
+	a->cfg.practice.scene = practice_scene(a->cfg.practice.scene);   /* (settings from when every scene was offered) */
 	cur = a->cfg.practice;
 	mine_load(a);
 	choose_kinds();
@@ -369,6 +384,8 @@ bool practice_begin(App *a)
 	r.random = 0; r.team = 0;
 	r.moves = (uint8_t)(cur.moves ? 1 : 0);
 	r.on = 1;
+	r.wide = (uint8_t)app_wide_margin(a->cfg.widescreen);   /* (the game's limits at the edges out with the picture) */
+	plus_today(&r);
 	a->sess.plus = r;
 	a->sess.training = true;
 	a->sess.ra = false;
@@ -419,6 +436,11 @@ static void my_state(const M92 *m, char out[8])
 	t[6] = 0;
 	const char *from = t[0] == 'P' && t[1] >= '1' && t[1] <= '5' ? t + 2 : t;
 	snprintf(out, 8, "%s", from);
+	/* Holding someone (walked into), a blow while holding, and the throw: by the player's state (+0x4e), as the names are
+	 * not the same for all five: most go on walking by name while they hold, and Thudbutt throws under no name at all */
+	const uint8_t doing = m->ram[ME + 0x4e];
+	if (doing == 0x04) snprintf(out, 8, "%s", !strcmp(out, "LEN2") || !strcmp(out, "LKAT") ? "KNEE" : "LOCK");
+	else if (doing == 0xd0) snprintf(out, 8, "NAGE");
 	for (int n = (int)strlen(out); n > 0 && out[n - 1] == ' '; n--) out[n - 1] = 0;
 }
 
@@ -479,12 +501,19 @@ typedef struct { char name[48]; int n; CStep step[MAX_STEPS]; int character, mov
 /* (Rufio's combo has one hit more: his third comes twice, and a route begins at the second of them) */
 #define HITS "A:SUB1,A:LEN1,A:LEN2"
 #define HITS_R "A:SUB1,A:LEN1,A:LEN2,A:LEN2"
-/* (every one at least three hits) */
 static const struct { uint8_t plus, who; const char *text; } presets[] = {
 	{ 0, NOT_RUFIO, "Four-Hit Combo|" HITS ",A:" FINISH },
 	{ 0, RUFIO, "Five-Hit Combo|" HITS_R ",A:" FINISH },
-	/* (not a combo into a toss: after blows the game throws only on the one frame the dummy comes free; not the dives
-	 * in: the dive knocks him out of reach of the rest; and some only for those whose Special or EX
+	/* (into a throw: after the second blow, attack with the stick up or down throws them, where without it comes the third.
+	 * Walked into, they are held: then attack strikes (the second blow ends the hold), and attack with the stick to either side throws. Thudbutt's blows
+	 * in a hold have no name of their own: they are the hold again) */
+	{ 0, ALL, "Hits into a Throw|A:SUB1,A:LEN1,UA:NAGE" },
+	{ 0, ALL, "Grab and Throw|F~:LOCK,FA:NAGE" },
+	{ 0, 0x0f, "Grab, Hit, Throw|F~:LOCK,A:KNEE,FA:NAGE" },
+	{ 0, 0x10, "Grab, Hit, Throw|F~:LOCK,A:LOCK,FA:NAGE" },
+	{ 0, 0x07, "Grab and Two Hits|F~:LOCK,A:KNEE,A:KNEE" },
+	{ 0, 0x10, "Grab and Two Hits|F~:LOCK,A:LOCK,A:LOCK" },
+	/* (not the dives in: the dive knocks him out of reach of the rest; and some only for those whose Special or EX
 	 * Special Attack comes soon enough, the second blow having landed, to catch him before he is free again) */
 	{ 0, 0x0d, "Two Hits into a Special|A:SUB1,A:LEN1,AJ:KAIH" },
 	{ 1, NOT_RUFIO, "Rush Route|" HITS ",FA:STRNG1,A:STRNG2,A:LAUNCH" },
@@ -745,7 +774,7 @@ static int next_combo(const App *a)
  *   the WRONG BUTTON. Moves that follow on by themselves (no press of their own) are left alone.
  * The combo is landed when the last step's blow connects. The same judge, with its state, follows the demo's
  * search (see search_from), so the demo only shows combos that are combos. */
-static bool needs_hit(const CStep *st) { return st->match[0] != 0; }
+static bool needs_hit(const CStep *st) { return st->match[0] != 0 && !(!strcmp(st->match, "LOCK") && !strchr(st->keys, 'A')); }   /* (not a jump, nor taking hold) */
 
 /* the first step begun that has not connected (or the steps begun, if all have) */
 static int first_unhit(const Judge *j, const Combo *c)
@@ -1255,7 +1284,7 @@ void practice_view(const App *a, PracticeView *v)
 		v->nsteps = show->n < PV_STEPS ? show->n : PV_STEPS;
 		for (int i = 0; i < v->nsteps; i++) {
 			snprintf(v->step[i].keys, sizeof(v->step[i].keys), "%s", show->step[i].keys);
-			v->step[i].label = move_label(show->step[i].match);
+			v->step[i].label = !strcmp(show->step[i].match, "LOCK") && strchr(show->step[i].keys, 'A') ? "Hit" : move_label(show->step[i].match);
 			v->step[i].hold = show->step[i].hold != 0;
 		}
 	}
@@ -1285,7 +1314,7 @@ static const char *move_label(const char *match)
 {
 	static const struct { const char *name, *label; } names[] = {
 		{ "SUB1", "Hit 1" }, { "LEN1", "Hit 2" }, { "LEN2", "Hit 3" }, { FINISH, "Finisher" }, { "TOD1", "Finisher" },
-		{ "TDO1", "Finisher" }, { "TODO", "Finisher" }, { "TDO2", "Finisher" }, { "TOD2", "Finisher" }, { "NAGE", "Toss" },
+		{ "TDO1", "Finisher" }, { "TODO", "Finisher" }, { "TDO2", "Finisher" }, { "TOD2", "Finisher" }, { "NAGE", "Throw" }, { "LOCK", "Grab" }, { "KNEE", "Hit" },
 		{ "JAT1", "Jump Attack" }, { "JAT2", "Diving Attack" }, { "JAT3/JUDA/DEND", "Landing Special" }, { "JAT3", "Landing Special" },
 		{ "JUDA", "Landing Special" }, { "DEND", "Landing Special" }, { "KAIH", "Special Attack" }, { "STRNG1", "Rush 1" },
 		{ "STRNG2", "Rush 2" }, { "LAUNCH", "Launcher" }, { "AIR 1", "Air 1" }, { "AIR 2", "Air 2" }, { "AIR 3", "Air 3" },

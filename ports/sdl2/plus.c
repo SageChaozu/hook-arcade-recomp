@@ -129,9 +129,16 @@ void plus_clamp(PlusRules *r)
 		if (opt_get(r, o) >= choices[o]) opt_set(r, o, 0);
 	r->team = 0;   /* (the team move, the rally, is switched off for now: see plus_frame) */
 	if (r->wide > NG_WIDE_MOST) r->wide = NG_WIDE_MOST;
-	r->spare = 0;
+	if (!r->wide) r->wide_full = 0;
+	r->prompt = r->on && r->moves && r->prompt ? 1 : 0;
 	r->random &= (uint8_t)~RND_UNUSED;   /* (settings saved when the scenery colours were an option) */
 	r->seed[4] &= 7;
+}
+
+void plus_today(PlusRules *r)
+{
+	r->wide_full = r->wide ? 1 : 0;
+	r->prompt = r->on && r->moves ? 1 : 0;
 }
 
 const char *plus_option_name(int option)
@@ -508,20 +515,30 @@ static void rush_health(uint8_t *p, const uint8_t *rom)
 	}
 }
 
+/* widescreen, in the private program: the arrivals, and with today's rule the limits at the edges */
+static void install_wide(const PlusRules *r)
+{
+	const int moved = ng_wide_arrivals(program, r->wide, r->wide_full);
+	if (moved < 0) fprintf(stderr, "widescreen: the arrivals were not found in this program\n");
+	const int limits = r->wide_full ? ng_wide_limits(program, r->wide) : 0;
+	if (limits < 0) fprintf(stderr, "widescreen: the limits were not found in this program\n");
+	if (getenv("HOOK_PLUS_DEBUG")) fprintf(stderr, "widescreen: %d arrivals and %d limits moved %d dots out\n", moved, limits, r->wide);
+}
+
 void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 {
 	memset(m->mod, 0, sizeof(m->mod));
 	m92_set_main_speed(m, r->no_slowdown ? PLUS_NO_SLOWDOWN_SPEED : 1);
 	{   /* widescreen: the actors that come in at the edges, on their first run */
 		const uint32_t entry = game_actor_code(rom);
-		ng_wide_hook(m, ((entry >> 16) << 4) + (entry & 0xffff), r->wide);
+		ng_wide_hook(m, ((entry >> 16) << 4) + (entry & 0xffff), r->wide, r->wide_full);
 	}
 	if (!r->on) {
 		plus_art_reset();
 		m92_set_sound_clock(m, 1, 1);
 		if (!r->wide) { m92_set_program(m, rom); return; }
 		memcpy(program, rom, sizeof(program));
-		{ const int moved = ng_wide_arrivals(program, r->wide); if (moved < 0) fprintf(stderr, "widescreen: the arrivals were not found in this program\n"); else if (getenv("HOOK_PLUS_DEBUG")) fprintf(stderr, "widescreen: %d arrivals moved %d dots out\n", moved, r->wide); }
+		install_wide(r);
 		m92_set_program(m, program);
 		return;
 	}
@@ -568,7 +585,7 @@ void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 					rd16(program, COMBO_TABLES + 4u * (unsigned)ch + 2), rd16(program, COMBO_TABLES + 4u * (unsigned)ch));
 	}
 	if (r->random & RND_ANY) plus_random_install(program, rom, r);
-	if (r->wide && ng_wide_arrivals(program, r->wide) < 0) fprintf(stderr, "widescreen: the arrivals were not found in this program\n");
+	if (r->wide) install_wide(r);
 	if (plus_install_hook) plus_install_hook(program, rom);   /* (practice: the scene's arrivals) */
 	m92_set_program(m, program);
 	if (r->moves) m92_set_program_extra(m, program + ((uint32_t)PLUS_ART_SEG << 4));   /* (the new scripts: see plus_art.h) */
@@ -666,6 +683,16 @@ int plus_rally(const M92 *m, int *players)
 static bool obj_busy(const M92 *m, uint32_t obj)
 {
 	return m->main.sr[3] == (uint16_t)(0xe000u + ((obj & 0xffffu) >> 4));
+}
+
+/* The same, seen through the calls: while the game works on an object its data segment is now and then another for a
+ * moment, the object's own on the stack (or, at 0040:A754, in DX) */
+static bool obj_in_work(const M92 *m, uint32_t obj)
+{
+	const uint16_t seg = (uint16_t)(0xe000u + ((obj & 0xffffu) >> 4));
+	if (m->main.sr[3] == seg || m->main.rw[2] == seg) return true;
+	for (uint32_t a = m->main.rw[4]; a < 0xffff; a++) if ((m->ram[a] | m->ram[a + 1] << 8) == seg) return true;
+	return false;
 }
 
 /* The extra moves as they were before 0.6.2, freezes and all: only while a replay made then plays (replay.c), so that
@@ -826,9 +853,34 @@ static void pop(M92 *m, int s, uint32_t obj, int p, bool left, int vz, int vx, b
 	if (counted) m->mod[MOD_JCOUNT + k]++;
 }
 
+static void plus_work(M92 *m, const PlusRules *r);
+
+/* The board's frame often ends in the middle of the game's work on a player, and in a fight it can do so frame after
+ * frame: a move that waited for one that did not came late, or after its chance was gone (0.6.2, 0.6.3). So when it is
+ * at one of the players now, what Plus does is done a few lines on, as soon as the game has finished with them. (By
+ * line 200 at the latest: the game reads the buttons at the end of the picture.) */
+static PlusRules held_rules;
+static bool plus_line(M92 *m)
+{
+	if (m->scanline < 200)
+		for (int p = 0; p < GAME_PLAYERS; p++) if (obj_in_work(m, 0x8500u + 0x100u * (unsigned)p)) return false;
+	m->line_call = NULL;
+	plus_work(m, &held_rules);
+	return true;
+}
+
 void plus_frame(M92 *m, const PlusRules *r)
 {
+	m->line_call = NULL;
 	if (!r->on) return;
+	if (!r->prompt) { plus_work(m, r); return; }
+	held_rules = *r;
+	if (!plus_line(m)) m->line_call = plus_line;
+}
+
+static void plus_work(M92 *m, const PlusRules *r)
+{
+	const int edge = r->wide_full ? r->wide : 0;   /* (the picture wider by this at either side) */
 	if (r->boss_rush && game_running(m) && !memcmp(&m->ram[0x0a], "TSRAET", 6)) {
 		/* the map before a stage ("STARTE"): the scene to come is the stage's last */
 		static const uint8_t last_of[15] = { 1, 1, 3, 3, 6, 6, 6, 8, 8, 11, 11, 11, 14, 14, 14 };
@@ -1027,8 +1079,8 @@ void plus_frame(M92 *m, const PlusRules *r)
 					if (step > DRAW_STEP) step = DRAW_STEP;
 					if (step > 0) {
 						int nx = px + (left ? -step : step);
-						if (nx < 104) nx = 104;
-						if (nx > 408) nx = 408;
+						if (nx < 104 - edge) nx = 104 - edge;
+						if (nx > 408 + edge) nx = 408 + edge;
 						w16(m, obj + 0x22, (uint16_t)nx);
 					}
 					if (bdy) w16(m, obj + 0x26, (uint16_t)(py + (bdy > 0 ? 1 : -1)));
@@ -1180,7 +1232,7 @@ void plus_frame(M92 *m, const PlusRules *r)
 				if (!(blasting & (1u << p))) continue;
 				const uint32_t by = 0x8500u + 0x100u * (unsigned)p;
 				const int ex = (int16_t)r16(m, obj + 0x22);
-				if (ex < 88 || ex > 424) break;   /* (not on the screen) */
+				if (ex < 88 - edge || ex > 424 + edge) break;   /* (not on the screen) */
 				/* (one it would finish is finished as it lands, as the game finishes one thrown; one that cannot be
 				 * thrown, a boss, is left the last of its health for a blow to take) */
 				const bool thrown = fly(m, s, obj, by, ex < (int16_t)r16(m, by + 0x22));
@@ -1285,8 +1337,8 @@ void plus_frame(M92 *m, const PlusRules *r)
 					x += (e[2] & 1) ? -step : step;
 					if (h > 150 && vz > 0) vz = 0;   /* (hit after hit from below, it goes no higher than this) */
 				}
-				if (x < 96) x = 96;
-				if (x > 416) x = 416;
+				if (x < 96 - edge) x = 96 - edge;
+				if (x > 416 + edge) x = 416 + edge;
 				w16(m, obj + 0x22, (uint16_t)x);
 				w16(m, obj + 0x26, (uint16_t)y);
 				w16(m, obj + 0x5e, 0);

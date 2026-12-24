@@ -683,6 +683,7 @@ void m92_run_frame(M92 *m)
 	m->frame_ready = false;
 	while (m->frame_time < FRAME_ATTOS) {
 		fire_due(m, m->frame_time);
+		if (m->line_call && m->line_call(m)) m->line_call = NULL;
 		int64_t target = next_event_time(m);
 		if (target > FRAME_ATTOS) target = FRAME_ATTOS;
 		if (target <= m->frame_time) {
@@ -765,6 +766,7 @@ void m92_state_load(M92 *m, const uint8_t *in)
 	m->main.code_hi = keep.code_hi;
 	m->main.on_interp_miss = keep.on_interp_miss;
 	m->main.hook_pc = keep.hook_pc;
+	m->main.hook_pc2 = keep.hook_pc2;
 	m->main.on_hook = keep.on_hook;
 	m->main.hook_ctx = keep.hook_ctx;
 	m->main.ext = keep.ext;

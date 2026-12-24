@@ -36,6 +36,7 @@ typedef struct PracticeSetup {
 struct App;
 struct UiCanvas;
 void practice_defaults(PracticeSetup *s);
+int practice_scene(int scene);   /* the scene, or if practice does not offer it, one it does */
 const char *practice_item_name(int item);
 const char *practice_item_value(const PracticeSetup *s, int item);
 const char *practice_item_help(int item);
@@ -105,7 +106,8 @@ typedef struct PracticeView {
 } PracticeView;
 void practice_view(const struct App *a, PracticeView *v);
 /* practice_art.c: the panels drawn into the game's picture (320x240, 0x00RRGGBB), after the game's own HUD */
-void practice_art_draw(const struct App *a, uint32_t *fb);
+/* (`mask`, 320x240, may be NULL: where each dot drawn goes on a wider picture, HUD_*) */
+void practice_art_draw(const struct App *a, uint32_t *fb, uint8_t *mask);
 
 void practice_validate(struct App *a);       /* (tests) */
 
