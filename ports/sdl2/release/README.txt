@@ -16,8 +16,13 @@ grab, hit, throw) and only the backgrounds with an open floor.
 PRACTICE starts with a count of 3, 2, 1.
 THE SUPER BUTTON (Plus; it was "Special") does a new move, your SUPER: half the
 super bar, no health. The Special Attack is ATTACK + JUMP; hold them with a full
-bar for the EX SPECIAL ATTACK, which now hits a third harder. The bar is marked
-S, and READY flashes over it when you can do the EX.
+bar for the EX SPECIAL ATTACK, which now hits a third harder and looks it. The
+bar has your hero's emblem and an S, and READY flashes over it when you can do
+the EX.
+PLUS MOVES are redrawn: every combo route hit is a proper strike for its fighter.
+PLAYER COLORS are new: six costumes for each hero that colour coat, trousers, boots
+and hat separately and leave the skin alone. In COLORS you can mix parts from
+different sets and change each part by itself. Your old sets still work.
 ENEMY HEALTH shows every enemy's face, and your name no longer comes up over
 the score each time you come in.
 Replays from older versions play back as they were played.

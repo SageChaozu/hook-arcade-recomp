@@ -34,11 +34,13 @@ struct UiCanvas;
 #define COLOR_BUILT_IN 7        /* the game's own and six made of it */
 #define COLOR_CUSTOMS 8         /* a character's own sets, at the most */
 #define COLOR_SETS (COLOR_BUILT_IN + COLOR_CUSTOMS)
+#define COLOR_PARTS 4           /* the parts of a figure with sixteen colours each (color_parts.h) */
+#define COLOR_N (16 * COLOR_PARTS)
 #define COLOR_POSES 4           /* pictures of a character the editor shows */
 
 typedef struct ColorSet {
 	char name[16];
-	uint16_t c[16];             /* as the board has them: xBBBBBGGGGGRRRRR; [0] is not drawn */
+	uint16_t c[COLOR_N];        /* as the board has them: xBBBBBGGGGGRRRRR; sixteen for each part, whose [0] is not drawn */
 } ColorSet;
 
 void colors_init(struct App *a);                 /* a ROM set is loaded: the built-in sets, and the player's from colors.cfg */
@@ -53,13 +55,20 @@ bool colors_is_custom(int ch, int index);
 ColorSet *colors_edit(int ch, int index);        /* a custom set, to change (NULL: a built-in one) */
 int colors_new(int ch, int from_index);          /* a copy of a set as a new custom one: its index, or -1 (no room) */
 int colors_delete(int ch, int index);            /* a custom set gone: the index to show next */
-/* all of a set's colours (but those that are skin, if `clothes`) turned in hue, brightened or made more vivid by a step */
-void colors_shift(ColorSet *s, int what, int dir, bool clothes);   /* what: 0 hue, 1 brightness, 2 saturation */
+/* the things on a character that can be coloured, by name (the shirt, the boots, the hair ...): each some of a set's colours, dark
+ * to light */
+typedef struct ColorThing { char name[12]; uint8_t n, at[15]; } ColorThing;   /* at: places in ColorSet.c */
+int colors_things(int ch);
+const ColorThing *colors_thing(int ch, int thing);   /* NULL: none */
+/* one thing's colours (thing -1: all but the skin) turned in hue, brightened or made more vivid by a step */
+void colors_shift(ColorSet *s, int ch, int thing, int what, int dir);   /* what: 0 hue, 1 brightness, 2 saturation */
+/* one thing (-1: all) as another set has it */
+void colors_borrow(ColorSet *s, const ColorSet *from, int ch, int thing);
 
 /* ---- in a game ---- */
 void colors_session(struct App *a);                                   /* a game begins: nobody has colours yet */
-void colors_player(struct App *a, int seat, int ch, const uint16_t c[16]);   /* a player's colours from now on (c NULL: the game's own) */
-bool colors_player_get(int seat, int *ch, uint16_t c[16]);            /* false: the game's own */
+void colors_player(struct App *a, int seat, int ch, const uint16_t c[COLOR_N]);   /* a player's colours from now on (c NULL: the game's own) */
+bool colors_player_get(int seat, int *ch, uint16_t c[COLOR_N]);            /* false: the game's own */
 void colors_lut(uint32_t *lut);   /* the seats' own colours over a palette (0x2000 entries of 0x00RRGGBB), as this frame wears them */
 void colors_frame(struct App *a);                                     /* once a frame of the game has been drawn */
 /* the controls of a seat this frame (bits as the board's: right 1, left 2, down 4, up 8, jump 0x40, attack 0x80,
@@ -76,8 +85,9 @@ void colors_replay_back(void);               /* a replay went back: its colours 
 
 /* ---- for the editor ---- */
 /* a character's picture `pose` (0 standing ...) in a set's colours, drawn `scale` times its size with its feet at
- * (x, y) on a canvas; blink: that colour (1-15) shown white instead, to find what it is the colour of */
-void colors_draw_pose(struct App *a, struct UiCanvas *c, int ch, int pose, const uint16_t col[16], int x, int y, int scale, int blink);
+ * (x, y) on a canvas; blink: a colour (its place in the set) shown white instead, to find what it is the colour of;
+ * all of a thing's, if `thing` is not NULL */
+void colors_draw_pose(struct App *a, struct UiCanvas *c, int ch, int pose, const uint16_t col[COLOR_N], int x, int y, int scale, int blink, const ColorThing *thing);
 uint32_t colors_rgb(uint16_t v);             /* 0x00RRGGBB */
 
 #endif

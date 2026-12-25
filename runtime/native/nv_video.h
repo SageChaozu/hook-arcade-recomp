@@ -115,6 +115,9 @@ typedef struct NvFrame {
 /* The planes, as last drawn (NvVideo.pw x M92_SCREEN_H). Each pixel is a key: the palette index (bits 0-12) and
  * what it is (bits 13-14); 0 is "nothing here". */
 #define NV_INDEX 0x1fff
+#define NV_PART_FIRST 0x1000
+#define NV_PART_END 0x1800
+#define NV_PART_INDEX(set, part) (NV_PART_FIRST + ((set) - 32) * 64 + (part) * 16)
 #define NV_PF_BACK (1u << 13)       /* playfields: a pen drawn */
 #define NV_PF_FRONT (2u << 13)      /* ... drawn, and in front of sprites that go behind */
 #define NV_SPR_SET (1u << 13)       /* sprites: a pen drawn */
@@ -147,6 +150,11 @@ typedef struct NvVideo {
 	int hud_spread;                 /* widescreen: the HUD (playfield 0's first NV_HUD_ROWS and last NV_HUD_BOTTOM rows) spread to the edges, in the planes
 	                                 * and wide_index only (the frontend says when: a stage being played) */
 	NvPatch patch;                  /* scenery mended in the left margin (the frontend sets it each frame) */
+	/* sprites of palette sets 32-63 whose tiles have parts (the frontend's: players in colours of their own, each part of the
+	 * figure in sixteen of its own): a dot of a part drawn from one of those sets (bit = set - 32) is given the palette
+	 * index NV_PART_INDEX(set, part) + pen, of the palette's upper half, which the game never uses. NULL: as the board */
+	const uint8_t *const *parts;    /* by tile: 256 parts (0-3), or NULL for a tile of part 0 alone */
+	uint32_t part_sets;
 	NvEdge edge[3];                 /* the scene's ends, by playfield (the frontend sets them each frame; 1 and 2 only) */
 	int drawn_bands;                /* the bands of the frame last drawn (still in `frame` until the next capture) */
 	uint16_t wide_index[NV_MAX_W * M92_SCREEN_H];   /* the frame, pw wide (when margin > 0) */

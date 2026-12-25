@@ -22,8 +22,18 @@
 enum { L_MAIN, L_SETTINGS, L_ONLINE, L_HOST, L_JOIN_CODE, L_JOIN, L_ENDED, L_NEED_ROM, L_PLAY, L_PLUS, L_TRAINING, L_SCORES, L_COLORS, L_RANDOM, L_PRACTICE, L_RA, L_ARCADE, L_RAPOP };
 /* the colour editor: the character, which of its sets, which of the sixteen colours, and whether a change to all
  * of them leaves the skin alone */
-static int ed_ch, ed_set, ed_pen = 1, ed_clothes = 1;
-enum { EC_CHAR, EC_SET, EC_NEW, EC_NAME, EC_PART, EC_RED, EC_GREEN, EC_BLUE, EC_SCOPE, EC_HUE, EC_BRIGHT, EC_SAT, EC_DELETE, EC_BACK, EC_ITEMS };
+static int ed_ch, ed_set, ed_thing, ed_shade;   /* (ed_thing: the shirt, the hair ...; the one after the last: all of them) */
+static int ed_from;                             /* the set the thing was last taken from */
+enum { EC_CHAR, EC_SET, EC_NEW, EC_NAME, EC_THING, EC_FROM, EC_HUE, EC_BRIGHT, EC_SAT, EC_SHADE, EC_RED, EC_GREEN, EC_BLUE, EC_DELETE, EC_BACK, EC_ITEMS };
+static const ColorThing *ed_what(void) { return colors_thing(ed_ch, ed_thing); }   /* (NULL: all) */
+/* the one colour being changed: its place in the set, or -1 */
+static int ed_at(void)
+{
+	const ColorThing *g = ed_what();
+	if (!g) return -1;
+	if (ed_shade >= g->n) ed_shade = g->n - 1;
+	return g->at[ed_shade];
+}
 static int plus_from = L_PLAY;   /* where the Plus options were opened from */
 static int scores_plus;          /* the scores page: 0 the arcade game's tables, 1 Plus */
 static uint32_t auto_browse_at;   /* first run without a ROM set: open the file browser by itself */
@@ -203,27 +213,38 @@ static int page_items(App *a, UiItem *it)
 		it[k++] = (UiItem){ "Back", NULL, true };
 		break;
 	case L_COLORS: {
-		static char v_set[48], v_name[24], v_part[24], v_rgb[3][8];
+		static char v_set[48], v_name[24], v_part[24], v_shade[24], v_rgb[3][8];
 		if (ed_set >= colors_count(ed_ch)) ed_set = 0;
 		const ColorSet *cs = colors_at(ed_ch, ed_set);
 		const bool mine = colors_is_custom(ed_ch, ed_set);
 		snprintf(v_set, sizeof(v_set), "%s%s", cs ? cs->name : "?", mine ? "" : "  (built in)");
 		if (editing && edit_target == 3) snprintf(v_name, sizeof(v_name), "%s%s", edit_buf, (SDL_GetTicks() / 400) & 1 ? "_" : " ");
 		else snprintf(v_name, sizeof(v_name), "%s", cs ? cs->name : "");
-		snprintf(v_part, sizeof(v_part), "%d of 15", ed_pen);
-		for (int i = 0; i < 3; i++) snprintf(v_rgb[i], sizeof(v_rgb[i]), "%d", cs ? (cs->c[ed_pen] >> (5 * i)) & 31 : 0);
+		static char v_from[24];
+		if (ed_thing > colors_things(ed_ch)) ed_thing = 0;
+		const int at = ed_at();
+		const bool one = mine && at >= 0;
+		snprintf(v_part, sizeof(v_part), "%s", ed_what() ? ed_what()->name : "ALL BUT SKIN");
+		snprintf(v_shade, sizeof(v_shade), at >= 0 ? "%d of %d" : "-", ed_shade + 1, at >= 0 ? ed_what()->n : 0);
+		if (ed_from >= colors_count(ed_ch)) ed_from = 0;
+		snprintf(v_from, sizeof(v_from), "%s", colors_at(ed_ch, ed_from) ? colors_at(ed_ch, ed_from)->name : "?");
+		for (int i = 0; i < 3; i++) {
+			if (at >= 0 && cs) snprintf(v_rgb[i], sizeof(v_rgb[i]), "%d", (cs->c[at] >> (5 * i)) & 31);
+			else snprintf(v_rgb[i], sizeof(v_rgb[i]), "-");
+		}
 		it[k++] = (UiItem){ "Character", colors_character(ed_ch), true };
 		it[k++] = (UiItem){ "Colours", v_set, true };
 		it[k++] = (UiItem){ mine ? "Copy As A New Set" : "Make My Own From These", NULL, colors_count(ed_ch) < COLOR_SETS };
 		it[k++] = (UiItem){ "Name", v_name, mine };
 		it[k++] = (UiItem){ "Part", v_part, mine };
-		it[k++] = (UiItem){ "Red", v_rgb[0], mine };
-		it[k++] = (UiItem){ "Green", v_rgb[1], mine };
-		it[k++] = (UiItem){ "Blue", v_rgb[2], mine };
-		it[k++] = (UiItem){ "Change All", ed_clothes ? "Clothes Only" : "Everything", mine };
+		it[k++] = (UiItem){ "Take It From", v_from, mine };
 		it[k++] = (UiItem){ "Hue", "Turn", mine };
 		it[k++] = (UiItem){ "Brightness", "Darker / Lighter", mine };
 		it[k++] = (UiItem){ "Saturation", "Duller / Stronger", mine };
+		it[k++] = (UiItem){ "One Shade", v_shade, one };
+		it[k++] = (UiItem){ "Red", v_rgb[0], one };
+		it[k++] = (UiItem){ "Green", v_rgb[1], one };
+		it[k++] = (UiItem){ "Blue", v_rgb[2], one };
 		it[k++] = (UiItem){ "Delete This Set", NULL, mine };
 		it[k++] = (UiItem){ "Back", NULL, true };
 		break;
@@ -553,7 +574,7 @@ static void activate(App *a, int dir)
 			break;
 		}
 		switch (lsel) {
-		case EC_CHAR: ed_ch = (ed_ch + d + COLOR_CHARS) % COLOR_CHARS; ed_set = 0; break;
+		case EC_CHAR: ed_ch = (ed_ch + d + COLOR_CHARS) % COLOR_CHARS; ed_set = ed_thing = ed_shade = ed_from = 0; break;
 		case EC_SET: ed_set = (ed_set + d + colors_count(ed_ch)) % colors_count(ed_ch); break;
 		case EC_NEW:
 			if (dir) break;
@@ -561,23 +582,32 @@ static void activate(App *a, int dir)
 				const int made = colors_new(ed_ch, ed_set);
 				if (made < 0) { flash("No room for another: delete one of this character's first"); break; }
 				ed_set = made;
-				lsel = EC_PART;
+				lsel = EC_THING;
+				ed_from = 0;
 				colors_save(a);
 				flash("A set of your own: change it as you like");
 			}
 			break;
 		case EC_NAME: if (!dir) start_edit(3, mine->name); break;
-		case EC_PART: ed_pen = 1 + (ed_pen - 1 + d + 15) % 15; break;
-		case EC_RED: case EC_GREEN: case EC_BLUE: {
-			const int sh = 5 * (lsel - EC_RED);
-			int v = ((mine->c[ed_pen] >> sh) & 31) + d;
-			if (v < 0) v = 0;
-			if (v > 31) v = 31;
-			mine->c[ed_pen] = (uint16_t)((mine->c[ed_pen] & ~(31 << sh)) | (v << sh));
+		case EC_THING: { const int n = colors_things(ed_ch) + 1; ed_thing = (ed_thing + d + n) % n; ed_shade = 0; break; }
+		case EC_FROM: {
+			const ColorSet *from;
+			ed_from = (ed_from + d + colors_count(ed_ch)) % colors_count(ed_ch);
+			if (ed_from == ed_set) ed_from = (ed_from + d + colors_count(ed_ch)) % colors_count(ed_ch);
+			if ((from = colors_at(ed_ch, ed_from)) != NULL) colors_borrow(mine, from, ed_ch, ed_what() ? ed_thing : -1);
 			break;
 		}
-		case EC_SCOPE: ed_clothes = !ed_clothes; break;
-		case EC_HUE: case EC_BRIGHT: case EC_SAT: colors_shift(mine, lsel - EC_HUE, d, ed_clothes != 0); break;
+		case EC_HUE: case EC_BRIGHT: case EC_SAT: colors_shift(mine, ed_ch, ed_what() ? ed_thing : -1, lsel - EC_HUE, d); break;
+		case EC_SHADE: if (ed_what()) ed_shade = (ed_shade + d + ed_what()->n) % ed_what()->n; break;
+		case EC_RED: case EC_GREEN: case EC_BLUE: {
+			const int sh = 5 * (lsel - EC_RED), at = ed_at();
+			if (at < 0) { flash("Choose one part first: its shades are changed one by one"); break; }
+			int v = ((mine->c[at] >> sh) & 31) + d;
+			if (v < 0) v = 0;
+			if (v > 31) v = 31;
+			mine->c[at] = (uint16_t)((mine->c[at] & ~(31 << sh)) | (v << sh));
+			break;
+		}
 		case EC_DELETE:
 			if (dir) break;
 			ed_set = colors_delete(ed_ch, ed_set);
@@ -1157,37 +1187,43 @@ static void draw_page(App *a, UiCanvas *c, double t)
 		break;
 	case L_COLORS: {
 		ui_page_title(c, "Colors", t);
-		ui_menu(c, 60, 158, 590, 43, 5, it, count, lsel, t);
+		ui_menu(c, 60, 154, 590, 39, 5, it, count, lsel, t);
 		const ColorSet *cs = colors_at(ed_ch, ed_set);
 		const bool mine = colors_is_custom(ed_ch, ed_set);
 		const int px = 690, py = 158, pw = 540, ph = 668;
 		ui_round_rect(c, px, py, pw, ph, 18, UI_RGBA(30, 34, 66, 235), UI_RGBA(14, 16, 36, 235), UI_RGBA(240, 200, 110, 255), 3);
 		if (cs) {
-			/* the sixteen colours (the first is not drawn: fifteen), the one being changed marked */
-			for (int pen = 1; pen < 16; pen++) {
-				const int sx = px + 18 + (pen - 1) * 34, sy = py + 16;
-				const bool on = mine && pen == ed_pen;
-				ui_fill_rect(c, sx - (on ? 4 : 1), sy - (on ? 4 : 1), 30 + (on ? 8 : 2), 30 + (on ? 8 : 2), on ? UI_GOLD : UI_RGBA(0, 0, 0, 255));
-				ui_fill_rect(c, sx, sy, 30, 30, 0xff000000u | colors_rgb(cs->c[pen]));
+			/* the shades of the part being changed, the one that is changed alone marked; of a built-in set, every part's middle one */
+			const ColorThing *g = ed_what();
+			const int n = mine && g ? g->n : colors_things(ed_ch);
+			for (int k = 0; k < n; k++) {
+				const ColorThing *q = colors_thing(ed_ch, k);
+				const int sx = px + pw / 2 - n * 22 + k * 44, sy = py + 14, at = mine && g ? g->at[k] : q->at[q->n / 2];
+				const bool on = mine && g && k == ed_shade && lsel >= EC_SHADE && lsel <= EC_BLUE;
+				ui_fill_rect(c, sx - (on ? 4 : 1), sy - (on ? 4 : 1), 38 + (on ? 8 : 2), 34 + (on ? 8 : 2), on ? UI_GOLD : UI_RGBA(0, 0, 0, 255));
+				ui_fill_rect(c, sx, sy, 38, 34, 0xff000000u | colors_rgb(cs->c[at]));
 			}
-			/* the character in them: standing, and three of its moves. The colour being changed winks white, to
-			 * show what it is the colour of */
-			const int wink = mine && lsel >= EC_PART && lsel <= EC_BLUE && ((int)(t * 3.0) & 1) ? ed_pen : 0;
-			colors_draw_pose(a, c, ed_ch, 0, cs->c, px + 110, py + 400, 4, wink);
-			colors_draw_pose(a, c, ed_ch, 1, cs->c, px + 290, py + 400, 3, wink);
-			colors_draw_pose(a, c, ed_ch, 2, cs->c, px + 110, py + 640, 3, wink);
-			colors_draw_pose(a, c, ed_ch, 3, cs->c, px + 400, py + 648, 2, wink);
+			/* the character in them: standing, and three of its moves. The part (or the one shade) being chosen winks
+			 * white, to show what it is */
+			const bool winks = mine && ((int)(t * 3.0) & 1);
+			const int wink = winks && lsel >= EC_SHADE && lsel <= EC_BLUE && ed_at() > 0 ? ed_at() : 0;
+			const ColorThing *what = winks && lsel == EC_THING ? g : NULL;
+			colors_draw_pose(a, c, ed_ch, 0, cs->c, px + 110, py + 400, 4, wink, what);
+			colors_draw_pose(a, c, ed_ch, 1, cs->c, px + 290, py + 400, 3, wink, what);
+			colors_draw_pose(a, c, ed_ch, 2, cs->c, px + 110, py + 640, 3, wink, what);
+			colors_draw_pose(a, c, ed_ch, 3, cs->c, px + 400, py + 648, 2, wink, what);
 			snprintf(s, sizeof(s), "%s  -  %s", colors_character(ed_ch), cs->name);
 			ui_text(c, FONT_TEXT_BOLD, 26, px + pw / 2 - ui_text_width(FONT_TEXT_BOLD, 26, s) / 2, py + 62, s, UI_CREAM);
 		}
 		ui_band(c, 60, 838, UI_W - 120, 64, UI_RGBA(0, 0, 12, 150));
 		{
 			static const char *const help[EC_ITEMS] = {
-				"Whose colours.", "The game's own, six made of them, and those you make. In a game: after you take a character, choose its colours.",
-				"A copy of the colours shown, yours to change.", "What your set is called.", "Which of the fifteen colours to change: it winks on the pictures.",
-				"How much red is in it (0 to 31, as the arcade board counts).", "How much green.", "How much blue.",
-				"Whether the three below change everything, or leave skin, hair and leather alone.",
-				"Turn the colours round the wheel.", "Darker or lighter.", "Duller or stronger.", "Throw this set away.", "Your sets are saved.",
+				"Whose colours.", "The game's own, six costumes, and those you make.",
+"A copy of the colours shown, yours to change.", "What your set is called.",
+				"What to colour: it winks on the pictures. Or all of it but the skin.", "That part as another set has it: mix the costumes.",
+				"Turn its colours round the wheel.", "Darker or lighter.", "Duller or stronger.",
+				"To change a single shade of it: which one.", "How much red is in the shade (0 to 31, as the arcade board counts).", "How much green.", "How much blue.",
+				"Throw this set away.", "Your sets are saved.",
 			};
 			const char *h = lsel < EC_ITEMS ? help[lsel] : "";
 			ui_text(c, FONT_TEXT, 24, (UI_W - ui_text_width(FONT_TEXT, 24, h)) / 2, 858, h, UI_CREAM);

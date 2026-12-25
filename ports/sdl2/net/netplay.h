@@ -18,7 +18,7 @@
 #define NP_MAX_ROLLBACK 12       /* the most frames a peer may run ahead of confirmed input */
 #define NP_DEFAULT_PORT 7845
 #define NP_PROTOCOL 8           /* 8: Plus's Super on a button of its own; 7: Plus's randomizer in the rules (the longer levels gone); 6: the game's build is told on joining */
-#define NP_LOOK 34               /* bytes of how a player looks (the frontend's: the colours taken): not part of the game */
+#define NP_LOOK 130               /* bytes of how a player looks (the frontend's: the colours taken): not part of the game */
 
 /* a player's input for one frame: what each arcade player's controls do */
 enum { NPB_UP = 1, NPB_DOWN = 2, NPB_LEFT = 4, NPB_RIGHT = 8, NPB_ATTACK = 16, NPB_JUMP = 32, NPB_START = 64, NPB_COIN = 128 };

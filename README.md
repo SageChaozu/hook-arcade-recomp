@@ -443,7 +443,7 @@ three-hit routes:
 
 | Hold | Route | What happens |
 |---|---|---|
-| **Forward** | **Rush** | A hopping kick, a blow from above, then a **launcher** that throws the enemy across the screen and bowls over anyone in the way |
+| **Forward** | **Rush** | A stepping thrust, a kick or a second blow, then a big finisher that throws the enemy across the screen and bowls over anyone in the way |
 | **Up** | **Air** | A rising blow that carries the enemy up with you, hits that keep them airborne, then a slam into the floor |
 | **Down** | **Ground** | A sweep, a hit on the fallen enemy, then one that lifts them back up |
 
@@ -453,8 +453,9 @@ three-hit routes:
 - An enemy can take at most ten hits while airborne or floored. Then they drop,
   and can't be hit until they're standing.
 - You can press a moment early; the input is remembered for when the hit lands.
-- Each hero has their own nine hits: Peter's dagger, Rufio's two blades, Ace's
-  mace, Pockets's kicks and Thudbutt's... everything.
+- Each hero has their own nine hits: Peter's dagger and high kicks, Rufio's knives
+  and spinning heel, Ace's mace, Pockets's handsprings and somersaults, and
+  Thudbutt's shoulder, headbutt and belly flop.
 
 **Special moves and Supers**
 
@@ -462,12 +463,13 @@ three-hit routes:
 |---|---|---|
 | **Attack + Jump** | **Special Attack**, the character's own | 9 health when it hits. Never takes your last 3, and can't be started at 3 or less |
 | **Forward + Attack + Jump** | **Roll**: the move a hero re-enters play with. It launches enemies, and works from standing or as a combo hit lands | Same as above |
-| **Super** with the bar half full or more | **Super**: a two-blow finisher that throws everyone it hits. Works from standing or as any hit lands | Half the super bar, no health |
+| **Super** with the bar half full or more | **Super**: each hero's own finisher, which throws everyone it hits. Works from standing or as any hit lands | Half the super bar, no health |
 | **Hold Attack + Jump** with a full bar and more than 3 health | **EX Special Attack** | Empties the super bar |
 
-**The super bar** (marked **S**) sits just under your panel and fills as your hits
+**The super bar** (your hero's emblem on its left, an **S** on its right) sits just
+under your panel and fills as your hits
 land, twice as fast when your health is low. The notch in the middle is what a
-Super takes. **READY** flashes over the bar when you can do the EX. The **EX Special
+Super takes, and the emblem lights up when you have it. **READY** flashes over the bar when you can do the EX. The **EX Special
 Attack** throws everyone on screen outward for heavy damage. Your hits land four
 times as hard while it lasts, and anyone it finishes is knocked out as they land.
 
@@ -501,17 +503,20 @@ only what they turned on.
 ### Guide 5: Making your own colours
 
 1. Main menu → **Colors**, then pick a **Character**.
-2. **Colours** browses the existing sets: the game's own, six ready-made ones
-   (Crimson, Royal, Emerald, Gold, Violet, Shadow) and your own.
+2. **Colours** browses the existing sets: the game's own, six ready-made costumes
+   for each hero, and your own. The costumes colour each piece of clothing by itself
+   and leave the skin alone.
 3. Choose a starting set, then **Make My Own From These**.
-4. Choose a **Part**. It flashes white on the preview so you can see what you're
-   changing. Then set its **Red**, **Green** and **Blue** (0 to 31, as the arcade
-   board counts).
-5. Or change the whole set at once with **Hue**, **Brightness** and **Saturation**.
-   **Change All** decides whether that applies to everything or to clothes only
-   (skin, hair and leather stay as they are).
-6. Give it a **Name**. You can keep up to 8 sets per character, saved in
-   `colors.cfg`.
+4. Choose a **Part**: the hair, the coat, the trousers, the boots and so on. It
+   flashes white on the preview so you can see what you're changing. **All But Skin**
+   changes everything else at once.
+5. **Take It From** gives that part the colours it has in another set, so you can
+   mix costumes. **Hue**, **Brightness** and **Saturation** change the whole part
+   with its shading kept.
+6. For full control, pick **One Shade** of the part and set its **Red**, **Green**
+   and **Blue** (0 to 31, as the arcade board counts).
+7. Give the set a **Name**. You can keep up to 8 sets per character, saved in
+   `colors.cfg`. Sets from older versions still work.
 
 In game, choose your colours right after your character on the select screen,
 in any mode. When you continue or join a game already going, arrows appear beside

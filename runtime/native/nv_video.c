@@ -9,6 +9,7 @@
 #include "nv_video.h"
 #include <stdlib.h>
 #include <string.h>
+#include <stdbool.h>
 
 NvVideo *nv_create(void)
 {
@@ -264,7 +265,7 @@ static void hud_spread_row(const uint16_t *line, uint16_t *wide, int margin, int
 
 /* ---- sprites ------------------------------------------------------------------ */
 
-static void sprite_tile(NvPlanes *p, int pw, int margin, const uint8_t *gfx, uint16_t color, uint16_t flags, int flipx, int flipy, int sx, int sy, int y0, int y1)
+static void sprite_tile(NvPlanes *p, int pw, int margin, const uint8_t *gfx, const uint8_t *part, uint16_t color, uint16_t flags, int flipx, int flipy, int sx, int sy, int y0, int y1)
 {
 	for (int yy = 0; yy < 16; yy++) {
 		const int y = sy + yy;
@@ -276,13 +277,14 @@ static void sprite_tile(NvPlanes *p, int pw, int margin, const uint8_t *gfx, uin
 			if (x < 0 || x >= pw) continue;
 			const uint8_t pen = src[flipx ? 15 - xx : xx];
 			if (!pen || p->key[3][row + x]) continue;   /* clear, or a sprite before it in the list is here */
-			p->key[3][row + x] = (uint16_t)(flags | (color + pen));
+			const uint8_t q = part ? part[(flipy ? 15 - yy : yy) * 16 + (flipx ? 15 - xx : xx)] : 0;
+			p->key[3][row + x] = (uint16_t)(flags | (q ? (unsigned)NV_PART_INDEX(color >> 4, q) + pen : (unsigned)color + pen));
 		}
 	}
 }
 
 /* the band's sprite list over rows [y0, y1) into the sprite plane */
-static void sprites_band(NvPlanes *p, int pw, int margin, const uint8_t *sprite_gfx, const NvRegs *r, const uint16_t *list, int y0, int y1)
+static void sprites_band(NvPlanes *p, int pw, int margin, const uint8_t *sprite_gfx, const uint8_t *const *parts, uint32_t part_sets, const NvRegs *r, const uint16_t *list, int y0, int y1)
 {
 	const int pri_on = (r->videocontrol >> 13) & 1;
 	const unsigned cmask = pri_on ? 0x7f : 0xff, chigh = ((r->videocontrol >> 15) & 1) ? 0x100 : 0;
@@ -295,6 +297,8 @@ static void sprites_band(NvPlanes *p, int pw, int margin, const uint8_t *sprite_
 		/* behind the front pens: all sprites while their priority bits are off, else those without bit 7 */
 		const uint16_t flags = (uint16_t)(NV_SPR_SET | (!pri_on || !(e[2] & 0x80) ? NV_SPR_BEHIND : 0));
 		const int flipx = (e[2] >> 8) & 1, flipy = (e[2] >> 9) & 1;
+		const unsigned set = color >> 4;
+		const bool in_parts = parts && set >= 32 && set < 64 && (part_sets >> (set - 32) & 1);
 		int x = ((e[3] & 0x1ff) - 16) & 0x1ff;
 		const int y = 384 - 16 - (e[0] & 0x1ff);
 		if (flipx) x += 16 * (numcols - 1);
@@ -303,8 +307,9 @@ static void sprites_band(NvPlanes *p, int pw, int margin, const uint8_t *sprite_
 			for (int row = 0; row < numrows; row++) {
 				const unsigned t = code + 8u * (unsigned)col + (unsigned)(flipy ? row : numrows - 1 - row);
 				const uint8_t *gfx = &sprite_gfx[(t & 0x7fff) * 256];
-				sprite_tile(p, pw, margin, gfx, color, flags, flipx, flipy, x, y - row * 16, y0, y1);
-				sprite_tile(p, pw, margin, gfx, color, flags, flipx, flipy, x - 512, y - row * 16, y0, y1);   /* (x wraps at 512) */
+				const uint8_t *part = in_parts ? parts[t & 0x7fff] : NULL;
+				sprite_tile(p, pw, margin, gfx, part, color, flags, flipx, flipy, x, y - row * 16, y0, y1);
+				sprite_tile(p, pw, margin, gfx, part, color, flags, flipx, flipy, x - 512, y - row * 16, y0, y1);   /* (x wraps at 512) */
 			}
 			x += flipx ? -16 : 16;
 		}
@@ -352,7 +357,7 @@ void nv_render(NvVideo *v, M92 *m, uint16_t *out)
 					row_edge = NULL;
 				}
 		if (!(band->r.videocontrol & 0x80) && (band->r.layer_mask & 8))
-			sprites_band(p, pw, margin, sprite_gfx, &band->r, f->sprites[band->sprites], band->y0, band->y1);
+			sprites_band(p, pw, margin, sprite_gfx, v->parts, v->part_sets, &band->r, f->sprites[band->sprites], band->y0, band->y1);
 	}
 	p->valid = 1;
 	uint16_t *planes[NV_PLANES] = { p->key[0], p->key[1], p->key[2], p->key[3] };

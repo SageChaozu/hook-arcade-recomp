@@ -1018,17 +1018,17 @@ static void net_looks(App *a)
 	Netplay *n = a->np;
 	if (n->phase != NP_PLAYING) return;
 	uint8_t look[NP_LOOK];
-	uint16_t c[16];
+	uint16_t c[COLOR_N];
 	int ch = 0;
 	memset(look, 0, sizeof(look));
-	if (colors_player_get(n->my_slot, &ch, c)) { look[0] = 1; look[1] = (uint8_t)ch; memcpy(look + 2, c, 32); }
+	if (colors_player_get(n->my_slot, &ch, c)) { look[0] = 1; look[1] = (uint8_t)ch; memcpy(look + 2, c, sizeof(c)); }
 	np_set_look(n, look);
 	for (int s = 0; s < NP_MAX_PLAYERS; s++) {
 		uint8_t serial = 0;
 		const uint8_t *l = np_look(n, s, &serial);
 		if (s == n->my_slot || !serial || serial == looks_heard[s]) continue;
 		looks_heard[s] = serial;
-		memcpy(c, l + 2, 32);
+		memcpy(c, l + 2, sizeof(c));
 		colors_player(a, s, l[1] < COLOR_CHARS ? l[1] : 0, l[0] ? c : NULL);
 	}
 }
@@ -1597,6 +1597,7 @@ static int title_video(App *a, const char *path, double seconds)
 	if (!ui_get_art()) { fprintf(stderr, "no title pictures\n"); return 1; }
 	chicken_sounds_update(a);
 	while (title_music_update(a)) {}
+	while (want_game_sounds(a) && game_sounds_step(a, 1.0)) {}
 	music_use_remix(true);
 	if (!music_is_remix()) { fprintf(stderr, "no title music\n"); return 1; }
 	music_start_now();

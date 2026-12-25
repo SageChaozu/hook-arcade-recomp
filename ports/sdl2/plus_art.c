@@ -34,6 +34,7 @@
  */
 #include "game.h"
 #include "plus_art.h"
+#include "color_parts.h"
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -44,7 +45,7 @@
 #define FH 192
 #define CX 104          /* the column of the centre line */
 #define FEET 168        /* the row under the feet: height h above them is row FEET - 1 - h */
-typedef struct { uint8_t px[FH][FW]; } Frame;
+typedef struct { uint8_t px[FH][FW]; } Frame;   /* (a dot: its pen, and in the upper four bits the part of the figure it is of: color_parts.h) */
 
 static inline void f_put(Frame *f, int x, int h, uint8_t pen)
 {
@@ -88,11 +89,13 @@ static void render_def(M92 *m, const uint8_t *rom, unsigned defp, Frame *f)
 		const int rows = 1 << ((attr >> 1) & 3), cols = 1 << ((attr >> 3) & 3), fx = (attr >> 8) & 1, fy = (attr >> 9) & 1;
 		for (int col = 0; col < cols; col++)
 			for (int r = 0; r < rows; r++) {   /* r: from the bottom */
-				const uint8_t *t = m92_sprite_tile(m, (code + 8u * (unsigned)col + (unsigned)(fy ? r : rows - 1 - r)) & 0x7fff);
+				const unsigned tile = (code + 8u * (unsigned)col + (unsigned)(fy ? r : rows - 1 - r)) & 0x7fff;
+				const uint8_t *t = m92_sprite_tile(m, tile), *part = color_parts(tile);
 				const int tx = xoff + 16 * (fx ? cols - 1 - col : col), base = yoff + 16 * r;
 				for (int py = 0; py < 16; py++)
 					for (int px = 0; px < 16; px++) {
 						uint8_t pen = t[(fy ? 15 - py : py) * 16 + (fx ? 15 - px : px)];
+						if (pen && part) pen |= (uint8_t)(part[(fy ? 15 - py : py) * 16 + (fx ? 15 - px : px)] << 4);
 						if (pen) f_put(f, tx + px, base + 15 - py, pen);
 					}
 			}
@@ -290,7 +293,7 @@ static void strip_shadow(Frame *f, uint8_t pen)
 	for (int h = -8; h <= 5; h++)
 		for (int x = -100; x < 100; ) {
 			int n = 0;
-			while (x + n < 100 && f_get(f, x + n, h) == pen) n++;
+			while (x + n < 100 && (f_get(f, x + n, h) & 15) == pen) n++;
 			if (n >= 5) for (int k = 0; k < n; k++) f_put(f, x + k, h, 0);
 			x += n ? n : 1;
 		}
@@ -376,13 +379,16 @@ static int emit_body(M92 *m, const Frame *f)
 			tile_next += (unsigned)tiles;
 			const int top = run_lo + 16 * tiles;   /* the height just above the run */
 			for (int t = 0; t < tiles; t++) {
-				uint8_t pens[256];
+				uint8_t pens[256], part[256];
 				for (int py = 0; py < 16; py++)
 					for (int px = 0; px < 16; px++) {
 						const int h = top - 1 - (t * 16 + py);
-						pens[py * 16 + px] = h <= run_hi ? f_get(f, sx + px, h) : 0;   /* (what is over the run is the next run's) */
+						const uint8_t dot = h <= run_hi ? f_get(f, sx + px, h) : 0;   /* (what is over the run is the next run's) */
+						pens[py * 16 + px] = dot & 15;
+						part[py * 16 + px] = dot >> 4;
 					}
 				m92_sprite_tile_put(m, first + (unsigned)t, pens);
+				color_parts_put(first + (unsigned)t, part);
 			}
 			for (int t = 0; t < tiles; ) {
 				int rows = tiles - t >= 8 ? 8 : tiles - t >= 4 ? 4 : tiles - t >= 2 ? 2 : 1;

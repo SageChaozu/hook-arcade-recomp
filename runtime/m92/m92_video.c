@@ -318,6 +318,7 @@ void m92_finish_frame(M92 *m)
 		nv_render(m->nv, m, m->frame_index);
 	else if (!m->no_draw && m->nv && m->renderer == M92_RENDER_COMPARE) {
 		struct NvVideo *v = m->nv;
+		v->part_sets = 0;
 		nv_render(v, m, v->compare_index);
 		uint32_t differ = 0;
 		for (int i = 0; i < M92_SCREEN_W * M92_SCREEN_H; i++)
