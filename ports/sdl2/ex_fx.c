@@ -16,6 +16,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* drawn as a shadow of a fighter: in the shades of these, the older the fewer dots, and behind the fighters */
+static const uint32_t *ghost;
+static int ghost_age;
+static uint8_t body[(M92_SCREEN_W + 256) * M92_SCREEN_H];   /* where the fighter is that it is a shadow of */
+static bool body_only;                                       /* (being taken down, not drawn) */
+
 static int r16s(const uint8_t *p) { return (int16_t)(p[0] | (p[1] << 8)); }
 
 /* one dot of the picture (at its scale); not over the players' panels nor the time bar */
@@ -23,6 +29,12 @@ static void dot(const M92 *m, const Canvas *cv, int x, int y, uint32_t c)
 {
 	if (x < -cv->x0 || x >= cv->w - cv->x0 || y < 0 || y >= M92_SCREEN_H) return;
 	if ((y < NV_HUD_ROWS || y >= M92_SCREEN_H - NV_HUD_BOTTOM) && m->nv && m->nv->planes.valid && m->nv->pw == cv->w && m->nv->planes.key[0][y * cv->w + x + cv->x0]) return;
+	const int at = y * cv->w + x + cv->x0;
+	if (body_only) { body[at] = 1; return; }
+	if (ghost) {
+		if (body[at] || (m->nv && m->nv->planes.valid && m->nv->pw == cv->w && m->renderer != M92_RENDER_BOARD && m->nv->planes.key[3][at])) return;
+		if (ghost_age > 1 ? ((x + y) & 1) : ghost_age == 1 ? ((x & 1) && (y & 1)) : 0) return;
+	}
 	for (int yy = 0; yy < cv->scale; yy++)
 		for (int xx = 0; xx < cv->scale; xx++) cv->px[(y * cv->scale + yy) * cv->w * cv->scale + (x + cv->x0) * cv->scale + xx] = c;
 }
@@ -52,7 +64,12 @@ static void draw_def(M92 *m, const Canvas *cv, unsigned defp, int x, int y, int 
 						const unsigned v = pal[pen & 15];
 						unsigned cr = (v & 31) << 3, cg = ((v >> 5) & 31) << 3, cb = ((v >> 10) & 31) << 3;
 						cr |= cr >> 5; cg |= cg >> 5; cb |= cb >> 5;
-						if (fire) {
+						if (ghost) {
+							const unsigned lum = (2 * cr + 5 * cg + cb) / 8;
+							if (lum < 24) continue;   /* (the shadow on the floor, the outline) */
+							const uint32_t g = ghost[lum > 150 ? 1 : lum > 80 ? 2 : 3];
+							cr = g >> 16; cg = g >> 8 & 255; cb = g & 255;
+						} else if (fire) {
 							const unsigned lum = (2 * cr + 5 * cg + cb) / 8;
 							if (lum < 24) continue;   /* (its shadow: not on fire) */
 							if (lum > 190) { cr = 255; cg = 239; cb = 148; }
@@ -205,12 +222,59 @@ static void more_of_it(M92 *m, const Canvas *cv, int super, int who, bool begun)
 	}
 }
 
+/* The Hyper Combo: the scenery goes dark as for the EX, and the player leaves shadows of what they did a moment ago, in the
+ * colours of their EX. */
+#define TRAIL 16
+typedef struct { uint32_t frame; int n, x, y, z; bool left; uint8_t colours; uint16_t def[6]; } Past;
+static void hyper(M92 *m, const Canvas *cv, bool dark)
+{
+	static Past past[GAME_PLAYERS][TRAIL];
+	const uint32_t now = (uint32_t)m->frame_number;
+	int longest = 0;
+	for (int p = 0; p < GAME_PLAYERS; p++) {
+		const int t = plus_hyper(m, p);
+		if (t > longest) longest = t;
+		if (!t) continue;
+		Past *w = &past[p][now % TRAIL];
+		const uint8_t *o = &m->ram[0x8500 + 0x100 * p];
+		const uint32_t rec = ((uint32_t)(o[0x32] | (o[0x33] << 8)) << 4) + (o[0x30] | (o[0x31] << 8));
+		w->frame = now; w->n = 0;
+		w->x = r16s(o + 0x22); w->y = r16s(o + 0x26); w->z = r16s(o + 0x2a); w->left = (o[0x16] & 2) != 0; w->colours = o[0x11];
+		if (rec + 0x40 < 0x100000 && m->rom[rec] < 0xeb && m->rom[rec + 0xc] == 1)
+			for (int i = 0; i < m->rom[rec + 0xe] && i < 6; i++) w->def[w->n++] = (uint16_t)(m->rom[rec + 0xf + 2 * i] | (m->rom[rec + 0x10 + 2 * i] << 8));
+	}
+	if (!longest) return;
+	if (dark) { const int d = longest < 4 ? 13 : longest < 8 ? 11 : 8; scenery(m, cv, d, d, d); }
+	for (int p = 0; p < GAME_PLAYERS; p++) {
+		if (!plus_hyper(m, p)) continue;
+		const Look *lk = &looks[m->ram[0x855a + 0x100 * p] % 5];
+		/* (the picture shows the frame before) */
+		const Past *here = &past[p][(now - 1) % TRAIL];
+		if (here->frame != now - 1) continue;
+		uint16_t pal[16];
+		for (int i = 0; i < 16; i++) pal[i] = m->palette[(here->colours * 16 + i) & 0x1fff];
+		memset(body, 0, sizeof(body));
+		if ((size_t)(cv->w * M92_SCREEN_H) > sizeof(body)) return;
+		body_only = true;
+		for (int i = 0; i < here->n; i++) draw_def(m, cv, here->def[i], here->x, here->y, here->z, here->left, pal, false);
+		body_only = false;
+		for (int k = 2; k >= 0; k--) {
+			const Past *w = &past[p][(now - 5 - 4 * (uint32_t)k) % TRAIL];
+			if (w->frame != now - 5 - 4 * (uint32_t)k) continue;
+			ghost = lk->ramp; ghost_age = k;
+			for (int i = 0; i < w->n; i++) draw_def(m, cv, w->def[i], w->x + (w->left ? 1 : -1) * 7 * (k + 1), w->y, w->z, w->left, pal, false);
+			ghost = NULL;
+		}
+	}
+}
+
 void ex_fx_draw(const App *a, const Canvas *cv)
 {
 	M92 *m = a->m;
 	const int super = plus_super(m);
 	const int who = plus_super_player(m) < 0 ? 0 : plus_super_player(m);
 	static int at_x, at_y, at_z;   /* where the blast went off */
+	hyper(m, cv, !super);
 	if (!super) { more_of_it(m, cv, 0, who, false); return; }
 	const uint8_t *pl = &m->ram[0x8500 + 0x100 * who];
 	const int t = PLUS_SUPER_FRAMES - super, since = t - BLAST_AT, ch = pl[0x5a] % 5;

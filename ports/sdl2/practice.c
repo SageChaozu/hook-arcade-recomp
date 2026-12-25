@@ -112,9 +112,9 @@ const char *practice_item_help(int item)
 	static const char *help[PR_SETUP_ITEMS] = {
 		"Who you play as.",
 		"Where you practise: the game's scenes with an open floor. You face a training dummy who stands still, never attacks and cannot be beaten.",
-		"The arcade's moves, or Plus's (the combo routes, the roll, the Super, the EX Special Attack).",
+		"The arcade's moves, or Plus's (the combo routes, the roll, the Super and Hyper Combos, the EX Special Attack).",
 		"The buttons you press, newest at the top, with how many frames each was held.",
-		"With Plus's moves: the super bar is kept full, for the Super and the EX Special Attack.",
+		"With Plus's moves: the super bar is kept full, for the Hyper Combo and the EX Special Attack.",
 	};
 	return help[item];
 }
@@ -541,8 +541,8 @@ static const struct { uint8_t plus, who; const char *text; } presets[] = {
 	{ 1, RUFIO, "Rush into Ground|" HITS_R ",FA:STRNG1,A:STRNG2,DA:LOW 1,A:LOW 2,A:LOW 3" },
 	{ 1, RUFIO, "Ground into Air|" HITS_R ",DA:LOW 1,A:LOW 2,UA:AIR 1,A:AIR 2,A:AIR 3" },
 	{ 1, ALL, "Two Hits into a Roll|A:SUB1,A:LEN1,FAJ:ROLL" },
-	{ 1, ALL, "Two Hits into a Super|A:SUB1,A:LEN1,S:SUPER" },
-	{ 1, ALL, "Two Hits into a Full Super|A:SUB1,A:LEN1,S:SUPER8" },
+	{ 1, ALL, "Two Hits into a Super Combo|A:SUB1,A:LEN1,S:SUPER" },
+	{ 1, ALL, "Two Hits into a Hyper Combo|A:SUB1,A:LEN1,S:SUPER8" },
 	{ 1, 0x05, "Two Hits into an EX Special Attack|A:SUB1,A:LEN1,AJ~:EX" },
 };
 #define NPRESETS ((int)(sizeof(presets) / sizeof(presets[0])))
@@ -1349,7 +1349,7 @@ static const char *move_label(const char *match)
 		{ "JAT1", "Jump Attack" }, { "JAT2", "Diving Attack" }, { "JAT3/JUDA/DEND", "Landing Special" }, { "JAT3", "Landing Special" },
 		{ "JUDA", "Landing Special" }, { "DEND", "Landing Special" }, { "KAIH", "Special Attack" }, { "STRNG1", "Rush 1" },
 		{ "STRNG2", "Rush 2" }, { "LAUNCH", "Launcher" }, { "AIR 1", "Air 1" }, { "AIR 2", "Air 2" }, { "AIR 3", "Air 3" },
-		{ "LOW 1", "Ground 1" }, { "LOW 2", "Ground 2" }, { "LOW 3", "Ground 3" }, { "ROLL", "Roll" }, { "EX", "EX Special Attack" }, { "SUPER", "Super" }, { "SUPER8", "Full Super" },
+		{ "LOW 1", "Ground 1" }, { "LOW 2", "Ground 2" }, { "LOW 3", "Ground 3" }, { "ROLL", "Roll" }, { "EX", "EX Special Attack" }, { "SUPER", "Super Combo" }, { "SUPER8", "Hyper Combo" },
 		{ "", "Jump" },
 	};
 	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) if (!strcmp(names[i].name, match)) return names[i].label;

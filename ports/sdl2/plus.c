@@ -662,11 +662,16 @@ void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 #define JUG_REACH 32            /* in the air, it is kept this far ahead of who is fighting it there */
 #define JUG_REACH_NOW 42        /* ... by today's rules: more than BODY_GAP, or the player would be pushed back from it all the way */
 #define SUPER_BLAST_DAMAGE 24     /* what the blast takes from everyone on the screen: more than twice what a special attack's blow takes (7 to 10) */
-#define EX_BLAST_DAMAGE 16        /* ... and by today's rules (PlusRules.super), whose EX takes about a quarter of the Butcher's health in all */
-#define EX_POWER 100              /* percent more its blows take while it lasts (before today's rules: 200) */
+/* ... and by today's rules (PlusRules.super): the same for the five, however many blows each one's special attack has. The
+ * blast does nearly all of it, to those near the player twice what it does across the screen; each blow a little */
+#define EX_BLAST_NEAR 54
+#define EX_BLAST_DAMAGE 26
+#define EX_NEAR 150               /* dots */
+#define EX_POCKETS 8              /* less for Pockets, whose first blow, of 10, lands before the EX begins */
+#define EX_BLOW 2
 /* what each blow of the Super takes: with half the bar four blows, as much together as the special attack; with all of it eight.
  * [][0] any blow, [][1] the last, which throws them */
-static const uint8_t super_blow[2][2] = { { 2, 4 }, { 3, 5 } };
+static const uint8_t super_blow[2][2] = { { 2, 4 }, { 6, 10 } };   /* (the Super Combo, 10; the Hyper Combo, 52: a little under the EX) */
 #define IS_SUPER(move) ((move) == NEWMOVE_SUPER || (move) == NEWMOVE_SUPER8)
 #define DRAW_TO 30              /* one of our hits draws the player on to this far from who is ahead */
 #define DRAW_STEP 2             /* ... by at most this many dots a frame, for its first frames */
@@ -699,6 +704,14 @@ int plus_super_player(const M92 *m)
 	int who = -1, most = 0;
 	for (int p = 0; p < GAME_PLAYERS; p++) if (m->mod[MOD_SUPER + p] > most) { most = m->mod[MOD_SUPER + p]; who = p; }
 	return who;
+}
+
+/* how many frames a player's Hyper Combo has been going (0: it is not) */
+int plus_hyper(const M92 *m, int player)
+{
+	const uint32_t obj = 0x8500u + 0x100u * (unsigned)player;
+	if ((m->ram[obj + 0x32] | m->ram[obj + 0x33] << 8) != PLUS_ART_SEG || m->ram[obj + 0x5a] > 4) return 0;
+	return plus_art_which(m->ram[obj + 0x5a], (unsigned)(m->ram[obj + 0x30] | m->ram[obj + 0x31] << 8)) == NEWMOVE_SUPER8 ? m->mod[MOD_MINE + player] + 1 : 0;
 }
 
 int plus_rally(const M92 *m, int *players)
@@ -1019,6 +1032,9 @@ static void plus_work(M92 *m, const PlusRules *r)
 			const bool ours = mine >= 0 && mine < NEWMOVE_HITS;
 			const bool seen = ours && m->mod[MOD_MINE + p] >= when->seen;
 			doing[p] = mine;
+			/* the Hyper Combo cannot be stopped: the game's own count of frames in which nothing can hit or hold the player
+			 * (+0x96) is kept from running out while it goes */
+			if (mine == NEWMOVE_SUPER8) { w16(m, obj + 0x96, 8); m->ram[obj + 0x39] |= 8; }
 			if (landed && mine >= 0) done[p] = mine;
 			/* a hit of ours on the floor that has landed can be followed for a moment after it is over, too
 			 * (from the air there is no following: the player has come down) */
@@ -1185,6 +1201,10 @@ static void plus_work(M92 *m, const PlusRules *r)
 			m->ram[obj + 0x59] = 0;   /* (what the hit before landed is not this one's) */
 			start_script(m, obj, script);
 			w16(m, obj + 0x32, PLUS_ART_SEG);   /* (ours are in the copy of the segment: see plus_art.h) */
+			/* (As it begins nothing gets in first. The Hyper Combo stays so to its end: see above. And the state is the
+			 * move's own from now: with that of one who stands, a player against an enemy took hold of it in that very
+			 * frame, and the bar was gone without a move.) */
+			if (IS_SUPER(move)) { w16(m, obj + 0x96, move == NEWMOVE_SUPER8 ? 8 : 2); m->ram[obj + 0x39] |= 8; m->ram[obj + 0x4e] = 0xa4; }
 			doing[p] = move;
 			done[p] = -1;
 		}
@@ -1225,7 +1245,7 @@ static void plus_work(M92 *m, const PlusRules *r)
 	}
 	/* the enemies: what the players' hits took, and more or less; their haste; and those the launcher has hit */
 	const bool odd = (m->ram[0x14] & 1) != 0;   /* the game's own count of frames */
-	const int power = power_pct[r->player_power & 3] + (m->mod[MOD_RALLY] ? 50 * (m->mod[MOD_RALLY_N] - 1) : 0) + (plus_super(m) ? (r->super ? EX_POWER : 200) : 0);
+	const int power = power_pct[r->player_power & 3] + (m->mod[MOD_RALLY] ? 50 * (m->mod[MOD_RALLY_N] - 1) : 0) + (plus_super(m) ? (r->super ? 0 : 200) : 0);
 	int dropped = 0;
 	for (int s = 0; s < 0x80; s++) {
 		const uint32_t obj = 0x0300u + 0x100u * (unsigned)s;
@@ -1243,8 +1263,18 @@ static void plus_work(M92 *m, const PlusRules *r)
 				const uint32_t by = 0x8500u + 0x100u * (unsigned)p;
 				if (abs((int16_t)r16(m, obj + 0x22) - (int16_t)r16(m, by + 0x22)) <= 150 && abs((int16_t)r16(m, obj + 0x26) - (int16_t)r16(m, by + 0x26)) <= 40) by_super = p;
 			}
-		if (hit && (power != 100 || by_super >= 0) && now > 0) {
-			const int took = before - now, should = (by_super >= 0 ? super_blow[done[by_super] == NEWMOVE_SUPER8][last_blow(m, by_super, done[by_super])] : took) * power / 100;
+		const int flew = jug_of(m, s);
+		/* (one the last blow has sent flying runs into the others on its way: that is the game's own small hit, not the blow again) */
+		if (by_super >= 0 && flew >= 0 && !((m->mod[MOD_FLY + 4 * flew + 2] >> 1) & 3) && last_blow(m, by_super, done[by_super])) by_super = -1;
+		/* a blow of the EX (or of what it brings on), and not another's, nor one the player strikes once it is over */
+		bool by_ex = hit && r->super && by_super < 0 && plus_super(m) > 0;
+		for (int p = 0; p < GAME_PLAYERS && by_ex; p++) {
+			const uint32_t by = 0x8500u + 0x100u * (unsigned)p;
+			if (m->ram[by + 0x59] && !(p == plus_super_player(m) && m->ram[by + 0x4e] == 0xb4) &&
+				abs((int16_t)r16(m, obj + 0x22) - (int16_t)r16(m, by + 0x22)) <= 130 && abs((int16_t)r16(m, obj + 0x26) - (int16_t)r16(m, by + 0x26)) <= 34) by_ex = false;
+		}
+		if (hit && (power != 100 || by_super >= 0 || by_ex) && now > 0) {
+			const int took = before - now, should = (by_super >= 0 ? super_blow[done[by_super] == NEWMOVE_SUPER8][last_blow(m, by_super, done[by_super])] : by_ex ? EX_BLOW : took) * power / 100;
 			now = before - (should < 1 ? 1 : should);
 			if (now < 1) {
 				/* More than it had left. The game has already begun its reeling from a blow it lived through, so
@@ -1256,7 +1286,7 @@ static void plus_work(M92 *m, const PlusRules *r)
 			w16(m, obj + 0x6e, (uint16_t)now);
 		}
 		if (hit) dropped += before - now > 40 ? 40 : before - now;
-		const int jug = jug_of(m, s);
+		const int jug = jug_of(m, s);   /* (now: what it has just been finished by may have thrown it) */
 		const int how = jug >= 0 ? (m->mod[MOD_FLY + 4 * jug + 2] >> 1) & 3 : 0;   /* JUG_UP, JUG_DOWN: in the air or on the floor by our doing */
 		const uint8_t hurt = m->ram[obj + 0x1c];
 		const bool reeling = hurt == 0xfe;
@@ -1324,11 +1354,13 @@ static void plus_work(M92 *m, const PlusRules *r)
 				if (!(blasting & (1u << p))) continue;
 				const uint32_t by = 0x8500u + 0x100u * (unsigned)p;
 				const int ex = (int16_t)r16(m, obj + 0x22);
-				if (ex < 88 - edge || ex > 424 + edge) break;   /* (not on the screen) */
+				/* (not on the screen; but one the special attack itself has just knocked off it does not get away) */
+				const int off = r->super && (m->ram[obj + 0x39] & 0x20) ? 80 : 0;
+				if (ex < 88 - edge - off || ex > 424 + edge + off) break;
 				/* (one it would finish is finished as it lands, as the game finishes one thrown; one that cannot be
 				 * thrown, a boss, is left the last of its health for a blow to take) */
 				const bool thrown = fly(m, s, obj, by, ex < (int16_t)r16(m, by + 0x22));
-				const int blast = (r->super ? EX_BLAST_DAMAGE : SUPER_BLAST_DAMAGE) * power_pct[r->player_power & 3] / 100;
+				const int blast = (!r->super ? SUPER_BLAST_DAMAGE : abs(ex - (int16_t)r16(m, by + 0x22)) <= EX_NEAR ? EX_BLAST_NEAR - (m->ram[by + 0x5a] == 3 ? EX_POCKETS : 0) : EX_BLAST_DAMAGE) * power_pct[r->player_power & 3] / 100;
 				now = now > blast ? now - blast : thrown ? 0 : 1;
 				w16(m, obj + 0x6e, (uint16_t)now);
 				break;

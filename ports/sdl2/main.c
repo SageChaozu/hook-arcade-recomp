@@ -1485,8 +1485,10 @@ static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int
 		/* and when the EX Special Attack can be had (the bar full, and the health to begin it): READY, flashing over it */
 		if (plus_ex_ready(m, p) && (m->ram[0x14] & 0x1f) < 0x14) ready_text(fb, x0 + 1, oy, at_hud);
 	}
-	if (super && (super > 40 || (super & 4))) {
-		const char *t = "EX SPECIAL ATTACK";
+	int hyper = 0;
+	for (int p = 0; p < GAME_PLAYERS; p++) if (plus_hyper(m, p) > hyper) hyper = plus_hyper(m, p);
+	if (super ? super > 40 || (super & 4) : hyper > 0) {
+		const char *t = super ? "EX SPECIAL ATTACK" : "HYPER COMBO";
 		overlay_text(fb, M92_SCREEN_W, M92_SCREEN_H, cx - 3 * (int)strlen(t), cy, t, 0xffffff);
 	}
 }

@@ -246,8 +246,8 @@ Everything can be rebound in **Settings → Controls**.
     now, and warns when a key or button does two things.
   - The menus themselves always use the arrows/D-pad, Enter/A and Esc/B, so a
     bad binding can't lock you out of them.
-- **Super** is Plus mode's own button: it does your Super when the super bar is
-  at least half full. The Special Attack is **Attack + Jump** together, as in the
+- **Super** is Plus mode's own button: it does your Super Combo when the super bar
+  is at least half full, and your Hyper Combo when it is full. The Special Attack is **Attack + Jump** together, as in the
   arcade game.
 
 ### Hotkeys
@@ -457,22 +457,22 @@ three-hit routes:
   and spinning heel, Ace's mace, Pockets's handsprings and somersaults, and
   Thudbutt's shoulder, headbutt and belly flop.
 
-**Special moves and Supers**
+**Special Attacks, the Super Combo and the Hyper Combo**
 
 | Input | Move | Cost |
 |---|---|---|
 | **Attack + Jump** | **Special Attack**, the character's own | 9 health when it hits. Never takes your last 3, and can't be started at 3 or less |
 | **Forward + Attack + Jump** | **Roll**: the move a hero re-enters play with. It launches enemies, and works from standing or as a combo hit lands | Same as above |
-| **Super** with the bar half full or more | **Super**: each hero's own four-hit combo. The last hit throws everyone it reaches. Works from standing or as any hit lands | Half the super bar, no health |
-| **Super** with the bar full | **Full Super**: a longer combo of eight hits | The whole super bar, no health |
+| **Super** with the bar half full or more | **Super Combo**: each hero's own four-hit combo. The last hit throws everyone it reaches. Works from standing or as any hit lands. Enemies can still hit you out of it | Half the super bar, no health |
+| **Super** with the bar full | **Hyper Combo**: eight hits for big damage, almost as much as the EX to an enemy near you. Nothing can stop it: the scene goes dark and your hero leaves shadows until it ends | The whole super bar, no health |
 | **Hold Attack + Jump** with a full bar and more than 3 health | **EX Special Attack** | Empties the super bar |
 
 **The super bar** (your hero's emblem on its left, an **S** on its right) sits just
 under your panel and fills as your hits
 land, twice as fast when your health is low. The notch in the middle is what a
-Super takes, and the emblem lights up when you have it. **READY** flashes over the bar when you can do the EX. The **EX Special
-Attack** throws everyone on screen outward and hurts them all. Your hits land twice
-as hard while it lasts, and anyone it finishes is knocked out as they land.
+Super Combo takes, and the emblem lights up when you have it. **READY** flashes over the bar when it's full, for the Hyper Combo or the EX. The **EX Special
+Attack** throws everyone on screen outward and hurts them all, those near you twice as
+much. Anyone it finishes is knocked out as they land.
 
 ### Guide 4: Training and the on-screen displays
 
@@ -539,7 +539,7 @@ thrown). Before you start, choose:
 |---|---|
 | **Fighter** | Any of the five |
 | **Background** | Ten of the game's places: those with an open floor, no walls in the way |
-| **Moves** | **Arcade**, or **Plus** with the combo routes, the roll, the Super and the EX Special Attack |
+| **Moves** | **Arcade**, or **Plus** with the combo routes, the roll, the Super and Hyper Combos and the EX Special Attack |
 | **Show Inputs** | Your last inputs down the left, with how many frames each was held |
 | **Super Bar** | Normal, or kept full (Plus) |
 
@@ -555,7 +555,7 @@ out of line.
 Its inputs show on the right and light up as you do each part. It's judged
 the way modern fighting games judge combos. A plain hit counts when you press
 its button and an attack comes out, whichever jab the game picks. A special, a
-route move, a roll, a Super or an EX Special Attack counts only when that move actually
+route move, a roll, a Super or Hyper Combo or an EX Special Attack counts only when that move actually
 comes out. Every hit then has to connect, and the dummy must not recover
 between hits. Each step is timed from the one before; there's no clock of its
 own. If a press comes too early for the game to take it, nothing happens and
@@ -564,7 +564,7 @@ demo too, so you can learn the rhythm by ear. A finished combo flashes **Combo!*
 and the next combo you haven't landed yet comes up. If you drop it, it tells
 you why and at which step: **Missed** (the hit didn't connect), **Too Late**
 (the dummy recovered first) or **Wrong Button**. Check marks last for the session: they're
-cleared when you leave Practice. A combo with a Super or an EX Special Attack in it gives
+cleared when you leave Practice. A combo with a Super Combo, a Hyper Combo or an EX Special Attack in it gives
 you as much of the super bar as it takes, again after you spend it; other combos leave the bar alone.
 There are ready-made combos for each fighter, both Arcade and Plus.
 

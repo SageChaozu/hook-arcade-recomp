@@ -1140,7 +1140,7 @@ unsigned plus_art_build(M92 *m, uint8_t *p, const uint8_t *rom, unsigned at, uns
 						const uint16_t d = as_is ? st->def : emit_placed(p, body, lifted ? lift : 0, under, (x0 + x1) / 2);
 						const int ticks = parts > 1 ? (k == parts - 1 ? st->ticks - 2 * (parts - 1) : 2) : st->ticks;
 						ok = d != 0;
-						o_pic(&o, ch, st->vx, is_super, hurt, (st->flags & ST_BOX) ? box : 0, d, (unsigned)ticks);
+						o_pic(&o, ch, st->vx, which > NEWMOVE_HITS, hurt, (st->flags & ST_BOX) ? box : 0, d, (unsigned)ticks);
 					}
 					if (st->flags & ST_BOX) { if (!box_first) box_first = frame + 1; box_last = frame + st->ticks; }
 					if (st->flags & ST_HOLD) { if (!hold_first) hold_first = frame + 1; hold_last = frame + st->ticks; }

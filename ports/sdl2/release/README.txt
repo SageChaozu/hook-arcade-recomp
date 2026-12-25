@@ -14,12 +14,13 @@ taken late or lost, in any picture shape.
 PRACTICE starts with a count of 3, 2, 1, keeps both fighters on one lane, and
 plays a note for each step of a combo that lands. Only the backgrounds with an
 open floor are offered.
-THE SUPER BUTTON (Plus; it was "Special") does a new move, your SUPER: four
-hits for half the super bar, or eight for all of it when it is full. It takes no
-health. The Special Attack is ATTACK + JUMP; hold them with a full
+THE SUPER BUTTON (Plus; it was "Special") does two new moves. With half the
+super bar, your SUPER COMBO: four hits. With all of it, your HYPER COMBO: eight
+hits for big damage that nothing can stop, with shadows behind you. Neither takes
+any health. The Special Attack is ATTACK + JUMP; hold them with a full
 bar for the EX SPECIAL ATTACK, with new effects. The
-bar has your hero's emblem and an S, and READY flashes over it when you can do
-the EX.
+bar has your hero's emblem and an S, and READY flashes over it when it is
+full.
 PLUS MOVES are redrawn: every combo route hit is a proper strike for its fighter,
 and the air combos go forward.
 PLAYER COLORS are new: six costumes for each hero that colour coat, trousers, boots
@@ -112,8 +113,8 @@ CONTROLS            Player 1     Player 2     Player 3     Controller
   controller button (F5/F7 always work too). The menus always use
   the arrows/D-pad, Enter/A and Esc/B, so a binding can't lock you out.
   Attack + Jump together: your Special Attack. Plus: hold them with a full super
-  bar for the EX Special Attack. Super: your Super, for half the bar
-  (four hits) or a full one (eight).
+  bar for the EX Special Attack. Super: your Super Combo for half the
+  bar (four hits), or your Hyper Combo for a full one (eight).
 
 HOTKEYS
   Esc, pad Guide,   in-game menu (pauses)

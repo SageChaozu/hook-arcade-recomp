@@ -92,6 +92,7 @@ int plus_rally(const M92 *m, int *players);
 int plus_bar(const M92 *m, int player);
 void plus_bar_set(M92 *m, int player, int to);
 void plus_bar_fill(M92 *m, int player);   /* (for the scripted player and tests: the bar as if it had been built) */
+int plus_hyper(const M92 *m, int player);   /* frames a player's Hyper Combo has been going (0: it is not) */
 int plus_super(const M92 *m);          /* frames of a EX special attack still to run (0: none); PLUS_SUPER_FRAMES as it begins */
 int plus_super_player(const M92 *m);   /* whose (0-3; -1: none) */
 #define PLUS_SUPER_FRAMES 150
