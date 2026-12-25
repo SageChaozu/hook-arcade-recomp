@@ -13,6 +13,13 @@ PLUS COMBOS come out when you press them again: since 0.6.2 some presses were
 taken late or lost, in any picture shape.
 PRACTICE has the arcade's grab combos (two hits into a throw, grab and throw,
 grab, hit, throw) and only the backgrounds with an open floor.
+PRACTICE starts with a count of 3, 2, 1.
+THE SUPER BUTTON (Plus; it was "Special") does a new move, your SUPER: half the
+super bar, no health. The Special Attack is ATTACK + JUMP; hold them with a full
+bar for the EX SPECIAL ATTACK, which now hits a third harder. The bar is marked
+S, and READY flashes over it when you can do the EX.
+ENEMY HEALTH shows every enemy's face, and your name no longer comes up over
+the score each time you come in.
 Replays from older versions play back as they were played.
 
 NEW IN 0.6.3: OLD REPLAYS PLAY BACK RIGHT. Plus replays with the extra moves
@@ -87,7 +94,7 @@ CONTROLS            Player 1     Player 2     Player 3     Controller
   Move              arrows       I J K L      keypad 8456  d-pad / left stick
   Attack            Z            U            keypad 7     A (or X)
   Jump              X            O            keypad 9     B
-  Special (Plus)    C            P            keypad +     Y, LB or RB
+  Super (Plus)      C            P            keypad +     Y, LB or RB
   Start / coin      1 / 5        2 / 6        3 / 7        Start / Back
   Player 4: Start 4, coin 8; use a controller or bind keys in SETTINGS > CONTROLS.
   SETTINGS > CONTROLS: choose a player, then a button, and press the new key
@@ -97,7 +104,8 @@ CONTROLS            Player 1     Player 2     Player 3     Controller
   "Open the Menu", "Save State" and "Load State" can be bound to an extra key or
   controller button (F5/F7 always work too). The menus always use
   the arrows/D-pad, Enter/A and Esc/B, so a binding can't lock you out.
-  Special = Attack + Jump together (your Special Attack).
+  Attack + Jump together: your Special Attack. Plus: hold them with a full super
+  bar for the EX Special Attack. Super: your Super, for half the bar.
 
 HOTKEYS
   Esc, pad Guide,   in-game menu (pauses)

@@ -19,7 +19,7 @@
 enum { MODE_LAUNCHER, MODE_GAME, MODE_NETGAME };
 
 /* logical buttons of one player */
-enum { BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN_ATTACK, BTN_JUMP, BTN_START, BTN_COIN, BTN_SPECIAL, BTN_MENU, BTN_RESET, BTN_SAVE, BTN_LOAD, BTN_COUNT };   /* (special: Plus games; it is attack and jump pressed together. menu: opens the
+enum { BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN_ATTACK, BTN_JUMP, BTN_START, BTN_COIN, BTN_SPECIAL, BTN_MENU, BTN_RESET, BTN_SAVE, BTN_LOAD, BTN_COUNT };   /* (special: the Super, in Plus games. menu: opens the
                                                                  * menu, never given to the game; Esc, Guide and Start+Back always do too. reset: Practice's
                                                                  * Reset Training, never given to the game either) */
 

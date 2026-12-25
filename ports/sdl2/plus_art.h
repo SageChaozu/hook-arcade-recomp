@@ -16,9 +16,10 @@
  *          and one that lifts them off the floor again
  *   ROLL   special (attack and jump) with the stick to a side: the move a player comes back into the game with
  *   CLEAR  the character's special attack (no picture of ours: the game's script)
+ *   SUPER  the third button: each character's own, paid from the super bar
  * The nine hits are three routes of three steps: a move's route is its number / 3, its step its number % 3. */
 enum { NEWMOVE_S1, NEWMOVE_S2, NEWMOVE_S3, NEWMOVE_U1, NEWMOVE_U2, NEWMOVE_U3, NEWMOVE_D1, NEWMOVE_D2, NEWMOVE_D3,
-       NEWMOVE_ROLL, NEWMOVE_CLEAR, NEWMOVE_COUNT };
+       NEWMOVE_ROLL, NEWMOVE_CLEAR, NEWMOVE_SUPER, NEWMOVE_COUNT };
 #define NEWMOVE_HITS 9             /* the first nine: the hits */
 enum { ROUTE_RUSH, ROUTE_AIR, ROUTE_GROUND };
 
@@ -36,7 +37,7 @@ const PlusMoveTime *plus_art_time(int character, int move);
 #define PLUS_ART_FIRST_ATTACK 48   /* the new boxes' numbers in each of the five's lists of attacks, from this on */
 #define PLUS_ART_SUPER_ATTACK 51   /* ... and that of the one whose box is the whole screen */
 
-unsigned plus_art_build(M92 *m, uint8_t *p, const uint8_t *rom, unsigned at, unsigned limit, const uint16_t heavy[5], const uint16_t flurry[5]);
+unsigned plus_art_build(M92 *m, uint8_t *p, const uint8_t *rom, unsigned at, unsigned limit, const uint16_t heavy[5], const uint16_t flurry[5], bool super);
 uint16_t plus_art_script(int character, int move);   /* the offset of a move's script, 0 if it could not be made */
 int plus_art_which(int character, unsigned script);  /* which of them a script offset is inside (-1: none of them) */
 void plus_art_reset(void);                           /* the board's graphics as the ROM set has them again */

@@ -53,8 +53,10 @@ static void mine_load(const App *a);
 static void landed_count_reset(void);
 static int ndone;                      /* (combos landed this session: see the trial) */
 static bool demo_on, rec_on;
-static bool shown_needs_bar;            /* the combo tried has the EX Special Attack in it */
-static int countdown;                   /* "3, 2, 1" before the demo: frames left */
+static bool shown_needs_bar;            /* the combo tried has the EX Special Attack, or the Super, in it */
+#define NEEDS_BAR(match) (!strcmp(match, "EX") || !strcmp(match, "SUPER"))
+static int countdown;                   /* "3, 2, 1" before play begins, or a demo: frames left */
+static bool demo_next;                  /* (it is the demo's) */
 
 /* ---- the setup ---------------------------------------------------------------------------------------- */
 static const char *characters[5] = { "Peter Pan", "Rufio", "Ace", "Pockets", "Thudbutt" };
@@ -110,9 +112,9 @@ const char *practice_item_help(int item)
 	static const char *help[PR_SETUP_ITEMS] = {
 		"Who you play as.",
 		"Where you practise: the game's scenes with an open floor. You face a training dummy who stands still, never attacks and cannot be beaten.",
-		"The arcade's moves, or Plus's (the combo routes, the roll, the EX Special Attack).",
+		"The arcade's moves, or Plus's (the combo routes, the roll, the Super, the EX Special Attack).",
 		"The buttons you press, newest at the top, with how many frames each was held.",
-		"With Plus's moves: the super bar is kept full, for the EX Special Attack.",
+		"With Plus's moves: the super bar is kept full, for the Super and the EX Special Attack.",
 	};
 	return help[item];
 }
@@ -398,6 +400,8 @@ bool practice_begin(App *a)
 	landed_count_reset();
 	ndone = 0;   /* (progress is the session's) */
 	practice_combo_select(a, cur.combo < practice_combo_count(a) ? cur.combo : -1);
+	demo_next = false;
+	countdown = 3 * PV_COUNT_STEP;   /* ("3, 2, 1", and then it is the player's) */
 	return true;
 }
 
@@ -421,7 +425,15 @@ void practice_reset(App *a)
 
 /* ---- the player as the game has them ------------------------------------------------------------------ */
 #define ME 0x8500u
-enum { K_R = 0x01, K_L = 0x02, K_D = 0x04, K_U = 0x08, K_J = 0x40, K_A = 0x80 };
+enum { K_R = 0x01, K_L = 0x02, K_D = 0x04, K_U = 0x08, K_S = 0x10, K_J = 0x40, K_A = 0x80 };   /* (K_S: the Super button; the board has it elsewhere, see pad_bits) */
+
+/* the player's controls as one byte, and back: the Super button is not on the board's own port for them */
+static uint8_t pad_bits(const M92 *m) { return (uint8_t)(((uint8_t)~m->in.p1_p2 & 0xcf) | (m->in.coins & PLUS_THIRD_BIT(0) ? K_S : 0)); }
+static void pad_set(M92 *m, uint8_t b)
+{
+	m->in.p1_p2 = (uint16_t)((m->in.p1_p2 & 0xff00) | (uint8_t)~(b & 0xcf));
+	m->in.coins = (uint16_t)((m->in.coins & ~PLUS_THIRD_BIT(0)) | (b & K_S ? PLUS_THIRD_BIT(0) : 0));
+}
 
 static bool facing_left(const M92 *m) { return (m->ram[ME + 0x16] & 2) != 0; }
 static bool on_floor(const M92 *m) { return r16(m, ME + 0x2a) == r16(m, 0x74); }
@@ -471,6 +483,7 @@ static uint8_t keys_bits(const char *k, bool left)
 		case 'D': b |= K_D; break;
 		case 'A': b |= K_A; break;
 		case 'J': b |= K_J; break;
+		case 'S': b |= K_S; break;
 		}
 	return b;
 }
@@ -483,6 +496,7 @@ static void bits_keys(uint8_t b, bool left, char out[8])
 	if (b & K_D) out[n++] = 'D';
 	if (b & K_A) out[n++] = 'A';
 	if (b & K_J) out[n++] = 'J';
+	if (b & K_S) out[n++] = 'S';
 	out[n] = 0;
 }
 
@@ -492,7 +506,7 @@ static void bits_keys(uint8_t b, bool left, char out[8])
 typedef struct { char keys[6]; char match[32]; uint8_t hold; } CStep;   /* match: names with '/' between; "" a press alone */
 typedef struct { char name[48]; int n; CStep step[MAX_STEPS]; int character, moves; bool mine; } Combo;
 
-/* The presets, for everyone: "name|keys:match,keys:match..." (keys: F B U D A J; a ~ after them: held, as for
+/* The presets, for everyone: "name|keys:match,keys:match..." (keys: F B U D A J, S the Super; a ~ after them: held, as for
  * the EX Special Attack). The landing special is each character's own (JAT3, Pockets' JUDA, Thudbutt's DEND). */
 #define FINISH "TOD1/TDO1/TODO/TDO2/TOD2"
 #define ALL 0x1f
@@ -527,6 +541,7 @@ static const struct { uint8_t plus, who; const char *text; } presets[] = {
 	{ 1, RUFIO, "Rush into Ground|" HITS_R ",FA:STRNG1,A:STRNG2,DA:LOW 1,A:LOW 2,A:LOW 3" },
 	{ 1, RUFIO, "Ground into Air|" HITS_R ",DA:LOW 1,A:LOW 2,UA:AIR 1,A:AIR 2,A:AIR 3" },
 	{ 1, ALL, "Two Hits into a Roll|A:SUB1,A:LEN1,FAJ:ROLL" },
+	{ 1, ALL, "Two Hits into a Super|A:SUB1,A:LEN1,S:SUPER" },
 	{ 1, 0x05, "Two Hits into an EX Special Attack|A:SUB1,A:LEN1,AJ~:EX" },
 };
 #define NPRESETS ((int)(sizeof(presets) / sizeof(presets[0])))
@@ -721,7 +736,7 @@ void practice_combo_select(App *a, int i)
 	a->cfg.practice.combo = i;
 	have_shown = combo_get(i, &shown);
 	shown_needs_bar = false;
-	for (int k = 0; have_shown && k < shown.n; k++) if (!strcmp(shown.step[k].match, "EX")) shown_needs_bar = true;
+	for (int k = 0; have_shown && k < shown.n; k++) if (NEEDS_BAR(shown.step[k].match)) shown_needs_bar = true;
 	jinit(&J);
 	landed_count = flash_done = flash_drop = 0;
 	advance = false;
@@ -795,7 +810,7 @@ static int jdrop(Judge *j, int why, int at, int *drop_at)
 static bool press_is(const Judge *j, const CStep *st, bool left, bool renamed)
 {
 	if (!renamed || j->press_age < 0 || j->press_age > 4 || j->press_used) return false;
-	const uint8_t need = keys_bits(st->keys, left), nb = need & (K_A | K_J), nd = need & 0x0f;
+	const uint8_t need = keys_bits(st->keys, left), nb = need & (K_A | K_J | K_S), nd = need & 0x0f;
 	if (!nb || (j->press_btn & nb) != nb) return false;
 	return nd ? (j->press_dir & nd) == nd : j->press_dir == 0;
 }
@@ -828,9 +843,9 @@ static int jfeed(Judge *j, const Combo *c, const M92 *m, uint8_t bits, int *drop
 	j->last_bits = bits;
 	j->t++;
 	/* the press */
-	if (pressed & (K_A | K_J)) {
-		if (j->press_age >= 0 && j->press_age <= 2 && !j->press_used) j->press_btn |= pressed & (K_A | K_J);
-		else { j->press_btn = pressed & (K_A | K_J); j->press_used = false; j->press_age = 0; }
+	if (pressed & (K_A | K_J | K_S)) {
+		if (j->press_age >= 0 && j->press_age <= 2 && !j->press_used) j->press_btn |= pressed & (K_A | K_J | K_S);
+		else { j->press_btn = pressed & (K_A | K_J | K_S); j->press_used = false; j->press_age = 0; }
 		j->press_dir = bits & 0x0f;
 	} else if (j->press_age >= 0) j->press_age++;
 	/* the dummy: hit this frame (his health down, or the serial of the last blow he took changed), standing */
@@ -915,7 +930,7 @@ static int nhist;
 
 static void history_add(uint8_t bits)
 {
-	bits &= K_R | K_L | K_D | K_U | K_A | K_J;
+	bits &= K_R | K_L | K_D | K_U | K_A | K_J | K_S;
 	if (nhist && hist[0].bits == bits) { if (hist[0].frames < 99) hist[0].frames++; return; }
 	memmove(&hist[1], &hist[0], sizeof(hist[0]) * (HISTORY - 1));
 	hist[0].bits = bits;
@@ -935,9 +950,9 @@ static int demo_reached;        /* steps the search found */
 static void step_frame(App *a, uint8_t bits, bool bar)
 {
 	M92 *m = a->m;
-	m->in.p1_p2 = (uint16_t)((uint8_t)~bits | 0xff00);
-	m->in.p3_p4 = 0xffff;
+	m->in.p1_p2 = m->in.p3_p4 = 0xffff;
 	m->in.coins = 0x7f;
+	pad_set(m, bits);
 	if (bar) plus_bar_fill(m, 0);
 	app_game_frame(a);
 }
@@ -1022,7 +1037,7 @@ static bool search(App *a, const Combo *c)
 	static uint8_t best_tl[MAX_TL];
 	if (!base || !snap) { free(base); return false; }
 	bool bar = false;
-	for (int i = 0; i < c->n; i++) if (!strcmp(c->step[i].match, "EX")) bar = true;
+	for (int i = 0; i < c->n; i++) if (NEEDS_BAR(c->step[i].match)) bar = true;
 	searching = true;
 	m->no_draw = true;
 	/* from where they stand; failing that, a few steps nearer (an arm is shorter, or the one in front wider) */
@@ -1053,10 +1068,11 @@ bool practice_demo_start(App *a)
 		demo_for = cur.combo;
 	}
 	practice_reset(a);
+	demo_next = true;
 	countdown = 3 * PV_COUNT_STEP;   /* (both back where they start, and still, while "3, 2, 1" shows: then it plays) */
 	return demo_reached == shown.n;
 }
-bool practice_demo_running(void) { return demo_on || countdown > 0; }
+bool practice_demo_running(void) { return demo_on || (countdown > 0 && demo_next); }
 int practice_demo_found(void) { return demo_reached; }
 
 /* ---- recording one's own ------------------------------------------------------------------------------- */
@@ -1113,7 +1129,7 @@ static void record_frame(App *a, uint8_t bits)
 	const bool renamed = strcmp(st, was) != 0, entered = renamed || attack_serial(m) != serial_was;
 	serial_was = attack_serial(m);
 	snprintf(was, sizeof(was), "%s", st);
-	const uint8_t pressed = (uint8_t)(bits & ~last_bits & (K_A | K_J));
+	const uint8_t pressed = (uint8_t)(bits & ~last_bits & (K_A | K_J | K_S));
 	if (pressed) { rec_press = (uint8_t)(bits | pressed); rec_press_age = 0; rec_press_left = facing_left(m); }
 	else if (rec_press_age >= 0 && ++rec_press_age > 40) rec_press_age = -1;
 	if (rec_last_age < 99) rec_last_age++;
@@ -1186,7 +1202,7 @@ static void landed_count_reset(void) { landed_count = 0; demo_for = -2; rec_on =
 /* back at the moment kept: the trial from its start; no demo; a recording from its start */
 static void trial_reset(void)
 {
-	demo_on = false;
+	demo_on = demo_next = false;
 	countdown = 0;
 	jreset(&J);
 	flash_drop = 0;
@@ -1207,8 +1223,8 @@ void practice_input(App *a)
 		if (coin && !coin_was) { coin_was = true; practice_reset(a); }
 		coin_was = coin;
 		if (countdown > 0) {
-			m->in.p1_p2 |= 0x00ff;   /* (nobody moves) */
-			if (--countdown == 0) {
+			pad_set(m, 0);   /* (nobody moves) */
+			if (--countdown == 0 && demo_next) {
 				/* from the very moment kept, as the demo was found from it */
 				practice_reset(a);
 				tl_pos = 0;
@@ -1217,9 +1233,9 @@ void practice_input(App *a)
 		}
 		if (demo_on) {
 			const uint8_t b = tl_pos < ntl ? tl[tl_pos] : 0;
-			m->in.p1_p2 = (uint16_t)((m->in.p1_p2 & 0xff00) | (uint8_t)~b);
+			pad_set(m, b);
 			if (++tl_pos >= ntl) demo_on = false;
-			for (int i = 0; i < shown.n; i++) if (!strcmp(shown.step[i].match, "EX")) plus_bar_fill(m, 0);
+			for (int i = 0; i < shown.n; i++) if (NEEDS_BAR(shown.step[i].match)) plus_bar_fill(m, 0);
 		}
 	}
 }
@@ -1257,7 +1273,7 @@ void practice_after(App *a)
 	if (!active || !holding || searching) return;
 	M92 *m = a->m;
 	hide_timer(m);
-	const uint8_t bits = (uint8_t)~m->in.p1_p2;
+	const uint8_t bits = pad_bits(m);
 	history_add(bits);
 	if (rec_on) record_frame(a, bits);
 	judge(m, bits);
@@ -1294,7 +1310,7 @@ void practice_view(const App *a, PracticeView *v)
 	v->flash_drop = (have_shown && !demo_on) ? flash_drop : 0;
 	v->dropped_at = dropped_at;
 	v->drop_why = dropped_why == JW_MISSED ? "MISSED" : dropped_why == JW_WRONG ? "WRONG BUTTON" : "TOO LATE";
-	v->demo = demo_on || countdown > 0;
+	v->demo = practice_demo_running();
 	v->countdown = countdown;
 	v->recording = rec_on;
 	const int n = practice_combo_count(a);
@@ -1318,7 +1334,7 @@ static const char *move_label(const char *match)
 		{ "JAT1", "Jump Attack" }, { "JAT2", "Diving Attack" }, { "JAT3/JUDA/DEND", "Landing Special" }, { "JAT3", "Landing Special" },
 		{ "JUDA", "Landing Special" }, { "DEND", "Landing Special" }, { "KAIH", "Special Attack" }, { "STRNG1", "Rush 1" },
 		{ "STRNG2", "Rush 2" }, { "LAUNCH", "Launcher" }, { "AIR 1", "Air 1" }, { "AIR 2", "Air 2" }, { "AIR 3", "Air 3" },
-		{ "LOW 1", "Ground 1" }, { "LOW 2", "Ground 2" }, { "LOW 3", "Ground 3" }, { "ROLL", "Roll" }, { "EX", "EX Special Attack" },
+		{ "LOW 1", "Ground 1" }, { "LOW 2", "Ground 2" }, { "LOW 3", "Ground 3" }, { "ROLL", "Roll" }, { "EX", "EX Special Attack" }, { "SUPER", "Super" },
 		{ "", "Jump" },
 	};
 	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) if (!strcmp(names[i].name, match)) return names[i].label;
@@ -1350,7 +1366,7 @@ static void windows(App *a, const Combo *c)
 	const int n = ntl;
 	memcpy(base, tl, (size_t)n);
 	bool bar = false;
-	for (int i = 0; i < c->n; i++) if (!strcmp(c->step[i].match, "EX")) bar = true;
+	for (int i = 0; i < c->n; i++) if (NEEDS_BAR(c->step[i].match)) bar = true;
 	searching = true; a->m->no_draw = true;
 	int rs[64], re[64], nr = 0;
 	for (int i = 0; i < n && nr < 64; ) {

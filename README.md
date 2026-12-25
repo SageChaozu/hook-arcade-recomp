@@ -219,7 +219,7 @@ Everything can be rebound in **Settings → Controls**.
 | Move | Arrow keys | `I` `J` `K` `L` | Keypad `8` `4` `5` `6` | D-pad or left stick |
 | Attack | `Z` | `U` | Keypad `7` | **A** (or **X**) |
 | Jump | `X` | `O` | Keypad `9` | **B** |
-| Special (Plus only) | `C` | `P` | Keypad `+` | **Y**, **LB** or **RB** |
+| Super (Plus only) | `C` | `P` | Keypad `+` | **Y**, **LB** or **RB** |
 | Start | `1` | `2` | `3` | **Start** |
 | Insert coin | `5` | `6` | `7` | **Back** / **View** |
 | Reset Training (Practice only) | `R` | | | **Right stick click** |
@@ -246,8 +246,9 @@ Everything can be rebound in **Settings → Controls**.
     now, and warns when a key or button does two things.
   - The menus themselves always use the arrows/D-pad, Enter/A and Esc/B, so a
     bad binding can't lock you out of them.
-- **Special** is a shortcut for pressing Attack and Jump together, as in Streets
-  of Rage 2. In the arcade game Attack + Jump is already the Special Attack.
+- **Super** is Plus mode's own button: it does your Super when the super bar is
+  at least half full. The Special Attack is **Attack + Jump** together, as in the
+  arcade game.
 
 ### Hotkeys
 
@@ -434,8 +435,7 @@ used by everyone, and replays play back with the seed they were played with.
 
 #### The new moves
 
-Plus plays like Streets of Rage 2: **Attack**, **Jump** and **Special**, where
-Special is simply Attack + Jump on one button.
+Plus has a third button: **Attack**, **Jump** and **Super**.
 
 **Combo routes.** Do your normal combo. On its last hit, before the knockdown,
 hold a direction and keep pressing **Attack** to branch into one of three
@@ -456,18 +456,20 @@ three-hit routes:
 - Each hero has their own nine hits: Peter's dagger, Rufio's two blades, Ace's
   mace, Pockets's kicks and Thudbutt's... everything.
 
-**Special moves**
+**Special moves and Supers**
 
 | Input | Move | Cost |
 |---|---|---|
-| **Special** | **Special Attack**, the character's own | 9 health when it hits. Never takes your last 3, and can't be started at 3 or less |
-| **Forward + Special** | **Roll**: the move a hero re-enters play with. It launches enemies, and works from standing or as a combo hit lands | Same as above |
-| **Hold Special** with a full bar | **EX Special Attack** | Empties the super bar |
+| **Attack + Jump** | **Special Attack**, the character's own | 9 health when it hits. Never takes your last 3, and can't be started at 3 or less |
+| **Forward + Attack + Jump** | **Roll**: the move a hero re-enters play with. It launches enemies, and works from standing or as a combo hit lands | Same as above |
+| **Super** with the bar half full or more | **Super**: a two-blow finisher that throws everyone it hits. Works from standing or as any hit lands | Half the super bar, no health |
+| **Hold Attack + Jump** with a full bar and more than 3 health | **EX Special Attack** | Empties the super bar |
 
-**The super bar** sits just under your panel and fills as your hits land, twice as
-fast when your health is low. The **EX Special Attack** throws everyone on screen
-outward for heavy damage. Your hits land three times as hard while it lasts, and
-anyone it finishes is knocked out as they land.
+**The super bar** (marked **S**) sits just under your panel and fills as your hits
+land, twice as fast when your health is low. The notch in the middle is what a
+Super takes. **READY** flashes over the bar when you can do the EX. The **EX Special
+Attack** throws everyone on screen outward for heavy damage. Your hits land four
+times as hard while it lasts, and anyone it finishes is knocked out as they land.
 
 ### Guide 4: Training and the on-screen displays
 
@@ -531,11 +533,11 @@ thrown). Before you start, choose:
 |---|---|
 | **Fighter** | Any of the five |
 | **Background** | Ten of the game's places: those with an open floor, no walls in the way |
-| **Moves** | **Arcade**, or **Plus** with the combo routes, the roll and the EX Special Attack |
+| **Moves** | **Arcade**, or **Plus** with the combo routes, the roll, the Super and the EX Special Attack |
 | **Show Inputs** | Your last inputs down the left, with how many frames each was held |
 | **Super Bar** | Normal, or kept full (Plus) |
 
-Your health and lives are held, there's no timer, and the screen doesn't scroll, so
+A count of 3, 2, 1 starts the session. Your health and lives are held, there's no timer, and the screen doesn't scroll, so
 the stage never moves on. If the dummy is knocked out of reach or off the
 screen, he's put back in front of you after a couple of seconds. **Reset Training** (`R`, Coin, `F3`, or the menu) puts you both back
 where you started.
@@ -544,7 +546,7 @@ where you started.
 Its inputs show on the right and light up as you do each part. It's judged
 the way modern fighting games judge combos. A plain hit counts when you press
 its button and an attack comes out, whichever jab the game picks. A special, a
-route move, a roll or an EX Special Attack counts only when that move actually
+route move, a roll, a Super or an EX Special Attack counts only when that move actually
 comes out. Every hit then has to connect, and the dummy must not recover
 between hits. Each step is timed from the one before; there's no clock of its
 own. If a press comes too early for the game to take it, nothing happens and
@@ -552,7 +554,7 @@ you can press again. A finished combo flashes **Combo!** with a chime, gets a ch
 and the next combo you haven't landed yet comes up. If you drop it, it tells
 you why and at which step: **Missed** (the hit didn't connect), **Too Late**
 (the dummy recovered first) or **Wrong Button**. Check marks last for the session: they're
-cleared when you leave Practice. A combo with an EX Special Attack in it gives
+cleared when you leave Practice. A combo with a Super or an EX Special Attack in it gives
 you a full super bar again after you spend it; other combos leave the bar alone.
 There are ready-made combos for each fighter, both Arcade and Plus, and the
 arcade's grabs are among them: two hits into a throw (**Up or Down + Attack**

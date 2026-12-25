@@ -22,6 +22,7 @@ int window_scale_next(int v, int dir)
 #include <stdlib.h>
 #include <string.h>
 
+/* ("special": the Super button, by the name it had when settings were first saved) */
 static const char *btn_names[BTN_COUNT] = { "up", "down", "left", "right", "attack", "jump", "start", "coin", "special", "menu", "reset", "save_state", "load_state" };
 
 void settings_defaults(Settings *s)

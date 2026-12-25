@@ -833,6 +833,21 @@ static const Step recipes[5][NEWMOVE_HITS][8] = {
 	},
 };
 
+/* The Super: wound up low, a long lunge with the character's strongest strike, and a second blow out of it. (Two blows,
+ * each half of what the special attack takes: super_blow in plus.c) */
+#define SUPER_STEPS 12
+#define SUPER_OF(strike, finish) { \
+	{ 0x0001, 0, 0, 0, -20, 86, FX_DUST, 9, 0x000, 0 }, \
+	{ strike, 0, 0, 0, -10, 100, FX_NONE, 3, 0x400, 0 }, \
+	{ strike, 0, 0, 0, 12, 100, FX_SWING, 6, 0x500, ST_BOX }, \
+	{ strike, 0, 0, 0, 12, 100, FX_NONE, 8, 0x080, ST_BOX }, \
+	{ finish, 0, 0, 0, 0, 100, FX_SHOCK_BIG, 6, 0x080, ST_NEW | ST_BOX }, \
+	{ finish, 0, 0, 0, 0, 100, FX_NONE, 10, 0x000, ST_BOX }, \
+	{ 0x0001, 0, 0, 0, 0, 90, FX_NONE, 6, 0x000, 0 } }
+static const Step super_recipes[5][SUPER_STEPS] = {
+	SUPER_OF(0x6c54, 0x8c2f), SUPER_OF(0x5d98, 0x5864), SUPER_OF(0x9820, 0x96a4), SUPER_OF(0x0be6, 0x0a5c), SUPER_OF(0x7aa4, 0x7670)
+};
+
 /* one step's picture as a body: the character's own, drawn as the step says. One that is drawn off the floor
  * at any time has the game's shadow taken out of it and stands with its lowest dot on the floor line. */
 static int step_body(M92 *m, const uint8_t *rom, const Step *st, unsigned stand, const Ramp *ramp, uint8_t shade, int *left, int *right)
@@ -880,7 +895,7 @@ static int shadow_body(M92 *m, int half, uint8_t shade)
 	return emit_body(m, &f);
 }
 
-unsigned plus_art_build(M92 *m, uint8_t *p, const uint8_t *rom, unsigned at, unsigned limit, const uint16_t heavy[5], const uint16_t flurry[5])
+unsigned plus_art_build(M92 *m, uint8_t *p, const uint8_t *rom, unsigned at, unsigned limit, const uint16_t heavy[5], const uint16_t flurry[5], bool super)
 {
 	call_rom = rom;
 	static const uint32_t palette_at[5] = { 0x25963, 0x25fe3, 0x26063, 0x25983, 0x25b23 };   /* the five's colours, in the program */
@@ -893,7 +908,7 @@ unsigned plus_art_build(M92 *m, uint8_t *p, const uint8_t *rom, unsigned at, uns
 	memset(move_script, 0, sizeof(move_script));
 	memset(move_end, 0, sizeof(move_end));
 	memset(move_time, 0, sizeof(move_time));
-	enum { BOX_S1, BOX_S2, BOX_S3, BOX_SUPER, BOX_U1, BOX_U2, BOX_U3, BOX_D1, BOX_D2, BOX_D3, BOXES };
+	enum { BOX_S1, BOX_S2, BOX_S3, BOX_SUPER, BOX_U1, BOX_U2, BOX_U3, BOX_D1, BOX_D2, BOX_D3, BOX_NOVA, BOXES };
 	unsigned shared_box[BOXES] = { 0 };
 	for (int ch = 0; ch < 5; ch++) {
 		Ramp ramp;
@@ -944,9 +959,10 @@ unsigned plus_art_build(M92 *m, uint8_t *p, const uint8_t *rom, unsigned at, uns
 			{ -12, 94, -16, 32, 0, 44 },         /* the sweep: low, ahead */
 			{ -18, 92, -18, 36, 0, 54 },         /* down on who lies there */
 			{ -12, 100, -16, 32, 0, 70 },        /* the lift */
+			{ -40, 150, -26, 52, 0, 120 },       /* the Super: a long way ahead, and round the player */
 		};
 		unsigned box_idx[BOXES];
-		for (int b = 0; b < BOXES; b++) {
+		for (int b = 0; b < (super ? BOXES : BOX_NOVA); b++) {
 			if (!shared_box[b] && box_at + 12 <= limit) {   /* (the same for the five: written once) */
 				shared_box[b] = box_at;
 				for (int k = 0; k < 6; k++) {
@@ -986,22 +1002,23 @@ unsigned plus_art_build(M92 *m, uint8_t *p, const uint8_t *rom, unsigned at, uns
 		/* ---- the nine hits: by the character's steps. How a blow is shown (as the fighting games of the time draw
 		 * one): drawn back first, then the blow itself with the path it took, the blow held, and back. ---- */
 		{
-			static const char names[NEWMOVE_HITS][7] = { "STRNG1", "STRNG2", "LAUNCH", "AIR 1 ", "AIR 2 ", "AIR 3 ", "LOW 1 ", "LOW 2 ", "LOW 3 " };
+			static const char names[NEWMOVE_HITS + 1][7] = { "STRNG1", "STRNG2", "LAUNCH", "AIR 1 ", "AIR 2 ", "AIR 3 ", "LOW 1 ", "LOW 2 ", "LOW 3 ", "SUPER " };
 			/* (what a hit takes is by the state it is done in: the lighter as the combo's second, the heavier as its third) */
-			static const uint8_t states[NEWMOVE_HITS] = { 0xa4, 0xa6, 0xb2, 0xa4, 0xa4, 0xa6, 0xa4, 0xa4, 0xa6 };
-			static const uint8_t box_of[NEWMOVE_HITS] = { BOX_S1, BOX_S2, BOX_S3, BOX_U1, BOX_U2, BOX_U3, BOX_D1, BOX_D2, BOX_D3 };
+			static const uint8_t states[NEWMOVE_HITS + 1] = { 0xa4, 0xa6, 0xb2, 0xa4, 0xa4, 0xa6, 0xa4, 0xa4, 0xa6, 0xa4 };   /* (the Super's is set in plus.c) */
+			static const uint8_t box_of[NEWMOVE_HITS + 1] = { BOX_S1, BOX_S2, BOX_S3, BOX_U1, BOX_U2, BOX_U3, BOX_D1, BOX_D2, BOX_D3, BOX_NOVA };
 			const uint8_t shade = shadow_pen_of(rom, palette_at[ch]);
 			const int shadows[3] = { shadow_body(m, 10, shade), shadow_body(m, 15, shade), shadow_body(m, 21, shade) };
-			for (int move = 0; move < NEWMOVE_HITS; move++) {
-				const Step *steps = recipes[ch][move];
+			for (int which = 0; which < NEWMOVE_HITS + (super ? 1 : 0); which++) {
+				const int move = which < NEWMOVE_HITS ? which : NEWMOVE_SUPER, most = which < NEWMOVE_HITS ? 8 : SUPER_STEPS;
+				const Step *steps = which < NEWMOVE_HITS ? recipes[ch][which] : super_recipes[ch];
 				int n = 0;
-				while (n < 8 && steps[n].def) n++;
+				while (n < most && steps[n].def) n++;
 				if (!n) continue;
-				const unsigned start = o.at, box = box_idx[box_of[move]], mark_tiles = tile_next;
-				const uint8_t sound = move == NEWMOVE_S3 || move == NEWMOVE_U1 || move == NEWMOVE_D3 ? snd_heavy :
+				const unsigned start = o.at, box = box_idx[box_of[which]], mark_tiles = tile_next;
+				const uint8_t sound = move == NEWMOVE_SUPER || move == NEWMOVE_S3 || move == NEWMOVE_U1 || move == NEWMOVE_D3 ? snd_heavy :
 					move == NEWMOVE_S2 || move == NEWMOVE_U3 || move == NEWMOVE_D2 ? (snd_dive ? snd_dive : snd_heavy) : (snd_kick ? snd_kick : snd_heavy);
-				o_name(&o, names[move]);
-				o_setb(&o, 0x4e, states[move]);
+				o_name(&o, names[which]);
+				o_setb(&o, 0x4e, states[which]);
 				o_setw(&o, 0x44, committed);
 				o_call(&o, NEW_HIT);
 				o_sound(&o, sound);
@@ -1014,7 +1031,7 @@ unsigned plus_art_build(M92 *m, uint8_t *p, const uint8_t *rom, unsigned at, uns
 					const bool lifted = st->lift0 > 0 || st->lift1 > 0;
 					/* one that goes up or comes down: a picture every two ticks, each a little further along */
 					const int parts = lifted && st->lift0 != st->lift1 ? (st->ticks + 1) / 2 : 1;
-					if (st->flags & ST_NEW) o_call(&o, NEW_HIT);
+					if (st->flags & ST_NEW) { o_call(&o, NEW_HIT); if (move == NEWMOVE_SUPER) o_sound(&o, sound); }
 					for (int k = 0; k < parts && ok; k++) {
 						float u = ((float)k + 0.5f) / (float)parts;
 						if (st->ease == 1) u = 1.0f - (1.0f - u) * (1.0f - u);
@@ -1024,7 +1041,7 @@ unsigned plus_art_build(M92 *m, uint8_t *p, const uint8_t *rom, unsigned at, uns
 						const uint16_t d = emit_placed(p, body, lifted ? lift : 0, under, (x0 + x1) / 2);
 						const int ticks = parts > 1 ? (k == parts - 1 ? st->ticks - 2 * (parts - 1) : 2) : st->ticks;
 						ok = d != 0;
-						o_pic(&o, ch, st->vx, false, hurt, (st->flags & ST_BOX) ? box : 0, d, (unsigned)ticks);
+						o_pic(&o, ch, st->vx, move == NEWMOVE_SUPER, hurt, (st->flags & ST_BOX) ? box : 0, d, (unsigned)ticks);
 					}
 					if (st->flags & ST_BOX) { if (!box_first) box_first = frame + 1; box_last = frame + st->ticks; }
 					if (st->flags & ST_HOLD) { if (!hold_first) hold_first = frame + 1; hold_last = frame + st->ticks; }

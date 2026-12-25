@@ -72,15 +72,15 @@ PracticeSetup *practice_current(void);       /* the setup being played (the paus
 
 /* What practice has to show, for whoever draws it (practice_art.c draws it into the game's own picture). Keys
  * are as a combo writes them: F forward, B back, U up, D down (the stick, forward being the way the player
- * faces), A attack, J jump; "" with no label is nothing pressed. */
+ * faces), A attack, J jump, S Super; "" with no label is nothing pressed. */
 #define PV_HISTORY 18
 #define PV_STEPS 16
 #define PV_LIST 32
-#define PV_COUNT_STEP 40                  /* frames each number of the demo's countdown shows */
+#define PV_COUNT_STEP 40                  /* frames each number of the countdown shows */
 typedef struct PracticeView {
 	bool active;                      /* practice is on (nothing else here means anything otherwise) */
 	/* the inputs, newest first: the stick and buttons as raw bits (0x01 right, 0x02 left, 0x04 down, 0x08 up,
-	 * 0x40 jump, 0x80 attack: right/left as on the screen, not forward/back) and how many frames each was held
+	 * 0x40 jump, 0x80 attack, 0x10 Super: right/left as on the screen, not forward/back) and how many frames each was held
 	 * (99 at most) */
 	bool show_inputs;
 	int nhist;
@@ -96,7 +96,7 @@ typedef struct PracticeView {
 	int flash_drop, dropped_at;       /* frames left of "DROPPED", and at which step (0-based) */
 	bool demo, recording;             /* the game is playing the combo itself / the player is recording one */
 	const char *drop_why;             /* why it was dropped: "MISSED", "TOO LATE", "WRONG BUTTON" */
-	int countdown;                    /* before a demo: frames left of "3, 2, 1" (PV_COUNT_STEP each), 0 none */
+	int countdown;                    /* before play begins, or a demo: frames left of "3, 2, 1" (PV_COUNT_STEP each), 0 none */
 	/* the session's progress: the character's whole list, in order, and which have been landed this session */
 	int list_n, list_cur;             /* how many combos, which is being tried (-1 none) */
 	int list_done;                    /* how many landed */

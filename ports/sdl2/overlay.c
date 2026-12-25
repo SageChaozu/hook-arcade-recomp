@@ -107,7 +107,7 @@ static const Choice lives_c[] = { {"1", 0x0000}, {"2", 0x0003}, {"3", 0x0002}, {
 static const Choice diff_c[] = { {"VERY EASY", 0x0000}, {"EASY", 0x0008}, {"NORMAL", 0x000c}, {"HARD", 0x0004} };
 static const Choice coin_c[] = { {"1 COIN 1 CREDIT", 0xf000}, {"2 COINS 1 CREDIT", 0xe000}, {"3 COINS 1 CREDIT", 0xd000},
 	{"1 COIN 2 CREDITS", 0x9000}, {"1 COIN 3 CREDITS", 0x8000}, {"FREE PLAY", 0x0000} };
-static const char *btn_label[BTN_COUNT] = { "UP", "DOWN", "LEFT", "RIGHT", "ATTACK", "JUMP", "START", "COIN", "SPECIAL", "MENU", "RESET", "SAVE", "LOAD" };
+static const char *btn_label[BTN_COUNT] = { "UP", "DOWN", "LEFT", "RIGHT", "ATTACK", "JUMP", "START", "COIN", "SUPER", "MENU", "RESET", "SAVE", "LOAD" };
 
 static int choice_index(const Choice *c, int n, int mask, int dsw)
 {
@@ -633,7 +633,7 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 		ITEM("Back", NULL);
 		static const char *ph[5] = {
 			"The buttons you press, newest at the top, with how many frames each was held.",
-			"With Plus's moves: the super bar is kept full, for the EX Special Attack.",
+			"With Plus's moves: the super bar is kept full, for the Super and the EX Special Attack.",
 			"Blue and green: where a player or an enemy can be hit. Red: what is hitting.",
 			"The game's own name for what each one is doing.", "" };
 		*help = ph[sel < 5 ? sel : 4];
@@ -684,7 +684,7 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 		static char t[32];
 		snprintf(t, sizeof(t), "Player %d Controls", bind_player + 1);
 		*title = t;
-		static const char *bl[BTN_COUNT] = { "Up", "Down", "Left", "Right", "Attack", "Jump", "Start", "Coin", "Special (Plus)", "Open the Menu", "Reset Training (Practice)", "Save State", "Load State" };
+		static const char *bl[BTN_COUNT] = { "Up", "Down", "Left", "Right", "Attack", "Jump", "Start", "Coin", "Super (Plus)", "Open the Menu", "Reset Training (Practice)", "Save State", "Load State" };
 		for (int b = 0; b < BTN_COUNT; b++) {
 			SDL_Scancode sc = s->keys[bind_player][b];
 			char pl[64];

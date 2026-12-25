@@ -19,7 +19,7 @@
  *   reach N          how far from an enemy `near` stops (27 if not said: a small character's arm is shorter)
  *   grab             walk into it until it is held
  *   keys KEYS N      hold KEYS for N frames: R L U D, A attack, J jump, S special (both),
- *                    F towards the enemy, B away from it, T the way the player faces, - nothing
+ *                    X the Super button, F towards the enemy, B away from it, T the way the player faces, - nothing
  *   mash KEYS N P    press KEYS for 2 frames, every P frames, N times
  *   wait N           nothing for N frames
  *   join             the second player walks up beside the first
@@ -154,7 +154,7 @@ static void brawl_pick(void)
 		if (brawl_rand() % 3 == 0) { brawl_add("S", 2); brawl_add("-", 20); }   /* (an ender) */
 		break;
 	}
-	case 3: brawl_add("S", 2); brawl_add("-", 30); break;   /* Special Attack */
+	case 3: brawl_add(brawl_rand() % 2 ? "X" : "S", 2); brawl_add("-", 30); break;   /* Special Attack */
 	case 4: brawl_add("FS", 3); brawl_add("-", 30); break;   /* the roll */
 	case 5: brawl_add("S", 24); brawl_add("-", 30); break;   /* held: the EX Special Attack, with a full bar */
 	case 6: {   /* a jump, and in the air: attack, down and attack, or both */
@@ -302,6 +302,7 @@ void demo_frame(App *a, int frame)
 		else if (!strcmp(s->op, "keys")) {
 			p[0] = key_bits(s->text, side, face, &third, 0);
 			if (strchr(s->text, 'C')) coins &= (uint16_t)~0x04;   /* (player 1's coin and start: a continue, say) */
+			if (strchr(s->text, 'X')) coins |= PLUS_THIRD_BIT(0);
 			if (strchr(s->text, '1')) coins &= (uint16_t)~0x01;
 			next = step_frame >= s->n;
 		}
@@ -345,6 +346,7 @@ void demo_frame(App *a, int frame)
 				/* a move under way: its keys, whatever else is about */
 				if (brawl_left <= 0) brawl_left = brawl_len[brawl_i];
 				p[0] = key_bits(brawl_keys[brawl_i], side, face, &third, 0);
+				if (strchr(brawl_keys[brawl_i], 'X')) coins |= PLUS_THIRD_BIT(0);
 				if (--brawl_left <= 0) brawl_i++;
 				me = NULL; en = NULL;   /* (and the walking below left out) */
 				goto brawl_held;

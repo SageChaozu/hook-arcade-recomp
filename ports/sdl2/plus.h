@@ -19,7 +19,9 @@ typedef struct PlusRules {
 	uint8_t enemy_damage;   /* what their hits take: 0 as in the arcade, 1-2 more */
 	uint8_t enemy_haste;    /* how soon they make up their minds: 0 as in the arcade, 1-2 sooner */
 	uint8_t player_power;   /* what the players' hits take: 0 as in the arcade, 1-2 more, 3 less */
-	uint8_t moves : 4;      /* 1: the new moves and longer combos */
+	uint8_t moves : 3;      /* 1: the new moves and longer combos */
+	uint8_t super : 1;      /* 1 (0.7.0): the third button is the Super, a move of its own paid from the super bar, and the EX Special
+	                         * Attack does a third more (0: the button is attack and jump at once, for the replays made so) */
 	uint8_t prompt : 4;     /* 1 (0.7.0): a new move begins in the frame it is due, however busy the board is (0: it waits for a frame
 	                         * that ends elsewhere than in the player's own work, for the replays made so) */
 	uint8_t team;           /* 1: team moves */
@@ -92,5 +94,9 @@ void plus_bar_fill(M92 *m, int player);   /* (for the scripted player and tests:
 int plus_super(const M92 *m);          /* frames of a EX special attack still to run (0: none); PLUS_SUPER_FRAMES as it begins */
 int plus_super_player(const M92 *m);   /* whose (0-3; -1: none) */
 #define PLUS_SUPER_FRAMES 150
+#define PLUS_SUPER_COST 48             /* what the Super takes of the bar: half of it */
+#define PLUS_THIRD_BIT(p) (0x1000u << (p))   /* the third button in M92Inputs.coins (set: pressed), kept in replays with the rest of that
+                                        * word. (On the board they pull bits of a port that nothing in the game looks at) */
+bool plus_ex_ready(const M92 *m, int player);   /* the bar is full and there is the health to begin the special attack: the EX one can be had */
 
 #endif

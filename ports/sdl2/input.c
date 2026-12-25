@@ -136,10 +136,10 @@ static void read_player(App *a, int p, int held[BTN_COUNT])
 	if (held[BTN_UP] && held[BTN_DOWN]) held[BTN_UP] = held[BTN_DOWN] = 0;
 	if (held[BTN_LEFT] && held[BTN_RIGHT]) held[BTN_LEFT] = held[BTN_RIGHT] = 0;
 	if (a->cfg.autofire && !a->sess.ra && held[BTN_ATTACK] && ((a->frames_run >> 2) & 1)) held[BTN_ATTACK] = 0;
-	/* Plus's third button, Special, is the game's own two pressed at the same moment (so nothing else has to
-	 * know of it: not the board, not a replay, not the other side of a net game) */
-	if (held[BTN_SPECIAL] && a->sess.plus.on && a->sess.plus.moves) held[BTN_ATTACK] = held[BTN_JUMP] = 1;
-	held[BTN_SPECIAL] = 0;
+	/* Plus's third button, the Super. (A game gone on with from a replay of before 0.7.0 has that game's rules: there it is
+	 * the game's own two pressed at the same moment) */
+	if (!a->sess.plus.on || !a->sess.plus.moves) held[BTN_SPECIAL] = 0;
+	else if (held[BTN_SPECIAL] && !a->sess.plus.super) { held[BTN_ATTACK] = held[BTN_JUMP] = 1; held[BTN_SPECIAL] = 0; }
 	held[BTN_MENU] = held[BTN_RESET] = held[BTN_SAVE] = held[BTN_LOAD] = 0;   /* (not the game's: see input_button_event) */
 	/* a coin or start lasts at least a few frames: the game misses one held for a single frame (a quick tap) */
 	static int coin_left[4], start_left[4];
@@ -217,15 +217,27 @@ uint8_t input_player_bits(App *a, int player)
 	if (h[BTN_JUMP]) v |= NPB_JUMP;
 	if (h[BTN_START]) v |= NPB_START;
 	if (h[BTN_COIN]) v |= NPB_COIN;
+	/* (the Super button: the eight bits are all taken, so it goes as a stick pushed two opposite ways at once, which no
+	 * stick can be: left and right, or, when it is held to a side, up and down; see input_to_board) */
+	if (h[BTN_SPECIAL]) {
+		if (v & (NPB_LEFT | NPB_RIGHT)) v |= NPB_UP | NPB_DOWN;
+		else v |= NPB_LEFT | NPB_RIGHT;
+	}
 	return v;
 }
 
 /* the four players' controls to the board's ports (m92_4player: RIGHT 1, LEFT 2,
  * DOWN 4, UP 8, BUTTON2 0x40, BUTTON1 0x80 per player byte; starts and coins
  * of players 1-2 on the coin port, of players 3-4 in their own byte: start 0x10, coin 0x20) */
-void input_to_board(M92 *m, const uint8_t in[4])
+void input_to_board(M92 *m, const uint8_t from[4])
 {
-	uint8_t pb[4];
+	uint8_t pb[4], in[4];
+	uint16_t third = 0;
+	for (int p = 0; p < 4; p++) {   /* (the Super button: see input_player_bits) */
+		in[p] = from[p];
+		if ((in[p] & (NPB_LEFT | NPB_RIGHT)) == (NPB_LEFT | NPB_RIGHT)) { in[p] &= (uint8_t)~(NPB_LEFT | NPB_RIGHT); third |= PLUS_THIRD_BIT(p); }
+		else if ((in[p] & (NPB_UP | NPB_DOWN)) == (NPB_UP | NPB_DOWN)) { in[p] &= (uint8_t)~(NPB_UP | NPB_DOWN); third |= PLUS_THIRD_BIT(p); }
+	}
 	for (int p = 0; p < 4; p++) {
 		uint8_t v = 0xff, b = in[p];
 		if (b & NPB_RIGHT) v &= ~0x01;
@@ -252,7 +264,7 @@ void input_to_board(M92 *m, const uint8_t in[4])
 	if (in[1] & NPB_COIN) c &= ~0x08;
 	if (in[2] & NPB_COIN) c &= ~0x04;   /* (see above) */
 	if (in[3] & NPB_COIN) c &= ~0x08;
-	m->in.coins = c;
+	m->in.coins = c | third;
 }
 
 /* m92_4player: RIGHT 1, LEFT 2, DOWN 4, UP 8, BUTTON2 0x40, BUTTON1 0x80 per player byte */
@@ -289,6 +301,7 @@ void input_apply(App *a)
 	if (h[2][BTN_COIN]) c &= ~0x04;
 	if (h[3][BTN_COIN]) c &= ~0x08;
 	if (!a->menu_open && ks[SDL_SCANCODE_9]) c &= ~0x10;    /* service coin */
+	for (int p = 0; p < 4; p++) if (h[p][BTN_SPECIAL]) c |= PLUS_THIRD_BIT(p);
 	in->coins = c;
 	in->dsw = app_dsw(a);
 }

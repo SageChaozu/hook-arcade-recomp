@@ -1484,6 +1484,39 @@ void app_wide_effects(App *a, uint32_t *rgb, int scale)
 	super_effects(a, &cv);
 }
 
+static void mark_dot(uint32_t *fb, int x, int y, uint32_t c, bool at_hud)
+{
+	if (x < 0 || x >= M92_SCREEN_W || y < 0 || y >= M92_SCREEN_H) return;
+	fb[y * M92_SCREEN_W + x] = c;
+	if (at_hud) hud_mask[y * M92_SCREEN_W + x] = 1;
+}
+/* the sign after the super bar: the S of the game's own letters, in the gold of the panel's "1P", or dimmed */
+static void super_sign(M92 *m, uint32_t *fb, int x0, int y0, bool lit, bool at_hud)
+{
+	static const uint32_t gold[16] = { 0, 0, 0, 0, 0, 0, 0, 0x313194, 0x4242a5, 0x5252b5, 0x6363c6, 0xde9c00, 0xde9c00, 0xefce00, 0xffff00, 0xffffff };
+	static const uint32_t dim[16] = { 0, 0, 0, 0, 0, 0, 0, 0x100808, 0x210000, 0x310000, 0x420000, 0x5252b5, 0x5252b5, 0x6363c6, 0x7b7bff, 0x9c9cff };
+	const uint8_t *t = m92_tile(m, 'S');
+	for (int y = 0; y < 8; y++)
+		for (int x = 0; x < 8; x++)
+			if (t[y * 8 + x] >= 7 && t[y * 8 + x] < 16) mark_dot(fb, x0 + x, y0 + y, (lit ? gold : dim)[t[y * 8 + x]], at_hud);
+}
+/* "READY" over a super bar: five letters of five dots, as wide as the bar, each edged in black to stand off the gold */
+static void ready_text(uint32_t *fb, int x0, int y0, bool at_hud)
+{
+	static const uint8_t letters[5][7] = {   /* (rows, the left dot the highest of five bits) */
+		{ 0x1e, 0x1b, 0x1b, 0x1e, 0x1c, 0x1e, 0x1b }, { 0x1f, 0x18, 0x18, 0x1e, 0x18, 0x18, 0x1f }, { 0x0e, 0x1b, 0x1b, 0x1f, 0x1b, 0x1b, 0x1b },
+		{ 0x1e, 0x1b, 0x1b, 0x1b, 0x1b, 0x1b, 0x1e }, { 0x1b, 0x1b, 0x1b, 0x0e, 0x06, 0x06, 0x06 } };
+	static const uint32_t ink[7] = { 0xffffff, 0xffffff, 0xffffff, 0xffff00, 0xffff00, 0xefce00, 0xefce00 };
+	for (int pass = 0; pass < 2; pass++)
+		for (int l = 0; l < 5; l++)
+			for (int y = 0; y < 7; y++)
+				for (int x = 0; x < 5; x++) {
+					if (!((letters[l][y] >> (4 - x)) & 1)) continue;
+					const int X = x0 + 6 * l + x, Y = y0 + y;
+					if (pass) mark_dot(fb, X, Y, ink[y], at_hud);
+					else for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) mark_dot(fb, X + i, Y + j, 0x210000, at_hud);
+				}
+}
 /* Plus's own marks on the picture: each player's super bar (in the manner of the game's health bar, under
  * the player's panel, below its score: (ox + step * player, oy) is its left end), and the EX special attack: the
  * picture white for a moment as it begins, shaken, its name (about (cx, cy)), and more of whatever the
@@ -1528,6 +1561,13 @@ static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int
 				fb[Y * M92_SCREEN_W + X] = c;
 				if (at_hud) hud_mask[Y * M92_SCREEN_W + X] = 1;   /* (with its player's half of the HUD, spread to the edges) */
 			}
+		if (!a->sess.plus.super) continue;   /* (a replay of before 0.7.0: the bar was the EX Special Attack's alone) */
+		/* what the Super takes, marked on the bar */
+		for (int y = 1; y < 6; y++) mark_dot(fb, x0 + PLUS_SUPER_COST * BAR_LEN / PLUS_BAR_FULL - 1, oy + y, v >= PLUS_SUPER_COST ? 0x944a00 : 0x9cadff, at_hud);
+		/* the bar's sign, after it: the Super's S, lit when there is enough for one */
+		super_sign(m, fb, x0 + BAR_LEN + 2, oy, v >= PLUS_SUPER_COST, at_hud);
+		/* and when the EX Special Attack can be had (the bar full, and the health to begin it): READY, flashing over it */
+		if (plus_ex_ready(m, p) && (m->ram[0x14] & 0x1f) < 0x14) ready_text(fb, x0 + 1, oy, at_hud);
 	}
 	if (super && (super > 40 || (super & 4))) {
 		const char *t = "EX SPECIAL ATTACK";
@@ -2138,7 +2178,6 @@ static int run_headless(App *a, int frames, const char *dump)
 	if (vwav) { fseek(vwav, 0, SEEK_SET); wav_header(vwav, vwav_samples); fclose(vwav); }
 	if (wav) { fseek(wav, 0, SEEK_SET); wav_header(wav, wav_samples); fclose(wav); }
 	double secs = (double)(SDL_GetPerformanceCounter() - t0) / (double)SDL_GetPerformanceFrequency();
-	if (getenv("HOOK_FOE_SHEET")) foe_bar_sheet(getenv("HOOK_FOE_SHEET"));   /* (debug: the portraits' figures) */
 	printf("%d frames in %.2f s (%.0f fps); main: %llu cycles, %llu interpreted; sound: %llu cycles, %llu interpreted\n",
 		frames, secs, frames / secs,
 		(unsigned long long)a->m->main.total_cycles, (unsigned long long)a->m->main.interp_steps,

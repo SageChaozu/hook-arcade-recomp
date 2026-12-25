@@ -133,7 +133,7 @@ static void draw_text(int x, int y, const char *s, const Ramp *r, int big)
 static void draw_text_c(int cx, int y, const char *s, const Ramp *r, int big) { draw_text(cx - text_w(s, big) / 2, y, s, r, big); }
 
 /* ---- the stick and buttons ---------------------------------------------------------------------------------- */
-enum { K_R = 0x01, K_L = 0x02, K_D = 0x04, K_U = 0x08, K_J = 0x40, K_A = 0x80 };
+enum { K_R = 0x01, K_L = 0x02, K_D = 0x04, K_U = 0x08, K_S = 0x10, K_J = 0x40, K_A = 0x80 };
 static const char *const *stick_icon(uint8_t b)
 {
 	const bool r = b & K_R, l = b & K_L, u = b & K_U, d = b & K_D;
@@ -169,6 +169,7 @@ static void draw_inputs(const PracticeView *v, int x, int y, int rows)
 		draw_icon(x + 18, y, st ? st : IC_N, st ? &LAV : &DIM);
 		if (b & K_A) draw_char(x + 27, y, 'A', &FIRE, 0);
 		if (b & K_J) draw_char(x + 35, y, 'J', &GOLD, 0);
+		if (b & K_S) draw_char(x + (b & K_A ? 35 : 27), y, 'S', &GREEN, 0);   /* (the Super button: room for two letters) */
 	}
 }
 
@@ -185,6 +186,7 @@ static int step_icons(const PracticeView *v, int i, int x, int y, bool draw, con
 	if (st) { if (draw) draw_icon(x + 8 * n, y, st, only ? only : &LAV); n++; }
 	if (strchr(k, 'A')) { if (draw) draw_char(x + 8 * n, y, 'A', only ? only : &FIRE, 0); n++; }
 	if (strchr(k, 'J')) { if (draw) draw_char(x + 8 * n, y, 'J', only ? only : &GOLD, 0); n++; }
+	if (strchr(k, 'S')) { if (draw) draw_char(x + 8 * n, y, 'S', only ? only : &GREEN, 0); n++; }
 	if (v->step[i].hold) { if (draw) draw_char(x + 8 * n, y, '~', only ? only : &LAV, 0); n++; }
 	if (!n) { if (draw) draw_icon(x, y, IC_N, only ? only : &DIM); n = 1; }
 	return n;
@@ -450,7 +452,7 @@ void practice_art_draw(const struct App *a, uint32_t *fb, uint8_t *mask)
 	if (v.show_inputs) draw_inputs(&v, 3, ly, 12);
 	side = HUD_MIDDLE;
 
-	/* before a demo: 3, 2, 1, four times the size of the letters, on the floor in front of them (clear of both) */
+	/* before play begins, or a demo: 3, 2, 1, four times the size of the letters, on the floor in front of them (clear of both) */
 	if (v.countdown > 0) {
 		const int n = (v.countdown - 1) / PV_COUNT_STEP + 1, into = PV_COUNT_STEP - 1 - (v.countdown - 1) % PV_COUNT_STEP;
 		const int scale = into < 4 ? 6 - into / 2 : 4;   /* (each comes in a little larger, and settles) */

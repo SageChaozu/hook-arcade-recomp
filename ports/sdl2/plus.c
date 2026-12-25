@@ -131,6 +131,7 @@ void plus_clamp(PlusRules *r)
 	if (r->wide > NG_WIDE_MOST) r->wide = NG_WIDE_MOST;
 	if (!r->wide) r->wide_full = 0;
 	r->prompt = r->on && r->moves && r->prompt ? 1 : 0;
+	r->super = r->on && r->moves && r->super ? 1 : 0;
 	r->random &= (uint8_t)~RND_UNUSED;   /* (settings saved when the scenery colours were an option) */
 	r->seed[4] &= 7;
 }
@@ -138,7 +139,7 @@ void plus_clamp(PlusRules *r)
 void plus_today(PlusRules *r)
 {
 	r->wide_full = r->wide ? 1 : 0;
-	r->prompt = r->on && r->moves ? 1 : 0;
+	r->prompt = r->super = r->on && r->moves ? 1 : 0;
 }
 
 const char *plus_option_name(int option)
@@ -525,6 +526,20 @@ static void install_wide(const PlusRules *r)
 	if (getenv("HOOK_PLUS_DEBUG")) fprintf(stderr, "widescreen: %d arrivals and %d limits moved %d dots out\n", moved, limits, r->wide);
 }
 
+/* The game writes the player's name under the panel for a moment each time that player comes in: at the start, after a
+ * life is lost, and at every new scene. (So does the arcade board. It was taken for a fault, and with a panel for each
+ * of four it is in the way.) In the private program the five names are blanks, so the game does the same work in the same
+ * time and nothing shows. Found by the names themselves: they are used for nothing else. */
+static void hide_names(void)
+{
+	static const char names[] = "PETERPAN\xffRUFIO   \xff" "ACE     \xffPOCKETS \xffTHUDBUTT\xff";
+	for (uint32_t a = 0x20000; a + sizeof(names) < 0x30000; a++)
+		if (!memcmp(&program[a], names, sizeof(names) - 1)) {
+			for (unsigned k = 0; k < sizeof(names) - 1; k++) if (program[a + k] != 0xff) program[a + k] = ' ';
+			return;
+		}
+}
+
 void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 {
 	memset(m->mod, 0, sizeof(m->mod));
@@ -536,9 +551,9 @@ void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 	if (!r->on) {
 		plus_art_reset();
 		m92_set_sound_clock(m, 1, 1);
-		if (!r->wide) { m92_set_program(m, rom); return; }
 		memcpy(program, rom, sizeof(program));
-		install_wide(r);
+		hide_names();
+		if (r->wide) install_wide(r);
 		m92_set_program(m, program);
 		return;
 	}
@@ -557,7 +572,7 @@ void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 		const unsigned used = FREE_FROM;   /* (the game's combo is left as it is) */
 		(void)extend_combos;
 		find_special_scripts(rom);
-		plus_art_build(m, program, rom, used, FREE_TO, heavy_script, flurry_script);
+		plus_art_build(m, program, rom, used, FREE_TO, heavy_script, flurry_script, r->super);
 		(void)find_combo_steps;
 		find_thrown(rom);
 		/* One the game has thrown cannot be hit while it flies: the pictures of its flight say they have no
@@ -586,6 +601,7 @@ void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 	}
 	if (r->random & RND_ANY) plus_random_install(program, rom, r);
 	if (r->wide) install_wide(r);
+	hide_names();
 	if (plus_install_hook) plus_install_hook(program, rom);   /* (practice: the scene's arrivals) */
 	m92_set_program(m, program);
 	if (r->moves) m92_set_program_extra(m, program + ((uint32_t)PLUS_ART_SEG << 4));   /* (the new scripts: see plus_art.h) */
@@ -603,6 +619,8 @@ void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 #define MOD_RALLY_N 21          /* how many players began it */
 #define MOD_BUF 24              /* [24..27] frames the roll's press (special with the stick to a side) is still remembered */
 #define MOD_BUFMOVE 28          /* [28..31] bit 4: it was to the right */
+#define MOD_SHELD 32            /* [32..35] each player's Super button the frame before */
+#define MOD_SBUF 56             /* [56..59] frames its press is still remembered */
 #define MOD_JUMP 36             /* [36..39] each player's jump button the frame before ([8..11]: the attack button) */
 #define MOD_AGE 48              /* [48..51] frames since the player last stood or walked */
 #define MOD_MINE 52             /* [52..55] frames one of our moves has been going (so that it is seen before it is cut short) */
@@ -644,6 +662,10 @@ void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 #define JUG_REACH 32            /* in the air, it is kept this far ahead of who is fighting it there */
 #define SUPER_BLAST_AT 26        /* frames into the EX special attack at which everyone on the screen is thrown */
 #define SUPER_BLAST_DAMAGE 24     /* what the blast takes from everyone on the screen: more than twice what a special attack's blow takes (7 to 10) */
+#define EX_BLAST_DAMAGE 32        /* ... and by today's rules (PlusRules.super): a third more, as its blows (four times as hard, not three) */
+/* what each blow of the Super takes, by character: its two make what the special attack takes */
+#define SUPER_LAST_BLOW 26        /* frames into the Super from which a blow is its last */
+static const int super_blow[5] = { 5, 5, 5, 5, 5 };
 #define DRAW_TO 30              /* one of our hits draws the player on to this far from who is ahead */
 #define DRAW_STEP 2             /* ... by at most this many dots a frame, for its first frames */
 #define DRAW_FRAMES 10
@@ -656,6 +678,10 @@ void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 
 int plus_bar(const M92 *m, int player) { return player >= 0 && player < GAME_PLAYERS ? m->mod[MOD_BAR + player] : 0; }
 void plus_bar_fill(M92 *m, int player) { if (player >= 0 && player < GAME_PLAYERS) m->mod[MOD_BAR + player] = PLUS_BAR_FULL; }
+bool plus_ex_ready(const M92 *m, int player)
+{
+	return plus_bar(m, player) >= PLUS_BAR_FULL && !m->mod[MOD_SUPER + player] && (int8_t)m->ram[(0x8300 + 0x80 * player + 0x39) & 0xffff] > MOVE_FLOOR;
+}
 int plus_super(const M92 *m)
 {
 	int most = 0;
@@ -919,6 +945,8 @@ static void plus_work(M92 *m, const PlusRules *r)
 	 *                      be begun without health to spare
 	 *   forward + special  the roll (the move a player comes back into the game with): the same price,
 	 *                      the same rule; standing, or as any hit lands
+	 *   super              the third button (PlusRules.super; before, it was attack and jump at once): the character's
+	 *                      own Super, for half the super bar and no health: as much as the special attack takes
 	 *   special held       with the super bar full (it builds as hits land, twice as fast when health is
 	 *                      low): the special attack becomes the EX special attack, and the bar is spent:
 	 *                      everyone on the screen thrown outward and hurt (more than twice what the
@@ -946,7 +974,7 @@ static void plus_work(M92 *m, const PlusRules *r)
 			 * offset alone, and what it reads at that offset in our copy of the segment is its own script; the
 			 * object is given the game's segment again) */
 			if (r16(m, obj + 0x32) == PLUS_ART_SEG && r16(m, obj + 0x30) < PLUS_ART_FROM) w16(m, obj + 0x32, 0x3040);
-			if (!(in & (1 << p))) { m->mod[MOD_BUF + p] = m->mod[MOD_CBUF + p] = m->mod[MOD_ABUF + p] = m->mod[MOD_SUPER + p] = 0; continue; }
+			if (!(in & (1 << p))) { m->mod[MOD_BUF + p] = m->mod[MOD_CBUF + p] = m->mod[MOD_ABUF + p] = m->mod[MOD_SUPER + p] = m->mod[MOD_SBUF + p] = 0; continue; }
 			const int state = m->ram[obj + 0x4e];
 			m->mod[MOD_AGE + p] = (uint8_t)(state <= 1 ? 0 : (m->mod[MOD_AGE + p] < 255 ? m->mod[MOD_AGE + p] + 1 : 255));
 			const bool fresh = state <= 1 || m->mod[MOD_AGE + p] <= 4;   /* standing, or only just not (the first of two buttons began something) */
@@ -1003,7 +1031,7 @@ static void plus_work(M92 *m, const PlusRules *r)
 			if (mine >= 0 && m->mod[MOD_MINE + p] >= when->from && m->mod[MOD_MINE + p] <= when->to) striking |= 1u << p;
 			/* (its last frame, and it has not landed: see below) */
 			if (ours && mine != NEWMOVE_S3 && m->mod[MOD_MINE + p] == when->to && !landed) late |= 1u << p;
-			if (landed && state >= 0xa0 && mine != NEWMOVE_ROLL && !m->mod[MOD_SUPER + p]) gaining |= 1u << p;
+			if (landed && state >= 0xa0 && mine != NEWMOVE_ROLL && mine != NEWMOVE_SUPER && !m->mod[MOD_SUPER + p]) gaining |= 1u << p;
 			const bool both = a_held && j_held && (a_pressed || j_pressed);
 			/* (on the floor only: in the air attack and jump are the game's, the special just before landing) */
 			if (both && (pad & 3) && (int16_t)r16(m, obj + 0x2a) == floor) {
@@ -1017,9 +1045,23 @@ static void plus_work(M92 *m, const PlusRules *r)
 				if (last >= 0) { m->mod[MOD_ABUF + p] = BUFFER_FRAMES; m->mod[MOD_ROUTE + p] = (uint8_t)route; }
 			}
 			if (both && fresh && !(pad & 3)) m->mod[MOD_PRESS + p] = RALLY_WINDOW;
+			/* The Super, on its own button: with half the bar to pay for it, from standing, or as any hit lands (one of the
+			 * combo's, a route's). It is not the special attack: it takes no health. */
+			const bool s_held = r->super && (m->in.coins & PLUS_THIRD_BIT(p)) != 0;
+			if (s_held && !m->mod[MOD_SHELD + p] && m->mod[MOD_BAR + p] >= PLUS_SUPER_COST) m->mod[MOD_SBUF + p] = BUFFER_FRAMES;
+			m->mod[MOD_SHELD + p] = s_held;
 			int move = -1;
 			const bool safe = !BUSY(m, obj);   /* (else the move waits a frame: what was pressed is kept) */
-			if (m->mod[MOD_BUF + p]) {
+			if (m->mod[MOD_SBUF + p]) {
+				m->mod[MOD_SBUF + p]--;
+				if (safe && can && !m->mod[MOD_SUPER + p] && m->mod[MOD_BAR + p] >= PLUS_SUPER_COST && plus_art_script(ch, NEWMOVE_SUPER) &&
+					mine != NEWMOVE_SUPER && (hit_of_ours || state <= 1)) {
+					m->mod[MOD_BAR + p] -= PLUS_SUPER_COST;
+					m->mod[MOD_SBUF + p] = m->mod[MOD_BUF + p] = m->mod[MOD_CBUF + p] = m->mod[MOD_ABUF + p] = 0;
+					move = NEWMOVE_SUPER;
+				}
+			}
+			if (move < 0 && m->mod[MOD_BUF + p]) {
 				m->mod[MOD_BUF + p]--;
 				if (safe && can && health > MOVE_FLOOR && (hit_of_ours || (fresh && !m->mod[MOD_WAIT + p]))) {
 					if (!hit_of_ours) m->mod[MOD_WAIT + p] = HEAVY_WAIT;   /* (standing: a short wait before the next) */
@@ -1062,7 +1104,7 @@ static void plus_work(M92 *m, const PlusRules *r)
 			/* One of our hits, in its first frames: the player is drawn on toward who is ahead (a few dots a frame,
 			 * no nearer than arm's length, and into their depth), so that the hit that follows the last finds
 			 * them where the last one left them. */
-			if (ours && m->mod[MOD_MINE + p] <= DRAW_FRAMES) {
+			if ((ours || mine == NEWMOVE_SUPER) && m->mod[MOD_MINE + p] <= DRAW_FRAMES) {
 				const bool left = (m->ram[obj + 0x16] & 2) != 0;
 				const int px = (int16_t)r16(m, obj + 0x22), py = (int16_t)r16(m, obj + 0x26);
 				int best = 9999, bdy = 0;
@@ -1139,7 +1181,7 @@ static void plus_work(M92 *m, const PlusRules *r)
 	}
 	/* the enemies: what the players' hits took, and more or less; their haste; and those the launcher has hit */
 	const bool odd = (m->ram[0x14] & 1) != 0;   /* the game's own count of frames */
-	const int power = power_pct[r->player_power & 3] + (m->mod[MOD_RALLY] ? 50 * (m->mod[MOD_RALLY_N] - 1) : 0) + (plus_super(m) ? 200 : 0);
+	const int power = power_pct[r->player_power & 3] + (m->mod[MOD_RALLY] ? 50 * (m->mod[MOD_RALLY_N] - 1) : 0) + (plus_super(m) ? (r->super ? 300 : 200) : 0);
 	int dropped = 0;
 	for (int s = 0; s < 0x80; s++) {
 		const uint32_t obj = 0x0300u + 0x100u * (unsigned)s;
@@ -1151,14 +1193,20 @@ static void plus_work(M92 *m, const PlusRules *r)
 		}
 		int now = (int16_t)r16(m, obj + 0x6e), before = (int16_t)(slot[0] | (slot[1] << 8));
 		const bool hit = ready && now < before;
-		if (hit && power != 100 && now > 0) {
-			const int took = before - now, should = took * power / 100;
+		int by_super = -1;   /* whose Super has hit it */
+		for (int p = 0; p < GAME_PLAYERS && hit && r->super; p++)
+			if (done[p] == NEWMOVE_SUPER) {
+				const uint32_t by = 0x8500u + 0x100u * (unsigned)p;
+				if (abs((int16_t)r16(m, obj + 0x22) - (int16_t)r16(m, by + 0x22)) <= 150 && abs((int16_t)r16(m, obj + 0x26) - (int16_t)r16(m, by + 0x26)) <= 40) by_super = p;
+			}
+		if (hit && (power != 100 || by_super >= 0) && now > 0) {
+			const int took = before - now, should = (by_super >= 0 ? super_blow[m->ram[0x855a + 0x100 * by_super] % 5] : took) * power / 100;
 			now = before - (should < 1 ? 1 : should);
 			if (now < 1) {
 				/* More than it had left. The game has already begun its reeling from a blow it lived through, so
 				 * it is left the last of its health for the next blow to take; but a blow of the super
 				 * special attack throws it across the screen, to be finished as it lands. */
-				const int sp = plus_super_player(m);
+				const int sp = by_super >= 0 ? by_super : plus_super_player(m);
 				now = sp >= 0 && fly(m, s, obj, 0x8500u + 0x100u * (unsigned)sp, (int16_t)r16(m, obj + 0x22) < (int16_t)r16(m, 0x8522u + 0x100u * (unsigned)sp)) ? 0 : 1;
 			}
 			w16(m, obj + 0x6e, (uint16_t)now);
@@ -1236,7 +1284,7 @@ static void plus_work(M92 *m, const PlusRules *r)
 				/* (one it would finish is finished as it lands, as the game finishes one thrown; one that cannot be
 				 * thrown, a boss, is left the last of its health for a blow to take) */
 				const bool thrown = fly(m, s, obj, by, ex < (int16_t)r16(m, by + 0x22));
-				const int blast = SUPER_BLAST_DAMAGE * power_pct[r->player_power & 3] / 100;
+				const int blast = (r->super ? EX_BLAST_DAMAGE : SUPER_BLAST_DAMAGE) * power_pct[r->player_power & 3] / 100;
 				now = now > blast ? now - blast : thrown ? 0 : 1;
 				w16(m, obj + 0x6e, (uint16_t)now);
 				break;
@@ -1265,6 +1313,8 @@ static void plus_work(M92 *m, const PlusRules *r)
 				const bool left = (m->ram[by + 0x16] & 2) != 0;
 				const bool flying = (jug >= 0 && !how) || how == JUG_SPENT;
 				switch (done[who]) {
+				case NEWMOVE_SUPER: if (now > 0 && m->mod[MOD_MINE + who] < SUPER_LAST_BLOW) { if (how) pop(m, s, obj, who, left, 7, 0, true); break; }   /* (its last blow is the one that throws them) */
+				/* fall through */
 				case NEWMOVE_S3: case NEWMOVE_ROLL: if (how != JUG_SPENT) fly(m, s, obj, by, left); break;   /* (again, if it flew already: the hit took it out of its flight) */
 				case NEWMOVE_S1: if (how) pop(m, s, obj, who, left, 9, 0, true); break;
 				case NEWMOVE_S2: if (how) pop(m, s, obj, who, left, 7, 0, true); break;
