@@ -464,7 +464,7 @@ three-hit routes:
 | **Attack + Jump** | **Special Attack**, the character's own | 9 health when it hits. Never takes your last 3, and can't be started at 3 or less |
 | **Forward + Attack + Jump** | **Roll**: the move a hero re-enters play with. It launches enemies, and works from standing or as a combo hit lands | Same as above |
 | **Super** with the bar half full or more | **Super Combo**: each hero's own four-hit combo. The last hit throws everyone it reaches. Works from standing or as any hit lands. Enemies can still hit you out of it | Half the super bar, no health |
-| **Super** with the bar full | **Hyper Combo**: eight hits for big damage, almost as much as the EX to an enemy near you. Nothing can stop it: the scene goes dark and your hero leaves shadows until it ends | The whole super bar, no health |
+| **Super** with the bar full | **Hyper Combo**: eight hits for big damage, almost as much as the EX to an enemy near you. Nothing can stop it: the scene goes dark and your hero leaves shadows until it ends. The last hit knocks down, bosses too | The whole super bar, no health |
 | **Hold Attack + Jump** with a full bar and more than 3 health | **EX Special Attack** | Empties the super bar |
 
 **The super bar** (your hero's emblem on its left, an **S** on its right) sits just

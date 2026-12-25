@@ -297,6 +297,7 @@ static void wr16(uint8_t *p, uint32_t a, uint16_t v) { p[a] = (uint8_t)v; p[a + 
 static uint32_t far_at(const uint8_t *p, uint32_t a) { return ((uint32_t)rd16(p, a + 2) << 4) + rd16(p, a); }
 
 #define ENEMY_KINDS 37
+#define FIRST_ODD 18              /* from this kind to the bosses: figures that are part of a scene, that no blow throws */
 #define FIRST_BOSS 27
 #define HEALTH_LISTS (0x20400u + 0x81e4u)
 
@@ -981,7 +982,7 @@ static void plus_work(M92 *m, const PlusRules *r)
 	 *
 	 * Presses are remembered for a moment (made a little before a hit lands, they still count), and the
 	 * buttons are read as the board is given them this frame (the game reads them a frame later). */
-	unsigned swinging = 0, gaining = 0, blasting = 0, striking = 0, late = 0;
+	unsigned swinging = 0, gaining = 0, blasting = 0, striking = 0, late = 0, ending = 0;
 	int doing[GAME_PLAYERS], done[GAME_PLAYERS];   /* each player's move of ours now; and the one whose blow has landed */
 	for (int p = 0; p < GAME_PLAYERS; p++) doing[p] = done[p] = -1;
 	if (r->moves) {
@@ -1035,6 +1036,10 @@ static void plus_work(M92 *m, const PlusRules *r)
 			/* the Hyper Combo cannot be stopped: the game's own count of frames in which nothing can hit or hold the player
 			 * (+0x96) is kept from running out while it goes */
 			if (mine == NEWMOVE_SUPER8) { w16(m, obj + 0x96, 8); m->ram[obj + 0x39] |= 8; }
+			/* The last blow of either knocks down. The pirates are thrown (see below); one the game never lets be thrown, a
+			 * boss, falls as the game has it fall: by the state the blow is done in, and this is a jump attack's. */
+			if (IS_SUPER(mine) && last_blow(m, p, mine)) m->ram[obj + 0x4e] = 0xb0;
+			if (IS_SUPER(mine) && last_blow(m, p, mine) && m->mod[MOD_MINE + p] + 2 >= when->to && m->mod[MOD_MINE + p] <= when->to) ending |= 1u << p;
 			if (landed && mine >= 0) done[p] = mine;
 			/* a hit of ours on the floor that has landed can be followed for a moment after it is over, too
 			 * (from the air there is no following: the player has come down) */
@@ -1425,6 +1430,21 @@ static void plus_work(M92 *m, const PlusRules *r)
 				fly(m, s, obj, by, left);
 				break;
 			}
+		/* The last blow of a Super leaves nobody in front of it standing: one that has shaken off the blow before and steps away
+		 * (no blow can hit it for that moment), or that guards, is thrown as it ends all the same. */
+		for (int p = 0; p < GAME_PLAYERS && now > 0 && ending && m->ram[obj + 0x5a] < FIRST_ODD && jug_of(m, s) < 0; p++) {
+			if (!(ending & (1u << p))) continue;
+			const uint32_t by = 0x8500u + 0x100u * (unsigned)p;
+			const bool left = (m->ram[by + 0x16] & 2) != 0;
+			const int dx = (int16_t)r16(m, obj + 0x22) - (int16_t)r16(m, by + 0x22), ahead = left ? -dx : dx;
+			if (ahead < -10 || ahead > 80 || abs((int16_t)r16(m, obj + 0x26) - (int16_t)r16(m, by + 0x26)) > 18) continue;
+			if (!fly(m, s, obj, by, left)) continue;
+			const int took = super_blow[doing[p] == NEWMOVE_SUPER8][1] * power / 100;
+			now = now > took ? now - took : 0;
+			w16(m, obj + 0x6e, (uint16_t)now);
+			dropped += took;
+			break;
+		}
 		/* one in front of a player's Super stays for it: come to between two of its blows, it only stands (its count to its next
 		 * move is kept from running out) */
 		for (int p = 0; p < GAME_PLAYERS && now > 0 && m->ram[obj + 0x5a] < FIRST_BOSS; p++) {

@@ -9,7 +9,12 @@ static uint8_t most[5][16];
 
 const uint8_t *color_parts(unsigned tile) { return tiles[tile & 0x7fff]; }
 const uint8_t *const *color_parts_table(void) { return (const uint8_t *const *)tiles; }
-int color_part_most(int ch, int pen) { return ch >= 0 && ch < 5 ? most[ch][pen & 15] : 0; }
+int color_part_most(int ch, int pen)
+{
+	/* (Pockets's skin has the yellow of the waistcoat and the browns of the shoes: when they cannot be told apart, it is the skin) */
+	if (ch == 3 && (0x6120 >> (pen & 15) & 1)) return 0;
+	return ch >= 0 && ch < 5 ? most[ch][pen & 15] : 0;
+}
 
 void color_parts_put(unsigned tile, const uint8_t part[256])
 {

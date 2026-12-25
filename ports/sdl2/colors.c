@@ -628,8 +628,13 @@ static uint16_t face_colour(const uint8_t *rom, int ch, const uint16_t set[COLOR
 {
 	const bool direct = at & FD;
 	at &= 63;
-	const uint16_t d0 = own_colour(rom, ch, at & 15), to = set[at] & 0x7fff;
+	uint16_t d0 = own_colour(rom, ch, at & 15);
+	const uint16_t to = set[at] & 0x7fff;
 	if (to == d0) return v;   /* (that colour not changed by the set) */
+	/* Pockets: the game draws the skin in the gold of the waistcoat, where the portraits have it brown. The costumes give
+	 * the figure that brown: so for them the portrait is right as it is, and other skins are reckoned from it. */
+	if (ch == 3 && at < 16) d0 = costumes[3][0].c[at] == COLOR_KEEP ? d0 : costumes[3][0].c[at];
+	if (to == d0) return v;
 	if (direct) return to;
 	float h, s, b, hb, sb, bb, hc, sc, bc;
 	to_hsv(v, &h, &s, &b);
