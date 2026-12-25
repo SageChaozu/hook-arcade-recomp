@@ -618,6 +618,7 @@ void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 #define MOD_PRESS 16            /* [16..19] frames left in which each one's press can still join a rally */
 #define MOD_RALLY 20            /* frames of rally left */
 #define MOD_RALLY_N 21          /* how many players began it */
+#define MOD_FLOOR 22            /* [22..23] how high the floor was the frame before */
 #define MOD_BUF 24              /* [24..27] frames the roll's press (special with the stick to a side) is still remembered */
 #define MOD_BUFMOVE 28          /* [28..31] bit 4: it was to the right */
 #define MOD_SHELD 32            /* [32..35] each player's Super button the frame before */
@@ -987,6 +988,11 @@ static void plus_work(M92 *m, const PlusRules *r)
 	for (int p = 0; p < GAME_PLAYERS; p++) doing[p] = done[p] = -1;
 	if (r->moves) {
 		const int floor = (int16_t)r16(m, 0x74);
+		/* When the ground shakes (a belly flop, a boss's stamp) the floor moves and the players follow a frame later: one as high
+		 * as it was before stands on it just the same. (Taken for one in the air, the move lost count of its blows at every
+		 * shake: the Hyper Combo's last was not known for the last, and presses were lost.) */
+		const int floor_was = r->super ? (int16_t)(m->mod[MOD_FLOOR] | m->mod[MOD_FLOOR + 1] << 8) : floor;
+		m->mod[MOD_FLOOR] = (uint8_t)floor; m->mod[MOD_FLOOR + 1] = (uint8_t)(floor >> 8);
 		for (int p = 0; p < GAME_PLAYERS; p++) {
 			const uint8_t pad = (uint8_t)~((p < 2 ? m->in.p1_p2 : m->in.p3_p4) >> (8 * (p & 1)));   /* bit 0 right, 1 left, 2 down, 3 up, 6 jump, 7 attack */
 			const bool a_held = (pad & 0x80) != 0, j_held = (pad & 0x40) != 0;
@@ -1002,6 +1008,8 @@ static void plus_work(M92 *m, const PlusRules *r)
 			 * object is given the game's segment again) */
 			if (r16(m, obj + 0x32) == PLUS_ART_SEG && r16(m, obj + 0x30) < PLUS_ART_FROM) w16(m, obj + 0x32, 0x3040);
 			if (!(in & (1 << p))) { m->mod[MOD_BUF + p] = m->mod[MOD_CBUF + p] = m->mod[MOD_ABUF + p] = m->mod[MOD_SUPER + p] = m->mod[MOD_SBUF + p] = 0; continue; }
+			const int height = (int16_t)r16(m, obj + 0x2a);
+			const bool grounded = height == floor || height == floor_was;
 			const int state = m->ram[obj + 0x4e];
 			m->mod[MOD_AGE + p] = (uint8_t)(state <= 1 ? 0 : (m->mod[MOD_AGE + p] < 255 ? m->mod[MOD_AGE + p] + 1 : 255));
 			const bool fresh = state <= 1 || m->mod[MOD_AGE + p] <= 4;   /* standing, or only just not (the first of two buttons began something) */
@@ -1022,7 +1030,7 @@ static void plus_work(M92 *m, const PlusRules *r)
 				if (m->mod[MOD_SUPER + p] == PLUS_SUPER_FRAMES - EX_BLAST_AT) blasting |= 1u << p;
 			}
 			const bool in_ours = r16(m, obj + 0x32) == PLUS_ART_SEG;
-			const bool can = ch <= 4 && health > 0 && (int16_t)r16(m, obj + 0x2a) == floor &&
+			const bool can = ch <= 4 && health > 0 && grounded &&
 				(in_ours || r16(m, obj + 0x32) == 0x3040) && !r16(m, obj + 0x40) && !m->ram[obj + 0x6d];   /* (not held, thrown or being hit) */
 			const int mine = can && in_ours ? plus_art_which(ch, r16(m, obj + 0x30)) : -1;
 			const PlusMoveTime *when = plus_art_time(ch, mine);
@@ -1068,7 +1076,7 @@ static void plus_work(M92 *m, const PlusRules *r)
 			if (landed && state >= 0xa0 && mine != NEWMOVE_ROLL && !IS_SUPER(mine) && !m->mod[MOD_SUPER + p]) gaining |= 1u << p;
 			const bool both = a_held && j_held && (a_pressed || j_pressed);
 			/* (on the floor only: in the air attack and jump are the game's, the special just before landing) */
-			if (both && (pad & 3) && (int16_t)r16(m, obj + 0x2a) == floor) {
+			if (both && (pad & 3) && grounded) {
 				m->mod[MOD_BUF + p] = BUFFER_FRAMES;
 				m->mod[MOD_BUFMOVE + p] = pad & 1 ? 0x10 : 0;
 			} else if (a_pressed && !j_held) {
