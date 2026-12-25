@@ -205,10 +205,11 @@ static uint8_t stages_input(Peer *p, int frame)
 		if (frame % 30 < 3) v |= NPB_ATTACK;
 		return v;
 	}
+	/* (an enemy hanging a little off the floor is in reach too: the bot once stood beside one for ever) */
 	int bd = 1 << 30;
 	for (int i = 0; i < n; i++) {
 		const GameActor *e = &act[i];
-		if (e->player >= 0 || e->health <= 0 || e->hurt == 0xff || e->z != 0 || e->x < 120 || e->x > 400) continue;
+		if (e->player >= 0 || e->health <= 0 || e->hurt == 0xff || e->z > 8 || e->x < 120 || e->x > 400) continue;
 		const int d = abs(e->x - me->x) + 2 * abs(e->y - me->y);
 		if (d < bd) { bd = d; en = e; }
 	}
@@ -230,7 +231,7 @@ static uint8_t stages_input(Peer *p, int frame)
 			int gap = 1 << 30;
 			for (int i = 0; i < n; i++) {
 				const GameActor *e = &act[i];
-				if (e->player >= 0 || e->health <= 0 || e->z != 0 || (e->x >= 120 && e->x <= 400)) continue;
+				if (e->player >= 0 || e->health <= 0 || e->z > 8 || (e->x >= 120 && e->x <= 400)) continue;
 				if (abs(e->x - me->x) < gap) { gap = abs(e->x - me->x); target = e->x < 120 ? 112 : 408; }
 			}
 			if (me->x > target + 6) v |= NPB_LEFT;
