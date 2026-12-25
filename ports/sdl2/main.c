@@ -1388,6 +1388,33 @@ static void super_sign(M92 *m, uint32_t *fb, int x0, int y0, bool lit, bool at_h
 		for (int x = 0; x < 8; x++)
 			if (t[y * 8 + x] >= 7 && t[y * 8 + x] < 16) mark_dot(fb, x0 + x, y0 + y, (lit ? gold : dim)[t[y * 8 + x]], at_hud);
 }
+/* the character's emblem before the super bar, lit when the Super can be had, or in the panel's blues (drawn for this: 11 by 11 dots) */
+enum { EMBLEM = 11 };
+static void super_emblem(uint32_t *fb, int x0, int y0, int ch, bool lit, bool at_hud)
+{
+	static const char *const art[5][EMBLEM] = {
+		{ ".........kk", "........kwk", ".......kwyk", "......kwyk.", ".....kwyk..", ".kk.kwyk...", "kgykwyk....", ".kgyyk.....", "..kgyk.....", ".kGkgyk....", "kGk..kk...." },   /* Peter's sword */
+		{ ".....kk....", "....kok..k.", "....kok.krk", ".k..kook.rk", "krk.koyokrk", "krrkoyyorrk", "krooyywyork", "krooywwyork", ".krooywyrk.", "..krooork..", "...kkkkk..." },   /* Rufio's fire */
+		{ "....kkkk...", "...kbbbbk..", "..kbbbbbbk.", "..kbwkbwkk.", "..kbbbgggk.", "..kbyybkk..", ".kbywwwbk..", ".kbwwwwbk..", ".kbswwwbk..", "..kbswbbk..", "..kggkggk.." },   /* Ace's penguin */
+		{ "....kkkk...", "..kkyyyykk.", ".kyywggyyGk", ".kywgkkygGk", "kyygkyygygG", "kyygkygGygG", "kyygkkggygG", ".kygggggyGk", ".kgyyyyygGk", "..kkgggGkk.", "....kkkk..." },   /* Pockets's gold */
+		{ "........kyk", ".......kook", "......kskyk", "...kkkkskk.", "..kddddkk..", ".kdswddbbk.", "kdswwddbbbk", "kddsddbbbbk", "kdddddbbbbk", ".kddbbbbbk.", "..kkkkkkk.." },   /* Thudbutt, the cannonball */
+	};
+	static const struct { char c; uint32_t rgb; } inks[] = { { 'G', 0x944a00 }, { 'b', 0x29315a }, { 'd', 0x5a6384 }, { 'g', 0xf7ad31 }, { 'k', 0x100808 }, { 'o', 0xff7b00 }, { 'r', 0xe72910 }, { 's', 0xadb5c6 }, { 'w', 0xffffff }, { 'y', 0xffff63 } };
+	if (ch < 0 || ch > 4) return;
+	for (int y = 0; y < EMBLEM; y++)
+		for (int x = 0; x < EMBLEM; x++) {
+			const char c = art[ch][y][x];
+			for (size_t k = 0; k < sizeof(inks) / sizeof(inks[0]); k++) {
+				if (inks[k].c != c) continue;
+				uint32_t v = inks[k].rgb;
+				if (!lit && c != 'k') {
+					const uint32_t l = ((v >> 16) * 2 + (v >> 8 & 255) * 5 + (v & 255)) / 8, g = (l * 5 / 16 & 0xf8) + 16, b = (l * 9 / 16 & 0xf8) + 48;
+					v = g << 16 | g << 8 | b;
+				}
+				mark_dot(fb, x0 + x, y0 + y, v, at_hud);
+			}
+		}
+}
 /* "READY" over a super bar: five letters of five dots, as wide as the bar, each edged in black to stand off the gold */
 static void ready_text(uint32_t *fb, int x0, int y0, bool at_hud)
 {
@@ -1454,6 +1481,7 @@ static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int
 		for (int y = 1; y < 6; y++) mark_dot(fb, x0 + PLUS_SUPER_COST * BAR_LEN / PLUS_BAR_FULL - 1, oy + y, v >= PLUS_SUPER_COST ? 0x944a00 : 0x9cadff, at_hud);
 		/* the bar's sign, after it: the Super's S, lit when there is enough for one */
 		super_sign(m, fb, x0 + BAR_LEN + 2, oy, v >= PLUS_SUPER_COST, at_hud);
+		super_emblem(fb, x0 - EMBLEM - 2, oy - 1, m->ram[0x8500 + 0x100 * p + 0x5a], v >= PLUS_SUPER_COST, at_hud);
 		/* and when the EX Special Attack can be had (the bar full, and the health to begin it): READY, flashing over it */
 		if (plus_ex_ready(m, p) && (m->ram[0x14] & 0x1f) < 0x14) ready_text(fb, x0 + 1, oy, at_hud);
 	}
