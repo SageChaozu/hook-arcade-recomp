@@ -10,12 +10,13 @@
  * with how long each was held), and a combo to try, its steps lighting up as
  * they land. The game can show a combo itself: from the kept moment it finds
  * the frames each press must come on (trying them at full speed, unseen) and
- * plays them. Combos are a list per character (the arcade's moves and, with
- * the Plus moves, the routes), and the player can record more of their own.
+ * plays them. Combos are a list per character (the arcade's own and Plus's
+ * routes: Practice is always with Plus's moves, so everyone has a full list),
+ * and the player can record more of their own.
  *
  * Who comes is the scene's list of arrivals, written over in Plus's private
  * copy of the program (see plus_random.c for how the game says who comes):
- * nothing of the game's own changes, and the arcade's moves are the arcade's.
+ * nothing of the game's own changes.
  */
 #ifndef HOOK_PRACTICE_H
 #define HOOK_PRACTICE_H
@@ -23,11 +24,10 @@
 #include <stdint.h>
 
 /* what to practise, as the setup page chooses it (kept in the settings) */
-enum { PR_CHARACTER, PR_SCENE, PR_MOVES, PR_INPUTS, PR_BAR, PR_SETUP_ITEMS };
+enum { PR_CHARACTER, PR_SCENE, PR_INPUTS, PR_BAR, PR_SETUP_ITEMS };
 typedef struct PracticeSetup {
 	int character;      /* 0-4: Peter Pan, Rufio, Ace, Pockets, Thudbutt */
 	int scene;          /* the background: 0-15 */
-	int moves;          /* 0 the arcade's, 1 Plus's */
 	int inputs;         /* show the inputs */
 	int bar;            /* Plus's super bar kept full */
 	int combo;          /* the combo shown, per the character's list (-1 none) */

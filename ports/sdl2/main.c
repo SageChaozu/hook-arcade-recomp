@@ -2250,9 +2250,9 @@ int main(int argc, char **argv)
 			plus_clamp(r);
 		}
 		else if (!strcmp(argv[i], "--practice") && i + 1 < argc) {
-			/* (headless, for tests: fighter,scene,moves) */
+			/* (headless, for tests: fighter,scene) */
 			PracticeSetup *p = &a->cfg.practice;
-			sscanf(argv[++i], "%d,%d,%d", &p->character, &p->scene, &p->moves);
+			sscanf(argv[++i], "%d,%d", &p->character, &p->scene);
 			headless_practice = true;
 		}
 		else if (!strcmp(argv[i], "--train")) { a->sess.training = true; a->cfg.train_health = a->cfg.train_lives = a->cfg.train_time = 1; }

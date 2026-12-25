@@ -533,15 +533,16 @@ never affect gameplay.
 **Practice** (main menu) works like the training mode of a modern fighting game.
 You face a **training dummy**: a pirate who stands still, never attacks and
 can't be beaten, but reacts to every hit (he flinches, falls and can be
-thrown). Before you start, choose:
+thrown). Practice always uses the **Plus** moves: the combo routes, the roll, the
+Super and Hyper Combos and the EX Special Attack, so every fighter has a full
+list of combos. Before you start, choose:
 
 | Setting | Choices |
 |---|---|
 | **Fighter** | Any of the five |
 | **Background** | Ten of the game's places: those with an open floor, no walls in the way |
-| **Moves** | **Arcade**, or **Plus** with the combo routes, the roll, the Super and Hyper Combos and the EX Special Attack |
 | **Show Inputs** | Your last inputs down the left, with how many frames each was held |
-| **Super Bar** | Normal, or kept full (Plus) |
+| **Super Bar** | Normal, or kept full |
 
 A count of 3, 2, 1 starts the session. Your health and lives are held, there's no timer, and the screen doesn't scroll, so
 the stage never moves on. If the dummy is knocked out of reach or off the
@@ -566,8 +567,7 @@ you why and at which step: **Missed** (the hit didn't connect), **Too Late**
 (the dummy recovered first) or **Wrong Button**. Check marks last for the session: they're
 cleared when you leave Practice. A combo with a Super Combo, a Hyper Combo or an EX Special Attack in it gives
 you as much of the super bar as it takes, again after you spend it; other combos leave the bar alone.
-There are ready-made combos for each fighter, both Arcade and Plus.
-
+There are nine to eleven ready-made combos for each fighter: the arcade's own, and Plus's.
 
 - **Demo the Combo:** the game counts down 3, 2, 1 with both fighters back at
   the start, then plays the combo for you.

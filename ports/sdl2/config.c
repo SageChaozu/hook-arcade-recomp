@@ -149,8 +149,9 @@ void settings_load(Settings *s, const char *path)
 			const int got = sscanf(v, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", &pv[0], &pv[1], &pv[2], &pv[3], &pv[4], &pv[5], &pv[6], &pv[7], &pv[8], &pv[9]);
 			if (got == 10) { pv[2] = pv[6]; pv[3] = pv[7]; pv[4] = pv[8]; pv[5] = pv[9]; }   /* (the first version's: with who to fight) */
 			if (got == 6 || got == 10) {
-				p->character = (pv[0] < 0 ? 0 : pv[0]) % 5; p->scene = practice_scene(pv[1] & 15); p->moves = !!pv[2]; p->inputs = !!pv[3]; p->bar = !!pv[4];
+				p->character = (pv[0] < 0 ? 0 : pv[0]) % 5; p->scene = practice_scene(pv[1] & 15); p->inputs = !!pv[3]; p->bar = !!pv[4];
 				p->combo = pv[5] < -1 ? -1 : pv[5];
+				if (!pv[2]) p->combo = 0;   /* (from when the arcade's moves alone could be practised: another list) */
 			}
 		}
 		else if (!strcmp(k, "randomizer")) s->plus.random = (uint8_t)iv;
@@ -216,8 +217,8 @@ void settings_save(const Settings *s, const char *path)
 		s->play_plus, s->show, s->train_health, s->train_lives, s->train_time, s->train_calm, s->train_dummies);
 	{
 		const PracticeSetup *p = &s->practice;
-		fprintf(f, "# Practice: fighter, background, moves, inputs, bar, combo\npractice = %d,%d,%d,%d,%d,%d\n",
-			p->character, p->scene, p->moves, p->inputs, p->bar, p->combo);
+		fprintf(f, "# Practice: fighter, background, moves, inputs, bar, combo\npractice = %d,%d,1,%d,%d,%d\n",   /* (1: Plus's moves, always) */
+			p->character, p->scene, p->inputs, p->bar, p->combo);
 	}
 	fprintf(f, "# RetroAchievements (casual, offline Arcade games): the account's login token, never its password\n"
 		"ra_on = %d\nra_popups = %d\nra_place = %d\nra_style = %d\nra_time = %d\nra_sound = %d\nra_indicators = %d\nra_user = %s\nra_token = %s\n",

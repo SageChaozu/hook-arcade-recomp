@@ -95,7 +95,7 @@ brings (the script is how it comes: lying about, out of a crate, in someone's ha
 
 ## Practice
 
-`practice.c`. A practice session is a Plus session (moves as chosen, everything else off) with its own hook into
+`practice.c`. A practice session is a Plus session (Plus's moves always on, everything else off) with its own hook into
 the program copy (`plus_install_hook`). It writes one arrival list in free space of segment 5040, bringing the
 dummy (kind 6, the robed pirate: one of the game's own spawn records for him, found by the `FD 5A 00 kind` scripts
 as the randomizer does), and points all 16 scenes at it. Then it plays the attract screen, character select and map
@@ -149,7 +149,7 @@ ends). The dives in, and "Two Hits into a Special" for fighters whose Special co
 weren't real combos. A combo with an EX Special Attack step refills the super bar whenever no EX Special Attack is
 running. **Recording** writes a step each time a move begins from a
 press. A press is remembered until a move takes it, as the game itself buffers one, and a move that follows from the
-last within a few frames, with no press of its own, renames that step. `--practice c,s,m` (fighter, scene, Plus moves) starts a session
+last within a few frames, with no press of its own, renames that step. `--practice c,s` (fighter, scene) starts a session
 headless. `HOOK_PRACTICE_VALIDATE=1` demos every combo and prints how far each got, and `HOOK_PRACTICE_DEMO=n`
 plays one (with `HOOK_PRACTICE_RECTEST=1`, recording it too). `HOOK_PRACTICE_COMBO=n` selects combo n to try. `HOOK_PRACTICE_WINDOW=1`, with the validate switch, prints how
 many frames early or late each press of each demo can come and the combo still land.

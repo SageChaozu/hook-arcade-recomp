@@ -341,7 +341,7 @@ static void menu_act(App *a, int dir)
 		PracticeSetup *p = practice_current();
 		switch (sel) {
 		case 0: p->inputs = !p->inputs; s->practice.inputs = p->inputs; break;
-		case 1: if (p->moves) { p->bar = !p->bar; s->practice.bar = p->bar; } break;
+		case 1: p->bar = !p->bar; s->practice.bar = p->bar; break;
 		case 2: s->show ^= GSHOW_BOXES; break;
 		case 3: s->show ^= GSHOW_STATE; break;
 		default: if (!dir) go_main(a); break;
@@ -627,13 +627,13 @@ static int page_items(App *a, UiItem *it, const char **title, const char **help)
 		const PracticeSetup *p = practice_current();
 		*title = "Practice Options";
 		ITEM("Show Inputs", on_off(p->inputs));
-		ITEM("Super Bar", p->moves ? (p->bar ? "Always Full" : "Normal") : "(Plus moves only)");
+		ITEM("Super Bar", p->bar ? "Always Full" : "Normal");
 		ITEM("Hit Boxes", on_off(s->show & GSHOW_BOXES));
 		ITEM("State Names", on_off(s->show & GSHOW_STATE));
 		ITEM("Back", NULL);
 		static const char *ph[5] = {
 			"The buttons you press, newest at the top, with how many frames each was held.",
-			"With Plus's moves: the super bar is kept full, for the Super and the EX Special Attack.",
+			"The super bar is kept full, for the Hyper Combo and the EX Special Attack.",
 			"Blue and green: where a player or an enemy can be hit. Red: what is hitting.",
 			"The game's own name for what each one is doing.", "" };
 		*help = ph[sel < 5 ? sel : 4];

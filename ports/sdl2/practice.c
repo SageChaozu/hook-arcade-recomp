@@ -84,14 +84,13 @@ void practice_defaults(PracticeSetup *s)
 {
 	memset(s, 0, sizeof(*s));
 	s->scene = 5;
-	s->moves = 1;
 	s->inputs = 1;
 	s->combo = 0;
 }
 
 const char *practice_item_name(int item)
 {
-	static const char *names[PR_SETUP_ITEMS] = { "Fighter", "Background", "Moves", "Show Inputs", "Super Bar" };
+	static const char *names[PR_SETUP_ITEMS] = { "Fighter", "Background", "Show Inputs", "Super Bar" };
 	return names[item];
 }
 
@@ -100,7 +99,6 @@ const char *practice_item_value(const PracticeSetup *s, int item)
 	switch (item) {
 	case PR_CHARACTER: return characters[s->character % 5];
 	case PR_SCENE: return scene_names[s->scene % SCENES];
-	case PR_MOVES: return s->moves ? "Plus" : "Arcade";
 	case PR_INPUTS: return s->inputs ? "On" : "Off";
 	case PR_BAR: return s->bar ? "Always Full" : "Normal";
 	}
@@ -112,9 +110,8 @@ const char *practice_item_help(int item)
 	static const char *help[PR_SETUP_ITEMS] = {
 		"Who you play as.",
 		"Where you practise: the game's scenes with an open floor. You face a training dummy who stands still, never attacks and cannot be beaten.",
-		"The arcade's moves, or Plus's (the combo routes, the roll, the Super and Hyper Combos, the EX Special Attack).",
 		"The buttons you press, newest at the top, with how many frames each was held.",
-		"With Plus's moves: the super bar is kept full, for the Hyper Combo and the EX Special Attack.",
+		"The super bar is kept full, for the Hyper Combo and the EX Special Attack.",
 	};
 	return help[item];
 }
@@ -125,7 +122,6 @@ void practice_item_step(PracticeSetup *s, int item, int dir)
 	switch (item) {
 	case PR_CHARACTER: s->character = (s->character + 5 + d) % 5; s->combo = 0; break;
 	case PR_SCENE: s->scene = open_scenes[(open_index(practice_scene(s->scene)) + OPEN_SCENES + d) % OPEN_SCENES]; break;
-	case PR_MOVES: s->moves = !s->moves; s->combo = 0; break;
 	case PR_INPUTS: s->inputs = !s->inputs; break;
 	case PR_BAR: s->bar = !s->bar; break;
 	}
@@ -300,10 +296,10 @@ static void hold(App *a)
 			if (opponents(m, op, LIST_MAX) > 0) w16(m, (op[0].obj & 0xffff) + 0x26, lane);
 		}
 	}
-	if (cur.moves && cur.bar) plus_bar_fill(m, 0);
+	if (cur.bar) plus_bar_fill(m, 0);
 	/* a combo with the EX Special Attack or a Super in it: the super bar as full as that takes, again once it has been spent
 	 * (half for the Super of four blows: full, it would be the long one). The bar is the player's own for every other. */
-	if (cur.moves && shown_needs_bar && !plus_super(m)) plus_bar_set(m, 0, shown_needs_bar);
+	if (shown_needs_bar && !plus_super(m)) plus_bar_set(m, 0, shown_needs_bar);
 }
 
 /* the game begun and set up, unseen: a coin, start, the character, the scene; walked on until the opponents come;
@@ -388,12 +384,12 @@ bool practice_begin(App *a)
 	active = true;
 	holding = false;
 	plus_install_hook = practice_install;
-	/* the rules: the arcade's, or with Plus's moves, and nothing else of Plus (its speed, its enemies) */
+	/* the rules: the arcade's with Plus's moves, and nothing else of Plus (its speed, its enemies) */
 	PlusRules r;
 	plus_defaults(&r);
 	r.turbo = 0; r.enemy_health = 0; r.enemy_damage = 0; r.enemy_haste = 0; r.player_power = 0; r.boss_rush = 0;
 	r.random = 0; r.team = 0;
-	r.moves = (uint8_t)(cur.moves ? 1 : 0);
+	r.moves = 1;
 	r.on = 1;
 	r.wide = (uint8_t)app_wide_margin(a->cfg.widescreen);   /* (the game's limits at the edges out with the picture) */
 	plus_today(&r);
@@ -513,7 +509,7 @@ static void bits_keys(uint8_t b, bool left, char out[8])
 #define MAX_STEPS 16
 #define MAX_MINE 24
 typedef struct { char keys[6]; char match[32]; uint8_t hold; } CStep;   /* match: names with '/' between; "" a press alone */
-typedef struct { char name[48]; int n; CStep step[MAX_STEPS]; int character, moves; bool mine; } Combo;
+typedef struct { char name[48]; int n; CStep step[MAX_STEPS]; int character; bool mine; } Combo;
 
 /* The presets, for everyone: "name|keys:match,keys:match..." (keys: F B U D A J, S the Super; a ~ after them: held, as for
  * the EX Special Attack). The landing special is each character's own (JAT3, Pockets' JUDA, Thudbutt's DEND). */
@@ -546,7 +542,7 @@ static const struct { uint8_t plus, who; const char *text; } presets[] = {
 	{ 1, 0x05, "Two Hits into an EX Special Attack|A:SUB1,A:LEN1,AJ~:EX" },
 };
 #define NPRESETS ((int)(sizeof(presets) / sizeof(presets[0])))
-static bool preset_here(int k) { return (presets[k].who >> cur.character & 1) && (!presets[k].plus || cur.moves); }
+static bool preset_here(int k) { return presets[k].who >> cur.character & 1; }
 
 static Combo mine[MAX_MINE];   /* the player's own, of every character and move set */
 static int nmine;
@@ -603,7 +599,7 @@ static void mine_load(const App *a)
 		if (line[0] == '#' || sscanf(line, "combo = %d %d %n", &ch, &mv, &off) < 2 || !off) continue;
 		Combo c;
 		if (!parse_combo(line + off, &c)) continue;
-		c.character = ch % 5; c.moves = mv ? 1 : 0; c.mine = true;
+		c.character = ch % 5; c.mine = true;
 		mine[nmine++] = c;
 	}
 	fclose(f);
@@ -613,22 +609,22 @@ static void mine_save(void)
 {
 	FILE *f = fopen(mine_path, "w");
 	if (!f) return;
-	fprintf(f, "# Practice: combos recorded by the player. combo = character (0-4) moves (0 arcade, 1 Plus) name|keys:move,...\n");
+	fprintf(f, "# Practice: combos recorded by the player. combo = character (0-4) moves (1 Plus) name|keys:move,...\n");
 	for (int i = 0; i < nmine; i++) {
 		char t[900];
 		combo_text(&mine[i], t, sizeof(t));
-		fprintf(f, "combo = %d %d %s\n", mine[i].character, mine[i].moves, t);
+		fprintf(f, "combo = %d 1 %s\n", mine[i].character, t);
 	}
 	fclose(f);
 }
 
-/* the list for the setup being played: the arcade's, Plus's (with Plus's moves), the player's own */
+/* the list for the setup being played: the arcade's, Plus's, the player's own */
 static int list_index(int i, int *preset, int *own)
 {
 	*own = *preset = -1;
 	for (int k = 0; k < NPRESETS; k++) if (preset_here(k) && i-- == 0) { *preset = k; return 1; }
 	for (int k = 0; k < nmine; k++)
-		if (mine[k].character == cur.character && mine[k].moves == (cur.moves ? 1 : 0) && i-- == 0) { *own = k; return 1; }
+		if (mine[k].character == cur.character && i-- == 0) { *own = k; return 1; }
 	return 0;
 }
 
@@ -637,7 +633,7 @@ int practice_combo_count(const App *a)
 	(void)a;
 	int n = 0;
 	for (int k = 0; k < NPRESETS; k++) if (preset_here(k)) n++;
-	for (int k = 0; k < nmine; k++) if (mine[k].character == cur.character && mine[k].moves == (cur.moves ? 1 : 0)) n++;
+	for (int k = 0; k < nmine; k++) if (mine[k].character == cur.character) n++;
 	return n;
 }
 
@@ -1103,9 +1099,9 @@ static void record_finish(App *a)
 	if (!rec.n) { app_message(a, "NOTHING WAS RECORDED"); return; }
 	if (nmine >= MAX_MINE) { app_message(a, "TOO MANY COMBOS OF YOUR OWN: DELETE ONE FIRST"); return; }
 	int k = 1;
-	for (int i = 0; i < nmine; i++) if (mine[i].character == cur.character && mine[i].moves == (cur.moves ? 1 : 0)) k++;
+	for (int i = 0; i < nmine; i++) if (mine[i].character == cur.character) k++;
 	snprintf(rec.name, sizeof(rec.name), "My Combo %d", k);
-	rec.character = cur.character; rec.moves = cur.moves ? 1 : 0; rec.mine = true;
+	rec.character = cur.character; rec.mine = true;
 	mine[nmine++] = rec;
 	mine_save();
 	practice_combo_select(a, practice_combo_count(a) - 1);
@@ -1337,7 +1333,7 @@ void practice_view(const App *a, PracticeView *v)
 		v->list[i].done = done_has(names[i].name);
 		v->list_done += v->list[i].done;
 	}
-	v->bar_full = cur.moves && cur.bar;
+	v->bar_full = cur.bar;
 	v->next_index = advance ? next_combo(a) : -1;
 }
 
