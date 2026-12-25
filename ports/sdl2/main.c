@@ -10,6 +10,7 @@
  * file owns the window, the frame pacing and the hotkeys.
  */
 #include "app.h"
+#include "ex_fx.h"
 #include "../../runtime/native/ns_replace.h"
 #include "native/nv_video.h"
 #include "colors.h"
@@ -1362,126 +1363,13 @@ static const char *demo_path;        /* --demo FILE: the game played from a list
 bool app_bot_on(void) { return demo_path != NULL; }   /* (a test bot was given: no achievements in this run at all) */
 static int headless_no_music;
 
-/* a sprite definition of the game's drawn over the picture (read as the board's own drawing reads one: see
- * plus_art.c): its feet at the object's place (x across, y deep, z up), mirrored if `left`, in a palette
- * slot's colours, or as fire (each dot by how bright it is) */
-typedef struct Canvas { uint32_t *px; int w, x0, scale; } Canvas;   /* a picture: how wide (at 1x), where the board's begins in it, and how large each dot */
-
-static void draw_def(M92 *m, const Canvas *cv, unsigned defp, int x, int y, int z, bool left, unsigned slot, bool fire)
-{
-	const uint8_t *rom = m->rom;
-	const uint32_t seg = (defp & 1) ? 0x70400u : 0x60400u;
-	int n = rom[seg + defp];
-	uint32_t e = seg + (defp & ~1u) + 2;
-	const int sx = x - 96, sy = 376 - (y + z);   /* (where the board puts the object's feet) */
-	if (n > 40) return;
-	for (int i = 0; i < n; i++, e += 8) {
-		const int yoff = (int16_t)(rom[e] | (rom[e + 1] << 8)), xoff = (int16_t)(rom[e + 2] | (rom[e + 3] << 8));
-		const unsigned code = rom[e + 4] | (rom[e + 5] << 8), attr = rom[e + 6] | (rom[e + 7] << 8);
-		const int rows = 1 << ((attr >> 1) & 3), cols = 1 << ((attr >> 3) & 3), fx = (attr >> 8) & 1, fy = (attr >> 9) & 1;
-		for (int col = 0; col < cols; col++)
-			for (int r = 0; r < rows; r++) {
-				const uint8_t *t = m92_sprite_tile(m, (code + 8u * (unsigned)col + (unsigned)(fy ? r : rows - 1 - r)) & 0x7fff);
-				const int tx = xoff + 16 * (fx ? cols - 1 - col : col), base = yoff + 16 * r;
-				for (int py = 0; py < 16; py++)
-					for (int px = 0; px < 16; px++) {
-						const uint8_t pen = t[(fy ? 15 - py : py) * 16 + (fx ? 15 - px : px)];
-						if (!pen) continue;
-						const int X = left ? sx - 1 - (tx + px) : sx + tx + px, Y = sy - 1 - (base + 15 - py);
-						if (X < -cv->x0 || X >= cv->w - cv->x0 || Y < 0 || Y >= M92_SCREEN_H) continue;
-						const unsigned v = m->palette[(slot * 16 + pen) & 0x1fff];
-						unsigned cr = (v & 31) << 3, cg = ((v >> 5) & 31) << 3, cb = ((v >> 10) & 31) << 3;
-						if (fire) {
-							const unsigned lum = (2 * cr + 5 * cg + cb) / 8;
-							if (lum < 24) continue;   /* (its shadow: not on fire) */
-							if (lum > 190) { cr = 255; cg = 240; cb = 150; }
-							else if (lum > 120) { cr = 255; cg = 180; cb = 30; }
-							else if (lum > 60) { cr = 240; cg = 96; cb = 16; }
-							else { cr = 150; cg = 30; cb = 8; }
-						}
-						for (int yy = 0; yy < cv->scale; yy++)
-							for (int xx = 0; xx < cv->scale; xx++)
-								cv->px[(Y * cv->scale + yy) * cv->w * cv->scale + (X + cv->x0) * cv->scale + xx] = cr << 16 | cg << 8 | cb;
-					}
-			}
-		if (cols > 1) { i += cols - 1; e += 8u * (unsigned)(cols - 1); }
-	}
-}
-
-/* what the EX special attack puts on the picture (see plus_marks) */
-static void super_effects(const App *a, const Canvas *cv)
-{
-	M92 *m = a->m;
-	const int super = plus_super(m);
-	static uint8_t was[0x100];   /* the objects there were before the super began (what comes after is its own) */
-	static int16_t first_x[0x100];   /* where each of the super's own was first seen: those that never move (the after-images some leave) are left alone */
-	static uint8_t seen[0x100], moved[0x100];
-	static int lead = -1;        /* the first of them to come (Rufio's cart itself, before the after-images it leaves) */
-	if (!super) lead = -1;
-	if (!super)   /* (kept up to the frame before one begins: what the move brings on in its first frame is its own too) */
-		for (int n = 0; n < 0x100; n++) {   /* (the things of that kind already there: the scenery) */
-			const uint8_t *o = &m->ram[n * 0x100];
-			was[n] = o[0] == 0xe2 && o[1] == 0x8f && o[2] == 0x40 && o[3] == 0x00 && o[0x5a] >= 0x40 && o[0x5a] < 0x50;
-			seen[n] = moved[n] = 0;
-		}
-	if (super) {
-		const int who = plus_super_player(m);
-		const uint32_t pobj = 0x8500u + 0x100u * (unsigned)(who < 0 ? 0 : who);
-		const int px = (int16_t)(m->ram[pobj + 0x22] | (m->ram[pobj + 0x23] << 8)), pch = m->ram[pobj + 0x5a];
-		for (int n = 3; n < 0x84; n++) {
-			const uint8_t *o = &m->ram[n * 0x100];
-			if (was[n] || o[0] != 0xe2 || o[1] != 0x8f || o[2] != 0x40 || o[3] != 0x00 || o[0x5a] < 0x40 || o[0x5a] >= 0x50) continue;
-			const uint32_t rec = ((uint32_t)(o[0x32] | (o[0x33] << 8)) << 4) + (o[0x30] | (o[0x31] << 8));
-			if (rec + 0x40 >= 0x100000 || m->rom[rec] >= 0xeb || !m->rom[rec + 0xc] || m->rom[rec + 0xc] > 4) continue;   /* (not at a picture just now) */
-			const int x = (int16_t)(o[0x22] | (o[0x23] << 8)), y = (int16_t)(o[0x26] | (o[0x27] << 8)), z = (int16_t)(o[0x2a] | (o[0x2b] << 8));
-			const bool left = (o[0x16] & 2) != 0;
-			const int dx = x - px, out = dx >= 0 ? 22 : -22;
-			if (!seen[n]) { seen[n] = 1; first_x[n] = (int16_t)x; if (lead < 0) lead = n; }
-			if (abs(x - first_x[n]) > 3) moved[n] = 1;
-			if (!moved[n] || (pch == 1 && n != lead)) continue;
-			/* (a picture is one or more lists of sprite definitions: all of them) */
-			uint32_t q = rec + 0xe;
-			for (int list = 0; list < m->rom[rec + 0xc]; list++) {
-				const int count = m->rom[q];
-				for (int i = 0; i < count && i < 6; i++) {
-					const unsigned def = m->rom[q + 1 + 2 * i] | (m->rom[q + 2 + 2 * i] << 8);
-					if (def < 0x100) continue;
-					if (pch == 1) {
-						/* Rufio's: fire behind the cart, the way it has come, and a second cart of fire the other way */
-						for (int k = 3; k >= 1; k--)
-							draw_def(m, cv, def, x + (left ? 11 * k : -11 * k), y, z + ((k * 5 + super) & 3), left, o[0x11], true);
-						draw_def(m, cv, def, px - dx, y - 10, z, !left, o[0x11], true);
-						continue;
-					}
-					draw_def(m, cv, def, px - dx, y - 10, z, !left, o[0x11], false);
-					draw_def(m, cv, def, x + dx * 6 / 10 + out, y + 12, z, left, o[0x11], false);
-					draw_def(m, cv, def, px - dx * 16 / 10 - out, y + 12, z, !left, o[0x11], false);
-				}
-				q += 1 + 2u * (unsigned)count;
-			}
-		}
-		/* the picture shaken, as the blow falls */
-		if (super < PLUS_SUPER_FRAMES - 10 && super > PLUS_SUPER_FRAMES - 44) {
-			const int by = (super & 2) ? 2 : -2;
-			const size_t row = (size_t)(cv->w * cv->scale), off = row * 2 * (size_t)cv->scale, n = row * (size_t)(M92_SCREEN_H * cv->scale) - off;
-			if (by > 0) memmove(cv->px + off, cv->px, sizeof(uint32_t) * n);
-			else memmove(cv->px, cv->px + off, sizeof(uint32_t) * n);
-		}
-	}
-	if (super > PLUS_SUPER_FRAMES - 10)   /* as it begins: the picture goes white for a moment */
-		for (int q = 0; q < cv->w * cv->scale * M92_SCREEN_H * cv->scale; q++) {
-			const uint32_t c = cv->px[q];
-			cv->px[q] = (((c >> 16) & 0xff) + 0xff) / 2 << 16 | (((c >> 8) & 0xff) + 0xff) / 2 << 8 | ((c & 0xff) + 0xff) / 2;
-		}
-}
-
 void app_wide_effects(App *a, uint32_t *rgb, int scale)
 {
 	if (!shown_super) return;
 	shown_super = false;
 	const int pw = a->m->nv->pw;
 	const Canvas cv = { rgb, pw, (pw - M92_SCREEN_W) / 2, scale };
-	super_effects(a, &cv);
+	ex_fx_draw(a, &cv);
 }
 
 static void mark_dot(uint32_t *fb, int x, int y, uint32_t c, bool at_hud)
@@ -1533,7 +1421,7 @@ static void plus_marks(const App *a, uint32_t *fb, int ox, int oy, int step, int
 	shown_super = wide_after && m->nv && m->nv->pw > M92_SCREEN_W && m->renderer != M92_RENDER_BOARD;
 	if (!shown_super) {
 		const Canvas cv = { fb, M92_SCREEN_W, 0, 1 };
-		super_effects(a, &cv);
+		ex_fx_draw(a, &cv);
 	}
 	/* the bars: as the health bar above them is drawn (a light edge, the fill dark, bright, white, bright, dark, a
 	 * light edge, a shadow), in gold; full, it flashes */

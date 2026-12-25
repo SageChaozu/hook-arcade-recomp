@@ -94,6 +94,7 @@ void plus_bar_fill(M92 *m, int player);   /* (for the scripted player and tests:
 int plus_super(const M92 *m);          /* frames of a EX special attack still to run (0: none); PLUS_SUPER_FRAMES as it begins */
 int plus_super_player(const M92 *m);   /* whose (0-3; -1: none) */
 #define PLUS_SUPER_FRAMES 150
+#define EX_BLAST_AT 26             /* frames into it at which everyone on the screen is thrown */
 #define PLUS_SUPER_COST 48             /* what the Super takes of the bar: half of it */
 #define PLUS_THIRD_BIT(p) (0x1000u << (p))   /* the third button in M92Inputs.coins (set: pressed), kept in replays with the rest of that
                                         * word. (On the board they pull bits of a port that nothing in the game looks at) */

@@ -660,7 +660,6 @@ void plus_install(M92 *m, const uint8_t *rom, const PlusRules *r)
 #define JUG_FRAMES 150          /* the longest one is kept in the air */
 #define JUG_FLOOR_FRAMES 64     /* how long one on the floor can still be hit */
 #define JUG_REACH 32            /* in the air, it is kept this far ahead of who is fighting it there */
-#define SUPER_BLAST_AT 26        /* frames into the EX special attack at which everyone on the screen is thrown */
 #define SUPER_BLAST_DAMAGE 24     /* what the blast takes from everyone on the screen: more than twice what a special attack's blow takes (7 to 10) */
 #define EX_BLAST_DAMAGE 32        /* ... and by today's rules (PlusRules.super): a third more, as its blows (four times as hard, not three) */
 /* what each blow of the Super takes, by character: its two make what the special attack takes */
@@ -992,7 +991,7 @@ static void plus_work(M92 *m, const PlusRules *r)
 			if (m->mod[MOD_SUPER + p]) {
 				m->mod[MOD_SUPER + p]--;
 				if (state == 0xb4 && m->ram[obj + 0x1d]) m->ram[obj + 0x1d] = PLUS_ART_SUPER_ATTACK;
-				if (m->mod[MOD_SUPER + p] == PLUS_SUPER_FRAMES - SUPER_BLAST_AT) blasting |= 1u << p;
+				if (m->mod[MOD_SUPER + p] == PLUS_SUPER_FRAMES - EX_BLAST_AT) blasting |= 1u << p;
 			}
 			const bool in_ours = r16(m, obj + 0x32) == PLUS_ART_SEG;
 			const bool can = ch <= 4 && health > 0 && (int16_t)r16(m, obj + 0x2a) == floor &&
