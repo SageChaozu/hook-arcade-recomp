@@ -292,6 +292,7 @@ void demo_frame(App *a, int frame)
 		}
 		else if (!strcmp(s->op, "reach")) { near_reach = atoi(s->text); next = true; }
 		else if (!strcmp(s->op, "bar")) { plus_bar_fill(a->m, 0); next = true; }
+		else if (!strcmp(s->op, "half")) { plus_bar_set(a->m, 0, PLUS_SUPER_COST); next = true; }
 		else if (!strcmp(s->op, "tough")) {
 			for (int i = 0; i < n; i++)
 				if (act[i].player < 0 && act[i].health > 0) { a->m->ram[(act[i].obj + 0x6e) & 0xffff] = (uint8_t)atoi(s->text); a->m->ram[(act[i].obj + 0x6f) & 0xffff] = (uint8_t)(atoi(s->text) >> 8); }

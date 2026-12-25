@@ -444,7 +444,7 @@ three-hit routes:
 | Hold | Route | What happens |
 |---|---|---|
 | **Forward** | **Rush** | A stepping thrust, a kick or a second blow, then a big finisher that throws the enemy across the screen and bowls over anyone in the way |
-| **Up** | **Air** | A rising blow that carries the enemy up with you, hits that keep them airborne, then a slam into the floor |
+| **Up** | **Air** | A rising blow that carries the enemy up with you, hits that keep them airborne, then a slam into the floor. You drift forward with them |
 | **Down** | **Ground** | A sweep, a hit on the fallen enemy, then one that lifts them back up |
 
 - **Link routes** by changing direction between hits. The chain continues with a
@@ -463,15 +463,16 @@ three-hit routes:
 |---|---|---|
 | **Attack + Jump** | **Special Attack**, the character's own | 9 health when it hits. Never takes your last 3, and can't be started at 3 or less |
 | **Forward + Attack + Jump** | **Roll**: the move a hero re-enters play with. It launches enemies, and works from standing or as a combo hit lands | Same as above |
-| **Super** with the bar half full or more | **Super**: each hero's own finisher, which throws everyone it hits. Works from standing or as any hit lands | Half the super bar, no health |
+| **Super** with the bar half full or more | **Super**: each hero's own four-hit combo. The last hit throws everyone it reaches. Works from standing or as any hit lands | Half the super bar, no health |
+| **Super** with the bar full | **Full Super**: a longer combo of eight hits | The whole super bar, no health |
 | **Hold Attack + Jump** with a full bar and more than 3 health | **EX Special Attack** | Empties the super bar |
 
 **The super bar** (your hero's emblem on its left, an **S** on its right) sits just
 under your panel and fills as your hits
 land, twice as fast when your health is low. The notch in the middle is what a
 Super takes, and the emblem lights up when you have it. **READY** flashes over the bar when you can do the EX. The **EX Special
-Attack** throws everyone on screen outward for heavy damage. Your hits land four
-times as hard while it lasts, and anyone it finishes is knocked out as they land.
+Attack** throws everyone on screen outward and hurts them all. Your hits land twice
+as hard while it lasts, and anyone it finishes is knocked out as they land.
 
 ### Guide 4: Training and the on-screen displays
 
@@ -547,6 +548,9 @@ the stage never moves on. If the dummy is knocked out of reach or off the
 screen, he's put back in front of you after a couple of seconds. **Reset Training** (`R`, Coin, `F3`, or the menu) puts you both back
 where you started.
 
+You and the dummy stay on one lane: Up and Down only choose moves, and never walk you
+out of line.
+
 **Combos.** In the in-game menu, press **Left/Right** on **Combo** to choose one.
 Its inputs show on the right and light up as you do each part. It's judged
 the way modern fighting games judge combos. A plain hit counts when you press
@@ -555,16 +559,14 @@ route move, a roll, a Super or an EX Special Attack counts only when that move a
 comes out. Every hit then has to connect, and the dummy must not recover
 between hits. Each step is timed from the one before; there's no clock of its
 own. If a press comes too early for the game to take it, nothing happens and
-you can press again. A finished combo flashes **Combo!** with a chime, gets a check mark,
+you can press again. Each step that lands plays a note, higher each time, in the
+demo too, so you can learn the rhythm by ear. A finished combo flashes **Combo!** with a chime, gets a check mark,
 and the next combo you haven't landed yet comes up. If you drop it, it tells
 you why and at which step: **Missed** (the hit didn't connect), **Too Late**
 (the dummy recovered first) or **Wrong Button**. Check marks last for the session: they're
 cleared when you leave Practice. A combo with a Super or an EX Special Attack in it gives
-you a full super bar again after you spend it; other combos leave the bar alone.
-There are ready-made combos for each fighter, both Arcade and Plus, and the
-arcade's grabs are among them: two hits into a throw (**Up or Down + Attack**
-after the second hit), and walking into the dummy to take hold of him, then
-**Attack** to hit or **a direction + Attack** to throw.
+you as much of the super bar as it takes, again after you spend it; other combos leave the bar alone.
+There are ready-made combos for each fighter, both Arcade and Plus.
 
 
 - **Demo the Combo:** the game counts down 3, 2, 1 with both fighters back at

@@ -1393,6 +1393,14 @@ static void plus_work(M92 *m, const PlusRules *r)
 				fly(m, s, obj, by, left);
 				break;
 			}
+		/* one in front of a player's Super stays for it: come to between two of its blows, it only stands (its count to its next
+		 * move is kept from running out) */
+		for (int p = 0; p < GAME_PLAYERS && now > 0 && m->ram[obj + 0x5a] < FIRST_BOSS; p++) {
+			const uint32_t by = 0x8500u + 0x100u * (unsigned)p;
+			if (!IS_SUPER(doing[p]) || last_blow(m, p, doing[p])) continue;
+			const int dx = (int16_t)r16(m, obj + 0x22) - (int16_t)r16(m, by + 0x22), ahead = (m->ram[by + 0x16] & 2) ? -dx : dx;
+			if (ahead > -10 && ahead < 70 && abs((int16_t)r16(m, obj + 0x26) - (int16_t)r16(m, by + 0x26)) <= 16 && m->ram[obj + 0x47] < 8) m->ram[obj + 0x47] = 8;
+		}
 		slot[0] = (uint8_t)now;
 		slot[1] = (uint8_t)(now >> 8);
 		if (r->enemy_haste && m->ram[obj + 0x47] > 1 && (r->enemy_haste >= 2 || odd)) m->ram[obj + 0x47]--;

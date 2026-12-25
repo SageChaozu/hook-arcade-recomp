@@ -11,15 +11,17 @@ in front of that health item. Practice's displays fit the wide picture.
 The EX Special Attack's effects go right across it.
 PLUS COMBOS come out when you press them again: since 0.6.2 some presses were
 taken late or lost, in any picture shape.
-PRACTICE has the arcade's grab combos (two hits into a throw, grab and throw,
-grab, hit, throw) and only the backgrounds with an open floor.
-PRACTICE starts with a count of 3, 2, 1.
-THE SUPER BUTTON (Plus; it was "Special") does a new move, your SUPER: half the
-super bar, no health. The Special Attack is ATTACK + JUMP; hold them with a full
-bar for the EX SPECIAL ATTACK, which now hits a third harder and looks it. The
+PRACTICE starts with a count of 3, 2, 1, keeps both fighters on one lane, and
+plays a note for each step of a combo that lands. Only the backgrounds with an
+open floor are offered.
+THE SUPER BUTTON (Plus; it was "Special") does a new move, your SUPER: four
+hits for half the super bar, or eight for all of it when it is full. It takes no
+health. The Special Attack is ATTACK + JUMP; hold them with a full
+bar for the EX SPECIAL ATTACK, with new effects. The
 bar has your hero's emblem and an S, and READY flashes over it when you can do
 the EX.
-PLUS MOVES are redrawn: every combo route hit is a proper strike for its fighter.
+PLUS MOVES are redrawn: every combo route hit is a proper strike for its fighter,
+and the air combos go forward.
 PLAYER COLORS are new: six costumes for each hero that colour coat, trousers, boots
 and hat separately and leave the skin alone. In COLORS you can mix parts from
 different sets and change each part by itself. Your old sets still work.
@@ -110,7 +112,8 @@ CONTROLS            Player 1     Player 2     Player 3     Controller
   controller button (F5/F7 always work too). The menus always use
   the arrows/D-pad, Enter/A and Esc/B, so a binding can't lock you out.
   Attack + Jump together: your Special Attack. Plus: hold them with a full super
-  bar for the EX Special Attack. Super: your Super, for half the bar.
+  bar for the EX Special Attack. Super: your Super, for half the bar
+  (four hits) or a full one (eight).
 
 HOTKEYS
   Esc, pad Guide,   in-game menu (pauses)
