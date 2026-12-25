@@ -148,6 +148,9 @@ static const Look looks[5] = {
 	{ 0x26b03, { 0xffffff, 0xffe7bd, 0xd69c63, 0x633110 } },   /* Thudbutt: the earth */
 };
 
+#define COLUMN 0x8cdfu          /* Peter's column of light, and the splash at its foot that the game shows in its place every third frame */
+#define COLUMN_SPLASH 0x8d31u
+
 /* what the move itself brings on, drawn again */
 static void more_of_it(M92 *m, const Canvas *cv, int super, int who, bool begun)
 {
@@ -185,7 +188,7 @@ static void more_of_it(M92 *m, const Canvas *cv, int super, int who, bool begun)
 			const int count = m->rom[q];
 			for (int i = 0; i < count && i < 6; i++) {
 				const unsigned def = m->rom[q + 1 + 2 * i] | (m->rom[q + 2 + 2 * i] << 8);
-				if (def < 0x100) continue;
+				if (def < 0x100 || def == COLUMN || def == COLUMN_SPLASH) continue;   /* (Peter's column: see below) */
 				if (pch == 1) {
 					/* Rufio's: fire behind the cart, the way it has come, and a second cart of fire the other way */
 					for (int k = 3; k >= 1; k--)
@@ -217,11 +220,27 @@ void ex_fx_draw(const App *a, const Canvas *cv)
 
 	/* the scenery: down in steps as it begins, lit by the blast (once, and not to white), warm while things burn, then back */
 	int r = 16, g = 16, b = 16;
-	if (since < 0) r = g = b = t < 3 ? 12 : t < 6 ? 9 : 6;
+	if (since < 0) r = g = b = t < 3 ? 14 : ch == 0 ? 12 : t < 6 ? 9 : 6;   /* (Peter's column of light flickers as the arcade's does: not on the dark, which would make it flash) */
 	else if (since < 4) { r = 22; g = 21; b = 18; }
-	else if (since < 76) { r = 10; g = 7; b = 7; if (ch == 2) { r = 7; b = 11; } }
+	else if (since < 76) { r = 10; g = 7; b = 7; if (ch == 2) { r = 7; b = 11; } if (ch == 0) { r = 14; g = 12; b = 12; } }
 	else if (t < PLUS_SUPER_FRAMES - 4) { const int up = (since - 76) / 5; r = 10 + up; g = 7 + up; b = 7 + up; if (r > 16) r = 16; if (g > 16) g = 16; if (b > 16) b = 16; }
 	if (r != 16 || g != 16 || b != 16) scenery(m, cv, r, g, b);
+	/* Peter's column of light: three of them, standing still (the game's own is away every third frame; on the darker ground
+	 * and as wide as this that would flash) */
+	if (ch == 0) for (int n = 3; n < 0x84; n++) {
+		const uint8_t *o = &m->ram[n * 0x100];
+		if (o[0] != 0xe2 || o[1] != 0x8f || o[2] != 0x40 || o[0x5a] != 0x40) continue;
+		const uint32_t rec = ((uint32_t)(o[0x32] | (o[0x33] << 8)) << 4) + (o[0x30] | (o[0x31] << 8));
+		if (rec + 0x40 >= 0x100000 || m->rom[rec] >= 0xeb || m->rom[rec + 0xc] != 1) continue;
+		const unsigned def = m->rom[rec + 0xf] | m->rom[rec + 0x10] << 8;   /* (the picture shows the frame before: so over both) */
+		if (def != COLUMN && def != COLUMN_SPLASH) continue;
+		uint16_t pal[16];
+		for (int i = 0; i < 16; i++) pal[i] = m->palette[(o[0x11] * 16 + i) & 0x1fff];
+		const int x = r16s(pl + 0x22), y = r16s(o + 0x26), z = r16s(o + 0x2a);
+		draw_def(m, cv, COLUMN, x - 40, y + 8, z, false, pal, false);
+		draw_def(m, cv, COLUMN, x + 40, y + 8, z, false, pal, false);
+		draw_def(m, cv, COLUMN, x, y, z, false, pal, false);
+	}
 
 	/* before the blast: lines running in to the player */
 	if (since < 0)
@@ -255,8 +274,8 @@ void ex_fx_draw(const App *a, const Canvas *cv)
 		}
 
 	/* the picture shaken: hard as the blow falls, less as it goes on */
-	if (since >= 0 && since < 56) {
-		const int by = (since < 20 ? 3 : since < 38 ? 2 : 1) * ((super & 2) ? 1 : -1);
+	if (since >= 0 && since < 56 && ch != 0) {   /* (not under Peter's column, which flickers by itself) */
+		const int by = (since < 20 ? 2 : 1) * ((super & 4) ? 1 : -1);   /* (slow and small: a quick one flickers) */
 		const size_t row = (size_t)(cv->w * cv->scale), off = row * (size_t)abs(by) * (size_t)cv->scale, n = row * (size_t)(M92_SCREEN_H * cv->scale) - off;
 		if (by > 0) memmove(cv->px + off, cv->px, sizeof(uint32_t) * n);
 		else memmove(cv->px, cv->px + off, sizeof(uint32_t) * n);
