@@ -225,21 +225,27 @@ void ex_fx_draw(const App *a, const Canvas *cv)
 	else if (since < 76) { r = 10; g = 7; b = 7; if (ch == 2) { r = 7; b = 11; } if (ch == 0) { r = 14; g = 12; b = 12; } }
 	else if (t < PLUS_SUPER_FRAMES - 4) { const int up = (since - 76) / 5; r = 10 + up; g = 7 + up; b = 7 + up; if (r > 16) r = 16; if (g > 16) g = 16; if (b > 16) b = 16; }
 	if (r != 16 || g != 16 || b != 16) scenery(m, cv, r, g, b);
-	/* Peter's column of light: three of them, standing still (the game's own is away every third frame; on the darker ground
-	 * and as wide as this that would flash) */
-	if (ch == 0) for (int n = 3; n < 0x84; n++) {
-		const uint8_t *o = &m->ram[n * 0x100];
-		if (o[0] != 0xe2 || o[1] != 0x8f || o[2] != 0x40 || o[0x5a] != 0x40) continue;
-		const uint32_t rec = ((uint32_t)(o[0x32] | (o[0x33] << 8)) << 4) + (o[0x30] | (o[0x31] << 8));
-		if (rec + 0x40 >= 0x100000 || m->rom[rec] >= 0xeb || m->rom[rec + 0xc] != 1) continue;
-		const unsigned def = m->rom[rec + 0xf] | m->rom[rec + 0x10] << 8;   /* (the picture shows the frame before: so over both) */
-		if (def != COLUMN && def != COLUMN_SPLASH) continue;
-		uint16_t pal[16];
-		for (int i = 0; i < 16; i++) pal[i] = m->palette[(o[0x11] * 16 + i) & 0x1fff];
-		const int x = r16s(pl + 0x22), y = r16s(o + 0x26), z = r16s(o + 0x2a);
-		draw_def(m, cv, COLUMN, x - 40, y + 8, z, false, pal, false);
-		draw_def(m, cv, COLUMN, x + 40, y + 8, z, false, pal, false);
-		draw_def(m, cv, COLUMN, x, y, z, false, pal, false);
+	/* Peter's column of light: one more at either side of the game's own, flashing with it (it is away every third frame). The
+	 * picture shows the objects as they were a frame ago: so where it was then. */
+	{
+		static struct { uint32_t frame; bool on; int x, y, z, colours; } was[2];
+		const uint32_t now = (uint32_t)m->frame_number;
+		if (was[1].frame != now) { was[0] = was[1]; was[1].frame = now; was[1].on = false; }
+		for (int n = 3; n < 0x84 && ch == 0; n++) {
+			const uint8_t *o = &m->ram[n * 0x100];
+			if (o[0] != 0xe2 || o[1] != 0x8f || o[2] != 0x40 || o[0x5a] != 0x40) continue;
+			const uint32_t rec = ((uint32_t)(o[0x32] | (o[0x33] << 8)) << 4) + (o[0x30] | (o[0x31] << 8));
+			if (rec + 0x40 >= 0x100000 || m->rom[rec] >= 0xeb || m->rom[rec + 0xc] != 1) continue;
+			if ((m->rom[rec + 0xf] | m->rom[rec + 0x10] << 8) != COLUMN) continue;
+			was[1].on = true;
+			was[1].x = r16s(o + 0x22); was[1].y = r16s(o + 0x26); was[1].z = r16s(o + 0x2a); was[1].colours = o[0x11];
+		}
+		if (was[0].on && was[0].frame + 1 == now) {
+			uint16_t pal[16];
+			for (int i = 0; i < 16; i++) pal[i] = m->palette[(was[0].colours * 16 + i) & 0x1fff];
+			for (int side = -1; side <= 1; side += 2) draw_def(m, cv, COLUMN, was[0].x + 44 * side, was[0].y + 8, was[0].z, false, pal, false);
+			draw_def(m, cv, COLUMN, was[0].x, was[0].y, was[0].z, false, pal, false);   /* (and the middle one over them) */
+		}
 	}
 
 	/* before the blast: lines running in to the player */

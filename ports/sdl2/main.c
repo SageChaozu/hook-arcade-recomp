@@ -585,7 +585,7 @@ static void present(App *a)
 			ui_clear(c, 0);
 			if (a->menu_open) menu_draw(a, c, t);
 			else replay_bar_draw(a, c, t);
-			ui_toast_bottom(!a->menu_open && replay_bar_visible() ? REPLAY_BAR_TOP - 16 : 0);   /* (above the replay's controls) */
+			ui_toast_bottom(!a->menu_open && replay_bar_visible() ? REPLAY_BAR_TOP - 16 : a->menu_open ? 0 : UI_H - 20);   /* (above the replay's controls; else, over a game, at the very bottom: clear of the fight and of Practice's countdown) */
 			if (toast) ui_toast(c, a->message, UI_RGBA(255, 226, 140, 255));
 			ui_toast_bottom(0);
 			SDL_UpdateTexture(a->ui_tex, NULL, c->px, UI_W * 4);

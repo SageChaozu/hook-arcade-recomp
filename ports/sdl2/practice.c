@@ -53,8 +53,8 @@ static void mine_load(const App *a);
 static void landed_count_reset(void);
 static int ndone;                      /* (combos landed this session: see the trial) */
 static bool demo_on, rec_on;
-static bool shown_needs_bar;            /* the combo tried has the EX Special Attack, or the Super, in it */
-#define NEEDS_BAR(match) (!strcmp(match, "EX") || !strcmp(match, "SUPER"))
+static int shown_needs_bar;             /* the combo tried has the EX Special Attack, or a Super, in it: how full the super bar must be */
+static int needs_bar(const char *match) { return !strcmp(match, "EX") || !strcmp(match, "SUPER8") ? PLUS_BAR_FULL : !strcmp(match, "SUPER") ? PLUS_SUPER_COST : 0; }   /* (how much of it) */
 static int countdown;                   /* "3, 2, 1" before play begins, or a demo: frames left */
 static bool demo_next;                  /* (it is the demo's) */
 
@@ -242,6 +242,7 @@ static void freeze(M92 *m)
  * 416): once he has lain or stood there a while, unhit, and the player is at rest, he is put back in front of
  * them, facing them. */
 #define BACK_AFTER 150
+static uint16_t lane;                       /* how deep in the picture both stand: practice is on one lane (0: they are still being put there) */
 static uint16_t lock_scroll;
 static int snap_put_x = -1, snap_put_y;    /* where the screen stands (RAM 64), as practice began */
 static int still_for, still_x, still_y;
@@ -292,11 +293,17 @@ static void hold(App *a)
 		w16(m, 0xa5da, lock_scroll);
 		w16(m, 0x7e, lock_scroll);
 		bring_back(a);
+		/* one lane: nobody nearer or further back than where they began (up and down only choose moves: see practice_input) */
+		GameActor op[LIST_MAX];
+		if (lane) {
+			w16(m, 0x8500 + 0x26, lane);
+			if (opponents(m, op, LIST_MAX) > 0) w16(m, (op[0].obj & 0xffff) + 0x26, lane);
+		}
 	}
 	if (cur.moves && cur.bar) plus_bar_fill(m, 0);
-	/* a combo with the EX Special Attack in it: the super bar full again once it has been spent (the bar is the
-	 * player's own for every other) */
-	if (cur.moves && shown_needs_bar && !plus_super(m)) plus_bar_fill(m, 0);
+	/* a combo with the EX Special Attack or a Super in it: the super bar as full as that takes, again once it has been spent
+	 * (half for the Super of four blows: full, it would be the long one). The bar is the player's own for every other. */
+	if (cur.moves && shown_needs_bar && !plus_super(m)) plus_bar_set(m, 0, shown_needs_bar);
 }
 
 /* the game begun and set up, unseen: a coin, start, the character, the scene; walked on until the opponents come;
@@ -307,6 +314,7 @@ static bool set_up(App *a)
 {
 	M92 *m = a->m;
 	m->no_draw = true;
+	lane = 0;
 	int phase = 0, waiting = 0, choosing = 0, walked = 0, settled = 0, placed = 0;
 	bool ok = false;
 	for (int frame = 1; frame < 8000 && !ok; frame++) {
@@ -361,6 +369,7 @@ static bool set_up(App *a)
 	snap = (uint8_t *)malloc(snap_size);
 	if (!snap) return false;
 	lock_scroll = r16(m, 0x64);
+	lane = r16(m, 0x8500 + 0x26);
 	{
 		GameActor op[LIST_MAX];
 		if (opponents(m, op, LIST_MAX) > 0) { snap_put_x = op[0].x; snap_put_y = op[0].y; }
@@ -518,15 +527,6 @@ typedef struct { char name[48]; int n; CStep step[MAX_STEPS]; int character, mov
 static const struct { uint8_t plus, who; const char *text; } presets[] = {
 	{ 0, NOT_RUFIO, "Four-Hit Combo|" HITS ",A:" FINISH },
 	{ 0, RUFIO, "Five-Hit Combo|" HITS_R ",A:" FINISH },
-	/* (into a throw: after the second blow, attack with the stick up or down throws them, where without it comes the third.
-	 * Walked into, they are held: then attack strikes (the second blow ends the hold), and attack with the stick to either side throws. Thudbutt's blows
-	 * in a hold have no name of their own: they are the hold again) */
-	{ 0, ALL, "Hits into a Throw|A:SUB1,A:LEN1,UA:NAGE" },
-	{ 0, ALL, "Grab and Throw|F~:LOCK,FA:NAGE" },
-	{ 0, 0x0f, "Grab, Hit, Throw|F~:LOCK,A:KNEE,FA:NAGE" },
-	{ 0, 0x10, "Grab, Hit, Throw|F~:LOCK,A:LOCK,FA:NAGE" },
-	{ 0, 0x07, "Grab and Two Hits|F~:LOCK,A:KNEE,A:KNEE" },
-	{ 0, 0x10, "Grab and Two Hits|F~:LOCK,A:LOCK,A:LOCK" },
 	/* (not the dives in: the dive knocks him out of reach of the rest; and some only for those whose Special or EX
 	 * Special Attack comes soon enough, the second blow having landed, to catch him before he is free again) */
 	{ 0, 0x0d, "Two Hits into a Special|A:SUB1,A:LEN1,AJ:KAIH" },
@@ -542,6 +542,7 @@ static const struct { uint8_t plus, who; const char *text; } presets[] = {
 	{ 1, RUFIO, "Ground into Air|" HITS_R ",DA:LOW 1,A:LOW 2,UA:AIR 1,A:AIR 2,A:AIR 3" },
 	{ 1, ALL, "Two Hits into a Roll|A:SUB1,A:LEN1,FAJ:ROLL" },
 	{ 1, ALL, "Two Hits into a Super|A:SUB1,A:LEN1,S:SUPER" },
+	{ 1, ALL, "Two Hits into a Full Super|A:SUB1,A:LEN1,S:SUPER8" },
 	{ 1, 0x05, "Two Hits into an EX Special Attack|A:SUB1,A:LEN1,AJ~:EX" },
 };
 #define NPRESETS ((int)(sizeof(presets) / sizeof(presets[0])))
@@ -640,6 +641,14 @@ int practice_combo_count(const App *a)
 	return n;
 }
 
+/* how full the super bar must be for a combo */
+static int combo_bar(const Combo *c)
+{
+	int most = 0;
+	for (int k = 0; k < c->n; k++) if (needs_bar(c->step[k].match) > most) most = needs_bar(c->step[k].match);
+	return most;
+}
+
 static bool combo_get(int i, Combo *out)
 {
 	int pre, own;
@@ -735,8 +744,7 @@ void practice_combo_select(App *a, int i)
 	cur.combo = i;
 	a->cfg.practice.combo = i;
 	have_shown = combo_get(i, &shown);
-	shown_needs_bar = false;
-	for (int k = 0; have_shown && k < shown.n; k++) if (NEEDS_BAR(shown.step[k].match)) shown_needs_bar = true;
+	shown_needs_bar = have_shown ? combo_bar(&shown) : 0;
 	jinit(&J);
 	landed_count = flash_done = flash_drop = 0;
 	advance = false;
@@ -914,8 +922,12 @@ static void judge(const M92 *m, uint8_t bits)
 {
 	if (flash_done) flash_done--;
 	if (flash_drop) flash_drop--;
-	int at = 0;
+	int at = 0, had = 0, have = 0;
+	for (int k = 0; k < J.jstep; k++) had += J.hit[k];
 	const int r = jfeed(&J, have_shown ? &shown : NULL, m, bits, &at);
+	/* a note for each step that lands, each higher than the last (the demo's too: it is the rhythm to learn) */
+	for (int k = 0; k < J.jstep; k++) have += J.hit[k];
+	if (!rec_on && (r == J_LANDED || have > had)) sfx_step(r == J_LANDED ? had : have - 1);
 	if (r == J_LANDED) {
 		landed_count++; flash_done = 90;
 		m92_sound_command((M92 *)m, PRACTICE_LANDED_SOUND);
@@ -947,13 +959,13 @@ static int demo_for = -2;   /* the combo the timeline is for */
 static int demo_reached;        /* steps the search found */
 
 /* one frame of the game, unseen, with these inputs */
-static void step_frame(App *a, uint8_t bits, bool bar)
+static void step_frame(App *a, uint8_t bits, int bar)
 {
 	M92 *m = a->m;
 	m->in.p1_p2 = m->in.p3_p4 = 0xffff;
 	m->in.coins = 0x7f;
 	pad_set(m, bits);
-	if (bar) plus_bar_fill(m, 0);
+	if (bar) plus_bar_set(m, 0, bar);
 	app_game_frame(a);
 }
 
@@ -966,7 +978,7 @@ static void drain_sound(App *a)
 
 /* From the moment kept: `walk` frames towards them first, then each step at the first frame it works on, as the
  * judge sees it: begun, and (JGRACE frames on) the blow before it connected; the last, connected */
-static int search_from(App *a, const Combo *c, int walk, uint8_t *base, bool bar)
+static int search_from(App *a, const Combo *c, int walk, uint8_t *base, int bar)
 {
 	M92 *m = a->m;
 	m92_state_load(m, snap);
@@ -1036,8 +1048,7 @@ static bool search(App *a, const Combo *c)
 	uint8_t *base = (uint8_t *)malloc(snap_size);
 	static uint8_t best_tl[MAX_TL];
 	if (!base || !snap) { free(base); return false; }
-	bool bar = false;
-	for (int i = 0; i < c->n; i++) if (NEEDS_BAR(c->step[i].match)) bar = true;
+	const int bar = combo_bar(c);
 	searching = true;
 	m->no_draw = true;
 	/* from where they stand; failing that, a few steps nearer (an arm is shorter, or the one in front wider) */
@@ -1211,6 +1222,7 @@ static void trial_reset(void)
 
 /* ---- each frame --------------------------------------------------------------------------------------- */
 static bool coin_was;
+static uint8_t pressed_now;     /* the player's controls as they are held, before any is kept from the game */
 
 void practice_input(App *a)
 {
@@ -1235,8 +1247,11 @@ void practice_input(App *a)
 			const uint8_t b = tl_pos < ntl ? tl[tl_pos] : 0;
 			pad_set(m, b);
 			if (++tl_pos >= ntl) demo_on = false;
-			for (int i = 0; i < shown.n; i++) if (NEEDS_BAR(shown.step[i].match)) plus_bar_fill(m, 0);
+			if (combo_bar(&shown)) plus_bar_set(m, 0, combo_bar(&shown));
 		}
+		/* one lane: up and down with no button do not walk; with one, or in a move, they are the move's */
+		pressed_now = pad_bits(m);
+		if (!(pressed_now & (K_A | K_J | K_S)) && player_resting(m)) pad_set(m, pressed_now & (uint8_t)~(K_U | K_D));
 	}
 }
 
@@ -1273,7 +1288,7 @@ void practice_after(App *a)
 	if (!active || !holding || searching) return;
 	M92 *m = a->m;
 	hide_timer(m);
-	const uint8_t bits = pad_bits(m);
+	const uint8_t bits = pressed_now;
 	history_add(bits);
 	if (rec_on) record_frame(a, bits);
 	judge(m, bits);
@@ -1334,7 +1349,7 @@ static const char *move_label(const char *match)
 		{ "JAT1", "Jump Attack" }, { "JAT2", "Diving Attack" }, { "JAT3/JUDA/DEND", "Landing Special" }, { "JAT3", "Landing Special" },
 		{ "JUDA", "Landing Special" }, { "DEND", "Landing Special" }, { "KAIH", "Special Attack" }, { "STRNG1", "Rush 1" },
 		{ "STRNG2", "Rush 2" }, { "LAUNCH", "Launcher" }, { "AIR 1", "Air 1" }, { "AIR 2", "Air 2" }, { "AIR 3", "Air 3" },
-		{ "LOW 1", "Ground 1" }, { "LOW 2", "Ground 2" }, { "LOW 3", "Ground 3" }, { "ROLL", "Roll" }, { "EX", "EX Special Attack" }, { "SUPER", "Super" },
+		{ "LOW 1", "Ground 1" }, { "LOW 2", "Ground 2" }, { "LOW 3", "Ground 3" }, { "ROLL", "Roll" }, { "EX", "EX Special Attack" }, { "SUPER", "Super" }, { "SUPER8", "Full Super" },
 		{ "", "Jump" },
 	};
 	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) if (!strcmp(names[i].name, match)) return names[i].label;
@@ -1346,7 +1361,7 @@ static const char *move_label(const char *match)
 /* (tests: HOOK_PRACTICE_WINDOW=1 with HOOK_PRACTICE_VALIDATE) how many frames early or late each press of the demo
  * can come, it and every press after it moved together, and the combo still land; and whether it lands with each
  * press held 5 frames, as people press */
-static bool replay_lands(App *a, const Combo *c, const uint8_t *in, int n, bool bar)
+static bool replay_lands(App *a, const Combo *c, const uint8_t *in, int n, int bar)
 {
 	M92 *m = a->m;
 	m92_state_load(m, snap);
@@ -1365,8 +1380,7 @@ static void windows(App *a, const Combo *c)
 	static uint8_t base[MAX_TL], t2[MAX_TL];
 	const int n = ntl;
 	memcpy(base, tl, (size_t)n);
-	bool bar = false;
-	for (int i = 0; i < c->n; i++) if (NEEDS_BAR(c->step[i].match)) bar = true;
+	const int bar = combo_bar(c);
 	searching = true; a->m->no_draw = true;
 	int rs[64], re[64], nr = 0;
 	for (int i = 0; i < n && nr < 64; ) {

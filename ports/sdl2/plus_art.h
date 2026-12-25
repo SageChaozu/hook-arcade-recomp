@@ -16,10 +16,11 @@
  *          and one that lifts them off the floor again
  *   ROLL   special (attack and jump) with the stick to a side: the move a player comes back into the game with
  *   CLEAR  the character's special attack (no picture of ours: the game's script)
- *   SUPER  the third button: each character's own, paid from the super bar
+ *   SUPER  the third button: each character's own, paid from the super bar: four blows for half of it
+ *   SUPER8 the same button with the bar full: eight, for all of it
  * The nine hits are three routes of three steps: a move's route is its number / 3, its step its number % 3. */
 enum { NEWMOVE_S1, NEWMOVE_S2, NEWMOVE_S3, NEWMOVE_U1, NEWMOVE_U2, NEWMOVE_U3, NEWMOVE_D1, NEWMOVE_D2, NEWMOVE_D3,
-       NEWMOVE_ROLL, NEWMOVE_CLEAR, NEWMOVE_SUPER, NEWMOVE_COUNT };
+       NEWMOVE_ROLL, NEWMOVE_CLEAR, NEWMOVE_SUPER, NEWMOVE_SUPER8, NEWMOVE_COUNT };
 #define NEWMOVE_HITS 9             /* the first nine: the hits */
 enum { ROUTE_RUSH, ROUTE_AIR, ROUTE_GROUND };
 
@@ -31,8 +32,8 @@ enum { ROUTE_RUSH, ROUTE_AIR, ROUTE_GROUND };
 #define PLUS_ART_FROM 0xc100u      /* offsets in it at or over this are ours */
 
 /* when a move's blow is out, in frames since it began: its box from `from` to `to`; the next hit may begin from
- * `seen` on (once this one has landed) and no later than `until` */
-typedef struct { uint8_t from, to, seen, until; } PlusMoveTime;
+ * `seen` on (once this one has landed) and no later than `until`; of several blows the last comes from `last` on */
+typedef struct { uint8_t from, to, seen, until, last; } PlusMoveTime;
 const PlusMoveTime *plus_art_time(int character, int move);
 #define PLUS_ART_FIRST_ATTACK 48   /* the new boxes' numbers in each of the five's lists of attacks, from this on */
 #define PLUS_ART_SUPER_ATTACK 51   /* ... and that of the one whose box is the whole screen */

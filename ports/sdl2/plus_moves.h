@@ -271,8 +271,8 @@ static const int16_t put_together[] = {
 	32, 38, -45, 95, 3, 2, 1, 2, 3, 4, 1, 0, 1, -31359, 0, 5, 18, 30, 36, 28, -85, 108, 3, 2,
 	1, 2, 3, 4, 1, 0,
 };
-#define NEW_STEPS 16
-static const Step new_recipes[5][NEWMOVE_HITS + 1][NEW_STEPS] = {
+#define NEW_STEPS 48
+static const Step new_recipes[5][NEWMOVE_HITS + 2][NEW_STEPS] = {
 	{   /* Peter */
 		{ { 0x633c, 0, 0, 0, 0, 100, FX_NONE, 4, 0, 0, 0 }, { 0x63b0, 0, 0, 0, 0, 100, FX_NONE, 2, 384, 0, 0 }, { 0x63ea, 0, 0, 0, 0, 100, FX_NONE, 3, 512, ST_BOX, 0 }, { 0x6434, 0, 0, 0, 0, 100, FX_NONE, 9, 128, ST_BOX, 0 }, { 0x63b0, 0, 0, 0, 0, 100, FX_NONE, 6, 0, ST_HOLD, 0 } },   /* S1: lunge thrust off the back foot */
 		{ { 0x6666, 0, 0, 0, 0, 100, FX_NONE, 5, 384, 0, 0 }, { 0x66a0, 0, 0, 0, 0, 100, FX_NONE, 2, 512, ST_BOX, 0 }, { 0x66da, 0, 0, 0, 0, 100, FX_NONE, 9, 0, ST_BOX, 0 }, { 0x6666, 0, 0, 0, 0, 100, FX_NONE, 6, 128, ST_HOLD, 0 }, { 0x653c, 0, 0, 0, 0, 100, FX_NONE, 5, 0, 0, 0 } },   /* S2: high front kick, the knee first */
