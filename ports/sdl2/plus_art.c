@@ -549,7 +549,7 @@ static void o_pic(Out *o, int ch, int vx, bool safe, unsigned hurt, unsigned att
 void plus_art_reset(void) { m92_video_invalidate_gfx(); }
 
 /* ---- the aerial and the grounded routes: each character's, as steps ------------------------------------- */
-typedef struct { uint16_t def; int8_t lift0, lift1; uint8_t ease; int8_t lean; uint8_t tall, fx, ticks; int16_t vx; uint8_t flags; } Step;
+typedef struct { uint16_t def; int8_t lift0, lift1; uint8_t ease; int8_t lean; uint8_t tall, fx, ticks; int16_t vx; uint8_t flags; uint16_t pic; } Step;
 enum { FX_NONE, FX_SWISH, FX_SWISH2, FX_RISE, FX_FALL, FX_SHOCK, FX_SHOCK_BIG, FX_DUST, FX_ARC_UP, FX_ARC_DOWN, FX_ARC_LOW, FX_SWING };
 #define ST_BOX 1       /* the move's box is out */
 #define ST_NEW 2       /* a new attack begins with this picture: it can hit who the move has hit already */
@@ -557,7 +557,8 @@ enum { FX_NONE, FX_SWISH, FX_SWISH2, FX_RISE, FX_FALL, FX_SHOCK, FX_SHOCK_BIG, F
 /* (made by a script from each character's pictures by number. A step: the sprite definition it is drawn from (1: the
  * standing one), how high it is drawn at its start and its end and how it gets from one to the other (0 evenly, 1
  * slowing, 2 quickening), how it leans and how tall it is in percent, the lines round it, its ticks, its speed
- * forward, its flags) */
+ * forward, its flags; pic: in plus_moves.h, a picture put together, its place in `put_together` + 1) */
+/* (these are the moves of 0.7.0's first play tests and before: replays of those games are played with them) */
 static const Step recipes[5][NEWMOVE_HITS][8] = {
 	{
 		{ { 0x0001, 0, 0, 0, -8, 86, FX_NONE, 4, 0x000, 0 },
@@ -833,20 +834,105 @@ static const Step recipes[5][NEWMOVE_HITS][8] = {
 	},
 };
 
-/* The Super: wound up low, a long lunge with the character's strongest strike, and a second blow out of it. (Two blows,
- * each half of what the special attack takes: super_blow in plus.c) */
-#define SUPER_STEPS 12
-#define SUPER_OF(strike, finish) { \
-	{ 0x0001, 0, 0, 0, -20, 86, FX_DUST, 9, 0x000, 0 }, \
-	{ strike, 0, 0, 0, -10, 100, FX_NONE, 3, 0x400, 0 }, \
-	{ strike, 0, 0, 0, 12, 100, FX_SWING, 6, 0x500, ST_BOX }, \
-	{ strike, 0, 0, 0, 12, 100, FX_NONE, 8, 0x080, ST_BOX }, \
-	{ finish, 0, 0, 0, 0, 100, FX_SHOCK_BIG, 6, 0x080, ST_NEW | ST_BOX }, \
-	{ finish, 0, 0, 0, 0, 100, FX_NONE, 10, 0x000, ST_BOX }, \
-	{ 0x0001, 0, 0, 0, 0, 90, FX_NONE, 6, 0x000, 0 } }
-static const Step super_recipes[5][SUPER_STEPS] = {
-	SUPER_OF(0x6c54, 0x8c2f), SUPER_OF(0x5d98, 0x5864), SUPER_OF(0x9820, 0x96a4), SUPER_OF(0x0be6, 0x0a5c), SUPER_OF(0x7aa4, 0x7670)
-};
+/* Today's: each hero's nine hits and Super (two blows, each half of what the special attack takes: super_blow in plus.c)
+ * drawn with the ROM's pictures of real strikes, as the hero fights: worked out picture by picture, with a martial arts
+ * review, in move lists the table is made from. */
+#include "plus_moves.h"
+
+/* a tapering slash as the game draws them: a crescent round (cx, ch), a point at the angle a0, round by `sweep` degrees to
+ * its head, `thick` dots at the widest; the pens from its outer edge in */
+static void crescent(Frame *f, const int16_t *w)
+{
+	const int n = w[7] < 1 ? 1 : w[7] > 4 ? 4 : w[7];
+	const double rx = w[2], ry = w[3], a0 = w[4], sweep = w[5], thick = w[6], least = rx < ry ? rx : ry;
+	for (int h = -4; h < FH; h++)
+		for (int x = -CX; x < FW - CX; x++) {
+			const double dx = (x - w[0]) / rx, dy = (h - w[1]) / ry, d = sqrt(dx * dx + dy * dy);
+			if (d < 0.3 || d > 1.001) continue;
+			double t = fmod((atan2(dy, dx) * 180.0 / 3.14159265358979 - a0) * (sweep > 0 ? 1 : -1), 360.0);
+			if (t < 0) t += 360.0;
+			if (t > fabs(sweep)) continue;
+			const double u = t / fabs(sweep), wide = u < 1 ? pow(sin(3.14159265358979 * pow(u, 0.8) > 3.14159265358979 ? 0 : 3.14159265358979 * pow(u, 0.8)), 0.7) : 0;
+			const double depth = (1 - d) * least, lim = thick * wide;
+			if (depth > lim) continue;
+			int k = (int)(depth / (lim > 1e-6 ? lim : 1e-6) * n);
+			if (k < 0) k = 0;
+			if (k > n - 1) k = n - 1;
+			if (!(w[12] && f_get(f, x, h))) f_put(f, x, h, (uint8_t)w[8 + k]);
+		}
+}
+static void pen_dot(Frame *f, int x, int h, const int16_t *pen, float t, bool under)
+{
+	Ramp rp;
+	for (int k = 0; k < 4; k++) rp.pen[k] = (uint8_t)pen[k];
+	ldot(f, x, h, &rp, t, !under);
+}
+
+/* a picture put together from the character's own (see plus_moves.h) */
+static void build_picture(M92 *m, const uint8_t *rom, const int16_t *w, uint8_t shade, Frame *f)
+{
+	static Frame s, t;
+	memset(f, 0, sizeof(*f));
+	for (;;) {
+		switch (*w++) {
+		case 1: case 3: {
+			const bool add = w[-1] == 3;
+			const unsigned def = (uint16_t)w[0];
+			const int dx = add ? w[1] : 0, dh = add ? w[2] : 0, how = add ? w[3] : w[1];
+			memset(&s, 0, sizeof(s));
+			render_def(m, rom, def, &s);
+			if (how & 1) {   /* (mirrored about the centre line) */
+				memset(&t, 0, sizeof(t));
+				for (int r = 0; r < FH; r++) for (int c = 0; c < FW; c++) { const int from = 2 * CX - 1 - c; if (from >= 0 && from < FW) t.px[r][c] = s.px[r][from]; }
+				s = t;
+			}
+			if (!add) { *f = s; w += 2; break; }
+			const int n = w[4];
+			w += 5;
+			for (int k = 0; k < (n ? n : FH); k++) {
+				const int h = n ? w[3 * k] : FEET - 1 - k, x0 = n ? w[3 * k + 1] : -CX, x1 = n ? w[3 * k + 2] : FW - CX - 1;
+				for (int x = x0; x <= x1; x++) {
+					const uint8_t pen = f_get(&s, x, h);
+					if (pen && !((how & 2) && f_get(f, x + dx, h + dh))) f_put(f, x + dx, h + dh, pen);
+				}
+			}
+			w += 3 * n;
+			break;
+		}
+		case 2:
+			for (int n = *w++; n > 0; n--, w += 3) for (int x = w[1]; x <= w[2]; x++) f_put(f, x, w[0], 0);
+			break;
+		case 4: crescent(f, w); w += 13; break;
+		case 5:
+			for (int j = 0; j < w[6]; j++) {
+				const double rx = w[2] - w[7] * j, ry = w[3] - w[7] * j, sweep = w[5] * (1 - 0.07 * j);
+				if (rx < 2 || ry < 2) break;
+				const int n = (int)(fabs(sweep) * (rx > ry ? rx : ry) * 3.14159265358979 / 180 * 1.6) + 2;
+				int lx = 9999, lh = 9999;
+				for (int k = 0; k <= n; k++) {
+					const double u = (double)k / n, a = (w[4] + sweep * u) * 3.14159265358979 / 180;
+					const int x = w[0] + (int)floor(cos(a) * rx + 0.5), h = w[1] + (int)floor(sin(a) * ry + 0.5);
+					if (x != lx || h != lh) pen_dot(f, x, h, &w[8], (float)(1 - u), w[12] != 0);
+					lx = x; lh = h;
+				}
+			}
+			w += 13;
+			break;
+		case 6: {
+			const int dx = abs(w[2] - w[0]), dh = abs(w[3] - w[1]), n = dx > dh ? dx : dh;
+			for (int k = 0; k <= n; k++) {
+				const double u = n ? (double)k / n : 0;
+				pen_dot(f, w[0] + (int)floor((w[2] - w[0]) * u + 0.5), w[1] + (int)floor((w[3] - w[1]) * u + 0.5), &w[4], (float)u, w[8] != 0);
+			}
+			w += 9;
+			break;
+		}
+		case 7: f_put(f, w[0], w[1], (uint8_t)w[2]); w += 3; break;
+		case 8: strip_shadow(f, shade); break;
+		default: return;
+		}
+	}
+}
 
 /* one step's picture as a body: the character's own, drawn as the step says. One that is drawn off the floor
  * at any time has the game's shadow taken out of it and stands with its lowest dot on the floor line. */
@@ -855,7 +941,8 @@ static int step_body(M92 *m, const uint8_t *rom, const Step *st, unsigned stand,
 	static Frame a, b;
 	const bool lifted = st->lift0 > 0 || st->lift1 > 0;
 	memset(&a, 0, sizeof(a));
-	render_def(m, rom, st->def == 1 ? stand : st->def, &a);
+	if (st->pic) build_picture(m, rom, &put_together[st->pic - 1], shade, &a);
+	else render_def(m, rom, st->def == 1 ? stand : st->def, &a);
 	int x0, x1, h0, h1;
 	if (!f_bbox(&a, &x0, &x1, &h0, &h1) || x1 - x0 > 170 || h1 - h0 > 150) return -1;
 	if (lifted) strip_shadow(&a, shade);
@@ -1009,8 +1096,8 @@ unsigned plus_art_build(M92 *m, uint8_t *p, const uint8_t *rom, unsigned at, uns
 			const uint8_t shade = shadow_pen_of(rom, palette_at[ch]);
 			const int shadows[3] = { shadow_body(m, 10, shade), shadow_body(m, 15, shade), shadow_body(m, 21, shade) };
 			for (int which = 0; which < NEWMOVE_HITS + (super ? 1 : 0); which++) {
-				const int move = which < NEWMOVE_HITS ? which : NEWMOVE_SUPER, most = which < NEWMOVE_HITS ? 8 : SUPER_STEPS;
-				const Step *steps = which < NEWMOVE_HITS ? recipes[ch][which] : super_recipes[ch];
+				const int move = which < NEWMOVE_HITS ? which : NEWMOVE_SUPER, most = super ? NEW_STEPS : 8;
+				const Step *steps = super ? new_recipes[ch][which] : recipes[ch][which];
 				int n = 0;
 				while (n < most && steps[n].def) n++;
 				if (!n) continue;
@@ -1027,8 +1114,9 @@ unsigned plus_art_build(M92 *m, uint8_t *p, const uint8_t *rom, unsigned at, uns
 				for (int i = 0; i < n && ok; i++) {
 					const Step *st = &steps[i];
 					int x0 = 0, x1 = 0;
-					const int body = step_body(m, rom, st, sp[0].def, &ramp, shade, &x0, &x1);
 					const bool lifted = st->lift0 > 0 || st->lift1 > 0;
+					const bool as_is = super && !lifted && !st->pic && st->fx == FX_NONE && st->tall == 100 && !st->lean;   /* (the ROM's own picture: nothing to make) */
+					const int body = as_is ? -1 : step_body(m, rom, st, sp[0].def, &ramp, shade, &x0, &x1);
 					/* one that goes up or comes down: a picture every two ticks, each a little further along */
 					const int parts = lifted && st->lift0 != st->lift1 ? (st->ticks + 1) / 2 : 1;
 					if (st->flags & ST_NEW) { o_call(&o, NEW_HIT); if (move == NEWMOVE_SUPER) o_sound(&o, sound); }
@@ -1038,7 +1126,7 @@ unsigned plus_art_build(M92 *m, uint8_t *p, const uint8_t *rom, unsigned at, uns
 						else if (st->ease == 2) u = u * u;
 						const int lift = parts > 1 ? (int)lroundf((float)st->lift0 + (float)(st->lift1 - st->lift0) * u) : st->lift0;
 						const int half = (x1 - x0) / 2 - lift / 6, under = !lifted || lift < 6 ? -1 : shadows[half < 12 ? 0 : half < 18 ? 1 : 2];
-						const uint16_t d = emit_placed(p, body, lifted ? lift : 0, under, (x0 + x1) / 2);
+						const uint16_t d = as_is ? st->def : emit_placed(p, body, lifted ? lift : 0, under, (x0 + x1) / 2);
 						const int ticks = parts > 1 ? (k == parts - 1 ? st->ticks - 2 * (parts - 1) : 2) : st->ticks;
 						ok = d != 0;
 						o_pic(&o, ch, st->vx, move == NEWMOVE_SUPER, hurt, (st->flags & ST_BOX) ? box : 0, d, (unsigned)ticks);

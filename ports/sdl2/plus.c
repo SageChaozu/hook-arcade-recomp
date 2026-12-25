@@ -668,6 +668,9 @@ static const int super_blow[5] = { 5, 5, 5, 5, 5 };
 #define DRAW_TO 30              /* one of our hits draws the player on to this far from who is ahead */
 #define DRAW_STEP 2             /* ... by at most this many dots a frame, for its first frames */
 #define DRAW_FRAMES 10
+#define BODY_GAP 36             /* today's moves: who is ahead is kept at least this far off, for the blade to have room */
+#define BODY_GAP_ON 14          /* ... but nearer by the hit that comes down on one lying on the floor */
+#define BODY_STEP 3             /* dots a frame, at most */
 #define LOW_HEALTH 14           /* at or under this (of 50) the bar builds twice as fast */
 #define RALLY_ON 0              /* the team move is switched off for now (as it stood it made little sense: each who joined only did a special attack) */
 #define RALLY_WINDOW 12
@@ -1116,7 +1119,7 @@ static void plus_work(M92 *m, const PlusRules *r)
 					if (ahead < best) { best = ahead; bdy = dy; }
 				}
 				if (best < 9999) {
-					int step = best - DRAW_TO;
+					int step = best - (r->super ? (mine == NEWMOVE_D2 ? BODY_GAP_ON : BODY_GAP) : DRAW_TO);
 					if (step > DRAW_STEP) step = DRAW_STEP;
 					if (step > 0) {
 						int nx = px + (left ? -step : step);
@@ -1125,6 +1128,30 @@ static void plus_work(M92 *m, const PlusRules *r)
 						w16(m, obj + 0x22, (uint16_t)nx);
 					}
 					if (bdy) w16(m, obj + 0x26, (uint16_t)(py + (bdy > 0 ? 1 : -1)));
+				}
+			}
+			/* And nobody walks through who they are fighting: one just hit is knocked back to where the strike reaches; one not
+			 * hit yet, or too big to be moved, stops the player. */
+			if (r->super && (ours || mine == NEWMOVE_SUPER)) {
+				const bool left = (m->ram[obj + 0x16] & 2) != 0;
+				const int gap = mine == NEWMOVE_D2 ? BODY_GAP_ON : BODY_GAP;
+				const int px = (int16_t)r16(m, obj + 0x22), py = (int16_t)r16(m, obj + 0x26);
+				int best = gap;
+				uint32_t who = 0;
+				for (int s = 0; s < 0x80; s++) {
+					const uint32_t e = 0x0300u + 0x100u * (unsigned)s;
+					if (!is_enemy(m, e) || (int16_t)r16(m, e + 0x6e) <= 0 || abs((int16_t)r16(m, e + 0x26) - py) > 16) continue;
+					const int dx = (int16_t)r16(m, e + 0x22) - px, ahead = left ? -dx : dx;
+					if (ahead > -12 && ahead < best) { best = ahead; who = e; }
+				}
+				if (who) {
+					int step = gap - best;
+					if (step > BODY_STEP) step = BODY_STEP;
+					const bool his = landed && m->ram[who + 0x5a] < FIRST_BOSS;
+					const uint32_t o = his ? who : obj;
+					const int x = (int16_t)r16(m, o + 0x22), nx = x + ((left != his) ? step : -step);
+					if (nx >= 104 - edge && nx <= 408 + edge) w16(m, o + 0x22, (uint16_t)nx);
+					else if (his) w16(m, obj + 0x22, (uint16_t)(px + (left ? step : -step)));   /* (his back to the edge of the screen) */
 				}
 			}
 			const uint16_t script = move >= 0 ? plus_art_script(ch, move) : 0;
